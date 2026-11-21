@@ -223,6 +223,36 @@
         }
       },
       {
+        "name": "BridgedToken ztUSD",
+        "address": "0x33de79ED0aA82F3ba2Be17197346cee90699Aae8",
+        "role": "Bridged copy of tUSD from PulseChain testnet v4, created by the token factory on the first transfer.",
+        "group": "tokens",
+        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "BridgedToken ztTKN",
+        "address": "0x125ab5Fd377A17D2e995d2d47FDBc1811328E3EB",
+        "role": "Bridged copy of tTKN from PulseChain testnet v4, created by the token factory on the first transfer.",
+        "group": "tokens",
+        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
         "name": "WETH",
         "address": "0x7b79995e5f793a07bc00c21412e50ecae098e7f9",
         "role": "Wrapped ether on Sepolia, which the delivery router wraps the native coin into. Not deployed by this project.",
@@ -655,6 +685,36 @@
         "role": "Test token zkb Faucet Token (tFAU, 18 decimals). Anyone can mint it, at most 1,000 a call.",
         "group": "tokens",
         "source": "src/testnet/FaucetToken.sol:FaucetToken",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "BridgedToken ztUSD",
+        "address": "0xb1E86eAc7cC94f2b5EB6c6d5576565E264e1572b",
+        "role": "Bridged copy of tUSD from Sepolia, created by the token factory on the first transfer.",
+        "group": "tokens",
+        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "BridgedToken ztTKN",
+        "address": "0xd605a297b0b036E97f82cd306b8BDd6c55A53b83",
+        "role": "Bridged copy of tTKN from Sepolia, created by the token factory on the first transfer.",
+        "group": "tokens",
+        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
+        "created_by": "factory",
         "source_commit": "743ebb2e",
         "deployed_on": "2026-11-21",
         "verified": {
