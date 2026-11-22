@@ -37,6 +37,11 @@ Where two documents disagree, the code wins, and in `docs/hardened-build-contrac
 ### 1.3 No outflow cap (G-01)
 - **What.** The mediator has no rate limit, delay or equivocation halt. A forged header (a dishonest two thirds of a committee, or an SP1 soundness bug) can drain a mediator in one transaction.
 - **Why accepted.** User decision (2026-10-22): no flow limits. The empty hook `IFlowLimiter` stays; nothing is attached. A limiter attached later would need its own audit.
+- **Why a cap is not simply added.** Three facts of this design make the usual cap a poor fit:
+  - With no admin (1.4), every limit is fixed at deployment. Tokens register on their first relay, so the token set is unknown then: a cap per token covers only the tokens listed at deployment, and a default cap can't be written in token units (decimals and prices differ by orders of magnitude).
+  - A refused release fails, and a failed release is final (1.2). A limiter that refuses strands an honest user's tokens for good, so any cap must queue the excess, which is a change to the mediator, not just a limiter.
+  - In bridges with caps, the cap buys time for someone to pause and fix. Here no one can act, so a cap alone turns a drain in one transaction into a drain over days, while holding back honest users by the same amount.
+- **Under review (2026-11-22).** Raised again by an outside reviewer, together with 1.7: on PulseChain the parties that can forge a header are few (1.7), and this entry is what they could take. Options with no admin key are written up in [`docs/superpowers/specs/2026-11-22-outflow-cap-options.md`](../superpowers/specs/2026-11-22-outflow-cap-options.md); the recommended one is a delay with a halt anyone can trigger by proving two conflicting headers, which stops a forgery instead of slowing it. No decision yet.
 - **Link.** [`docs/zk-bridge-comparison.md`](../zk-bridge-comparison.md) G-01; [`docs/hardened-build-contract.md`](../hardened-build-contract.md) "Supply-share flow limiter (removed)".
 
 ### 1.4 No admin, no upgrade, no pause, no timelock
@@ -49,7 +54,8 @@ Where two documents disagree, the code wins, and in `docs/hardened-build-contrac
 - **Built (2026-11-10, not audited).** One decision, `decideForkCutover` of `@zkb/core` (`explorer/core/src/fork-cutover.ts`), from the source chain's beacon node (`/eth/v1/config/fork_schedule`, `/eth/v1/beacon/genesis`, `/eth/v1/config/spec`), the clock and the head of the destination light client (`explorer/data/src/fork-cutover-source.ts`, `fork-cutover-check.ts`). It is used by the dapp (the Bridge button is disabled with the numbers, a countdown shows from seven days before, and the send sequence refuses before the wallet), the terminal (the same refusal before signing, through the gate check) and the status service (the check `fork-cutover-<direction>`). Every fork on the schedule counts: the interface does not know which forks the light client program supports, so it pauses for each and resumes when the head has passed the fork. The Explore page shows per direction the next fork with its countdown and the head, and per chain the gate (mode, sealed) and the fork registry's `latestObserved()`; anyone may press "Seal the gate" when `seal` simulates without a revert (empty evidence in registry mode, else beacon evidence of a disallowed depth).
 - **When the beacon node cannot be reached** (changed 2026-11-10; it was "allow with a warning") the decision uses the newest copy of the schedule: the one this program saved the last time a beacon node answered (`localStorage` in the dapp, `fork-schedules/` in the terminal's configuration directory, memory and a file next to the database in the status service), or the one bundled with the release (`explorer/core/src/bundled-fork-schedules.ts`, written at release time by `pnpm --filter @zkb/core run fork-schedules` from the public beacon node of each chain). It says which copy it used and when it was fetched. Only when no copy is at most 7 days old is the verdict `blocked`: the Bridge button is disabled ("sends wait for the fork schedule") and the terminal refuses before signing. The residual: a fork scheduled after the newest copy was fetched and less than 12 hours away while every beacon node is unreachable. Forks are announced weeks ahead, so a copy at most 7 days old holds them in practice; the bundled copy is fetched rather than taken from the light client's chain table (`lc-core/src/chain.rs`), because that table is fixed with the program keys and cannot hold the next fork.
 - **Built 2026-11-11.** Posting a fork observation (`ForkRegistry.observe`) from the page: the backend serves its newest observation proof (`GET /fork-observations/:chainId/latest`), and Explore offers "Post the fork observation" when `observe` simulates and adds a newer slot to the registry. The backend posts the same proof itself (1.23).
-- **Why accepted.** No contract can see a fork before it activates. This is the one place where safety relies on the interface.
+- **Why accepted.** No contract can see a fork before it activates. The fork schedule is node configuration, not chain state, until the fork happens; putting it on chain ahead of time needs someone allowed to write it, which is an admin key (1.4). So without a key, a contract can react to a fork only after it activates and leaves evidence on chain (a beacon root on Ethereum, a fork registry observation on PulseChain). This is the one place where safety relies on the interface.
+- **Options reviewed (2026-11-22).** An outside reviewer pointed out that fork safety partly lives in the interface. That is correct. [`docs/superpowers/specs/2026-11-22-fork-seal-options.md`](../superpowers/specs/2026-11-22-fork-seal-options.md) lists what can be done with no key: the `Enforcing` gate on Ethereum, a reward for sealing, a narrow refund for sends after an unsupported fork, or keeping this design. None of them closes the window before the fork; each acts on the window after activation (1.23). No decision yet.
 - **Link.** [`docs/audit/hardened-findings.md`](hardened-findings.md) HB-02; [`docs/hardened-build-contract.md`](../hardened-build-contract.md) "Interface cutover (HB-02 window 2)".
 
 ### 1.6 Sends just before an unsupported fork are stranded
@@ -58,8 +64,9 @@ Where two documents disagree, the code wins, and in `docs/hardened-build-contrac
 - **Link.** [`docs/audit/hardened-findings.md`](hardened-findings.md) HB-02, "Two windows lose funds".
 
 ### 1.7 Sync committee concentration on PulseChain
-- **What.** About 18 withdrawal credentials hold 342 of 512 PulseChain sync committee seats (measured 2026-10-21). One operator may use many credentials, so the true number of parties is probably smaller. Sync committee signatures are not slashable.
-- **Why accepted.** It is trust assumption 1. Proving the full validator set would not help much on PulseChain (19 credentials hold two thirds of all validators).
+- **What.** About 18 withdrawal credentials hold 342 of 512 PulseChain sync committee seats (measured 2026-10-21), which is two thirds, the threshold a light-client update needs. A withdrawal credential is the address a validator's stake returns to, not a signing key: each credential stands for many validators, each with its own key. One operator may use many credentials, so the true number of parties is probably smaller. Sync committee signatures are not slashable.
+- **Why accepted.** It is trust assumption 1. It is a property of PulseChain's validator set, so any light-client bridge to PulseChain inherits it. Proving the full validator set would not help much on PulseChain (19 credentials hold two thirds of all validators).
+- **What it means together with 1.3.** If those parties sign a fake header, the mediator on the other chain can be drained (1.3). Nothing in the design can make them fewer than they are; what can be bounded is what a forgery takes, which is the question under review in 1.3.
 - **Link.** [`docs/zk-bridge-comparison.md`](../zk-bridge-comparison.md) "Measured on 2026-10-21"; G-06, G-07.
 
 ### 1.8 SP1 soundness and a single proof system (G-02)
@@ -162,7 +169,7 @@ Where two documents disagree, the code wins, and in `docs/hardened-build-contrac
 - **Link.** Header of `prover/tests/remote_prover.rs`.
 
 ### 2.3 Groth16 proving is not reproduced in continuous integration
-- **What.** There is no continuous integration. Real proofs were made by hand on a CPU server and on a rented GPU worker. The SP1 executor test (`prover/tests/sp1_execute.rs`, feature `sp1`) needs about 16 GB of memory.
+- **What.** Continuous integration runs the contract, light-client and explorer checks on every push, but not Groth16 proving. Real proofs were made by hand on a CPU server and on a rented GPU worker. The SP1 executor test (`prover/tests/sp1_execute.rs`, feature `sp1`) needs about 16 GB of memory.
 - **What is left.** A reproducible proving job.
 - **Link.** [`docs/server-prover.md`](../server-prover.md), [`docs/gpu-prover.md`](../gpu-prover.md).
 
@@ -210,6 +217,10 @@ Where two documents disagree, the code wins, and in `docs/hardened-build-contrac
 ### 2.12 `sweep` destination on mainnet
 - **What.** `failedDeliveryAddress` is immutable and receives what `sweep` collects ("Read first"). On the testnets it is the deployer wallet.
 - **What is left.** Owner decision for mainnet (for example a multisignature wallet), set in the deploy configuration.
+
+### 2.13 No external audit yet
+- **What.** No outside firm has audited the contracts, the light-client programs or the prover. The internal reviews and test campaigns are listed in section 3; they are not a substitute. The repository's first screen says not to put real funds in it.
+- **What is left.** Choose a firm and agree the scope (this folder is the entry point). Mainnet waits for the audit and for the decisions under review in 1.3 and 1.5, since either may change the contracts in scope.
 
 ## 3. Earlier internal findings and their status
 
