@@ -19,12 +19,13 @@ export const RequestProof = ({ messageId, direction, destinationName }: { readon
   const [now, setNow] = useState(() => Date.now());
   const retryAt = view?.retryAt ?? null;
 
-  // The button comes back on when the wait the backend named is over.
+  // The button comes back on when the wait the backend named is over. A timer can fire a little before Date.now()
+  // reaches retryAt, so each tick that lands early schedules the next one; it stops once the wait has passed.
   useEffect(() => {
-    if (retryAt === null) return undefined;
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, retryAt - Date.now()));
+    if (retryAt === null || now >= retryAt) return undefined;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(1, retryAt - Date.now()));
     return () => clearTimeout(timer);
-  }, [retryAt]);
+  }, [retryAt, now]);
 
   if (client === null) return null;
   const waiting = retryAt !== null && now < retryAt;

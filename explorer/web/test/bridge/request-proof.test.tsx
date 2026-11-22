@@ -1,6 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeedItem } from "@terminal/model/types";
 import { FIXTURE_PAIR, FIXTURE_TOKENS } from "@terminal/data/fixtures";
 import { Shell } from "../../src/app/Shell";
@@ -119,6 +119,23 @@ describe("Request a proof on the Activity screen", () => {
     // The wait is a real 1 s timer. The wait for it is the default of test/setup.ts (10 s): a 3 s limit here was missed
     // on a busy machine during a full coverage run.
     await waitFor(() => expect(button).toBeEnabled());
+  });
+
+  // A timer can fire a little before Date.now() reaches the time it was set for. The button must still come back on:
+  // the wait reschedules until the time has passed, instead of stopping at the first early tick.
+  it("turns the button back on even when the timer fires before the clock reaches the end of the wait", async () => {
+    renderActivity({ items: [item({})], backend: true, post: async () => ({ status: 429, body: { error: "rate-limited", retryAfterSeconds: 1, why: "same-finality" } }) });
+    const button = await screen.findByRole("button", { name: "Request a proof" });
+    await userEvent.click(button);
+    await screen.findByText(/ask again then/);
+    expect(button).toBeDisabled();
+    const realNow = Date.now.bind(Date);
+    const lagging = vi.spyOn(Date, "now").mockImplementation(() => realNow() - 50);
+    try {
+      await waitFor(() => expect(button).toBeEnabled());
+    } finally {
+      lagging.mockRestore();
+    }
   });
 
   it("says when the prover does not take the request", async () => {
