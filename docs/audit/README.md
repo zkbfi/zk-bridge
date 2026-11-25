@@ -322,6 +322,6 @@ Notes:
 1. This file, then `known-issues.md` and `invariants.md`.
 2. `README.md` (the system and the open items) and `docs/hardened-build-contract.md`. The build contract is a log of dated decisions; later sections supersede earlier ones. The last section, "Fork gate by shape (2026-10-27)", supersedes every older gate note. "As built (2026-10-24)" is the exact contract of the message and token layers.
 3. `docs/light-client-layout/test-plan.md` Part A (threats T1 to T24) and `docs/light-client-layout/decisions.md` (D1 to D3). `design.md` in the same folder predates D1 and D2 (see `known-issues.md`).
-4. `docs/audit/hardened-findings.md` (HB-01 to HB-06), for the reasoning behind the position rules and the committee binding.
+4. `docs/audit/hardened-findings.md` (HB-01 to HB-07), for the reasoning behind the position rules and the committee binding.
 5. Tier 1 code: `lc-core` `update.rs`, `layout.rs`, `wire.rs`, `observation.rs`, then `BeaconLightClient.sol`, `BeaconProofVerifier.sol`, `MessageBridge.sol`, `BeaconForkGate.sol` with `ForkShape.sol`, `ForkRegistry.sol`, `TokenMediator.sol`.
 6. `docs/sp1-version-policy.md` and `docs/zk-bridge-comparison.md` (the gap list G-01 to G-08 and the committee concentration measurement).
