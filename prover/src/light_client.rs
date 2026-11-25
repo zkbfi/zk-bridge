@@ -1249,19 +1249,27 @@ pub struct BootstrapView {
     pub branch: Vec<B256>,
 }
 
-/// Parses the `data` object of a `light_client/bootstrap` answer. It checks nothing else: see
-/// [`BootstrapView::verify_committee`].
+/// The beacon part of a light-client header object. Most clients wrap it (`{"beacon": {...}, "execution": ...}`); Prysm
+/// v2.3.0 of PulseChain serves the bare header (`{"slot": ..., "state_root": ...}`), the form of the API before Capella.
+/// Only the beacon part is read: the checkpoint needs no execution header.
+fn beacon_part(header: &Value) -> &Value {
+    if header.get("beacon").is_some() {
+        &header["beacon"]
+    } else {
+        header
+    }
+}
+
+/// Parses the `data` object of a `light_client/bootstrap` answer, in either header form (see [`beacon_part`]). It checks
+/// nothing else: see [`BootstrapView::verify_committee`].
 ///
 /// # Errors
 /// `Error::Malformed` when the object lacks a field.
 pub fn bootstrap_from_json(data: &Value) -> Result<BootstrapView> {
-    guarded("bootstrap", || {
-        let bootstrap = lc_core::json::bootstrap(data);
-        BootstrapView {
-            header: bootstrap.header.beacon,
-            committee: bootstrap.committee,
-            branch: bootstrap.branch,
-        }
+    guarded("bootstrap", || BootstrapView {
+        header: lc_core::json::beacon_header(beacon_part(&data["header"])),
+        committee: lc_core::json::sync_committee(&data["current_sync_committee"]),
+        branch: lc_core::json::branch(&data["current_sync_committee_branch"]),
     })
 }
 
@@ -1282,6 +1290,53 @@ impl BootstrapView {
         ) {
             return Err(Error::VerificationRefused(
                 "the bootstrap committee does not belong to the state root of its header".into(),
+            ));
+        }
+        Ok(hash)
+    }
+}
+
+/// The next sync committee of one entry of `light_client/updates`, with the attested header it hangs under.
+#[derive(Clone, Debug)]
+pub struct NextCommitteeView {
+    /// The attested header of the update.
+    pub attested: BeaconBlockHeader,
+    /// The next sync committee that the update carries.
+    pub committee: SyncCommittee,
+    /// The branch from the committee to `attested.state_root`.
+    pub branch: Vec<B256>,
+}
+
+/// Parses the `data` object of a `light_client/updates` entry, in either header form (see [`beacon_part`]), and keeps
+/// the attested header and the next committee. It checks nothing else: see [`NextCommitteeView::verify_committee`].
+///
+/// # Errors
+/// `Error::Malformed` when the object lacks a field.
+pub fn next_committee_from_update_json(data: &Value) -> Result<NextCommitteeView> {
+    guarded("light-client update", || NextCommitteeView {
+        attested: lc_core::json::beacon_header(beacon_part(&data["attested_header"])),
+        committee: lc_core::json::sync_committee(&data["next_sync_committee"]),
+        branch: lc_core::json::branch(&data["next_sync_committee_branch"]),
+    })
+}
+
+impl NextCommitteeView {
+    /// Checks that the committee is the next committee of the state root of the attested header, with the position of
+    /// the fork at the slot of that header. Returns the committee hash.
+    ///
+    /// # Errors
+    /// `Error::VerificationRefused` for a Gloas slot or when the branch does not verify.
+    pub fn verify_committee(&self, chain: ChainKind) -> Result<B256> {
+        let layout = state_layout_at(chain, self.attested.slot)?;
+        let hash = committee_hash(&self.committee)?;
+        if !lc_core::ssz::is_valid_exact_branch(
+            &hash,
+            &self.branch,
+            layout.next_sync_committee_gindex,
+            &self.attested.state_root,
+        ) {
+            return Err(Error::VerificationRefused(
+                "the next committee of the update does not belong to the state root of its attested header".into(),
             ));
         }
         Ok(hash)

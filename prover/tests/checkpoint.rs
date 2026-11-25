@@ -466,3 +466,110 @@ fn a_state_the_node_no_longer_serves_comes_from_a_state_url() {
         .to_string();
     assert!(error.contains("status 500"), "{error}");
 }
+
+/// A node that serves the light-client routes in the shape of Prysm v2.3.0 of PulseChain (headers bare, without
+/// `beacon`), serves no state, and answers `light_client/updates` for the period of the checkpoint with an update whose
+/// attested header is the checkpoint header. `tamper` changes the update: `Committee` swaps the next committee for the
+/// current one, `Period` moves the attested header one period on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tamper {
+    None,
+    Committee,
+    Period,
+}
+
+struct LegacyNode<'a> {
+    inner: PublicNode<'a>,
+    tamper: Tamper,
+}
+
+fn committee_json(committee: &lc_core::types::SyncCommittee) -> Value {
+    json!({
+        "pubkeys": committee.pubkeys.iter().map(|key| format!("{key:#x}")).collect::<Vec<_>>(),
+        "aggregate_pubkey": format!("{:#x}", committee.aggregate_pubkey),
+    })
+}
+
+impl HttpGet for LegacyNode<'_> {
+    fn get(&self, path: &str, accept: &str) -> Result<HttpResponse> {
+        if path.contains("/light_client/bootstrap/") {
+            let served = self.inner.get(path, accept)?;
+            let mut body: Value = serde_json::from_slice(&served.body).unwrap();
+            let bare = body["data"]["header"]["beacon"].clone();
+            body["data"]["header"] = bare;
+            return answer(served.status, body);
+        }
+        if path.starts_with("/eth/v1/beacon/light_client/updates") {
+            let finalized = self.inner.get("/eth/v1/beacon/headers/finalized", accept)?;
+            let finalized: Value = serde_json::from_slice(&finalized.body).unwrap();
+            let root: B256 = finalized["data"]["root"].as_str().unwrap().parse().unwrap();
+            let state = state_of_the_checkpoint(self.inner.chain, root);
+            let mut header = finalized["data"]["header"]["message"].clone();
+            let committee = match self.tamper {
+                Tamper::Committee => state.current_committee(),
+                _ => state.next_committee(),
+            };
+            if self.tamper == Tamper::Period {
+                let slot: u64 = header["slot"].as_str().unwrap().parse().unwrap();
+                header["slot"] = json!((slot + 8192).to_string());
+            }
+            let branch: Vec<String> = state
+                .next_committee_branch()
+                .iter()
+                .map(|node| format!("{node:#x}"))
+                .collect();
+            return answer(
+                200,
+                json!([{"version": "capella", "data": {
+                    "attested_header": header,
+                    "next_sync_committee": committee_json(committee),
+                    "next_sync_committee_branch": branch,
+                }}]),
+            );
+        }
+        self.inner.get(path, accept)
+    }
+}
+
+/// Claim: on a node that serves the bootstrap with a bare header and no state (the Prysm node of PulseChain and the
+/// public Ethereum endpoints, 2026-11-25), the next committee comes from the update of the checkpoint's period, and it
+/// equals the next committee of the checkpoint state. An update whose committee does not verify against its attested
+/// header, or whose attested header lies in another period, is refused rather than written into a deployment.
+/// Why it matters: the deploy script refuses a zero next committee, and a wrong one strands the light client at the
+/// first period border.
+#[test]
+fn a_bare_bootstrap_without_state_takes_the_next_committee_from_the_update_of_its_period() {
+    let kind = ChainKind::Ethereum;
+    let chain = Chain::new(kind, BLOCKS_BEFORE_CHECKPOINT);
+    let hidden_state = Hide {
+        light_client: false,
+        state: true,
+    };
+    let legacy = |tamper| LegacyNode {
+        inner: public_node(&chain, hidden_state),
+        tamper,
+    };
+    let report = build_checkpoint(&legacy(Tamper::None), kind, None).expect("checkpoint");
+    assert_eq!(report.source, CheckpointSource::Bootstrap);
+    assert!(report.next_committee_known);
+    let state = state_of_the_checkpoint(&chain, report.initial_header_root);
+    assert_eq!(
+        report.initial_sync_committee_hash,
+        committee_hash(state.current_committee()).unwrap()
+    );
+    assert_eq!(
+        report.initial_next_sync_committee_hash,
+        committee_hash(state.next_committee()).unwrap()
+    );
+
+    let swapped = build_checkpoint(&legacy(Tamper::Committee), kind, None).unwrap_err();
+    assert!(
+        matches!(&swapped, Error::VerificationRefused(message) if message.contains("next committee")),
+        "got {swapped}"
+    );
+    let moved = build_checkpoint(&legacy(Tamper::Period), kind, None).unwrap_err();
+    assert!(
+        matches!(&moved, Error::Beacon(message) if message.contains("in period")),
+        "got {moved}"
+    );
+}
