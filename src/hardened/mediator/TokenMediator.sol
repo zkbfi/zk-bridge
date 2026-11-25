@@ -193,7 +193,9 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     event TokensBridgingInitiated(
         address indexed token, address indexed sender, uint256 value, bytes32 indexed messageId
     );
-    /// @notice Emitted when a delivery pays the recipient of the message.
+    /// @notice Emitted when a delivery pays the recipient of the message. `value` is the amount that the message
+    /// released, by which the record of a native token fell. A native token that takes a cut on transfer delivers less;
+    /// the `onTokenBridged` call of a delivery with a call reports the amount that arrived.
     event TokensBridged(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId);
     /// @notice Emitted when the mediator deploys the bridged copy of a native token.
     event NewTokenRegistered(address indexed nativeToken, address indexed bridgedToken);
@@ -505,9 +507,45 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
             // The record falls by every release, paid or failed: the other chain burned the copies already.
             _native[token].balance = uint240(held - delivery.value);
         }
+        // A callback reports what arrived, not what the message names (HB-07): a native token may take a cut on the way.
+        bool measure = side == Side.Native && delivery.mode == CallMode.WithCall && delivery.recipient.code.length != 0;
+        (bool known, uint256 balanceBefore) = measure ? _balanceOf(token, delivery.recipient) : (false, 0);
         if (!_pay(side, token, delivery, messageId)) return;
         emit TokensBridged(token, delivery.recipient, delivery.value, messageId);
-        if (delivery.mode == CallMode.WithCall) _callback(delivery.recipient, token, delivery, messageId);
+        if (delivery.mode != CallMode.WithCall) return;
+        if (measure) delivery.value = _arrived(token, delivery.recipient, known, balanceBefore, delivery.value);
+        _callback(delivery.recipient, token, delivery, messageId);
+    }
+
+    /// @dev What a native release added to the balance of `recipient`, at most `value`. A copy is minted by its own
+    /// `BridgedToken`, so it arrives whole and is not measured. A balance that the token does not report (a revert, or
+    /// an answer shorter than 32 bytes) counts as nothing arrived: the callback then reports 0 and the tokens stay with
+    /// the recipient. It never reports more than arrived, so a recipient that pays from its balance (`DeliveryRouter`)
+    /// cannot pay this delivery from tokens that other deliveries left there.
+    function _arrived(address token, address recipient, bool knownBefore, uint256 balanceBefore, uint256 value)
+        private
+        view
+        returns (uint256)
+    {
+        (bool knownAfter, uint256 balanceAfter) = _balanceOf(token, recipient);
+        if (!knownBefore || !knownAfter || balanceAfter <= balanceBefore) return 0;
+        uint256 arrived = balanceAfter - balanceBefore;
+        return arrived < value ? arrived : value;
+    }
+
+    /// @dev `balanceOf(account)` of a token, read without copying more than 32 bytes of the answer. A failed read that
+    /// used up its gas reverts with `ReleaseOutOfGas`, so an executor cannot turn a lack of gas into a report of 0.
+    /// @return known Whether the token answered with at least 32 bytes.
+    function _balanceOf(address token, address account) private view returns (bool known, uint256 amount) {
+        uint256 gasBefore = gasleft();
+        bytes4 selector = IERC20.balanceOf.selector;
+        assembly ("memory-safe") {
+            mstore(0x00, selector)
+            mstore(0x04, and(account, shr(96, not(0))))
+            known := and(staticcall(gas(), token, 0x00, 0x24, 0x00, 0x20), gt(returndatasize(), 31))
+            amount := mload(0x00)
+        }
+        if (!known) _revertIfOutOfGas(token, gasBefore, 0);
     }
 
     /// @dev Tries the recipient once. When the recipient cannot take the release, or the flow limiter refuses it, it

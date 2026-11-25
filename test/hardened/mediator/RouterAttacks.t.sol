@@ -24,8 +24,8 @@ import {CoinRelayer, SweepHookToken} from "./utils/AttackMocks.sol";
 /// mediator on chain A releases `tokenA` to the router. Alice keeps a standing approval of `type(uint256).max` to the
 /// mediator on chain A (from the fixture).
 ///
-/// The first test is an attack that SUCCEEDS against the real code (`test_EXPLOIT_...`). The others are refused or end
-/// with no loss.
+/// The first test is a regression test (`test_regression_...`) for an attack that succeeded against the code before
+/// HB-07. Every test is refused or ends with no loss.
 contract RouterAttacksTest is MediatorFixture {
     event CallFailed(address indexed target, address indexed recipient, uint256 gasGiven);
 
@@ -100,23 +100,24 @@ contract RouterAttacksTest is MediatorFixture {
 
     // ------------------------------------------------------------------------------------------------ the exploit
 
-    /// EXPLOIT (succeeds against the real code). Class: draining another user's in-flight funds.
+    /// REGRESSION (HB-07; an exploit against the code before the fix). Class: draining another user's in-flight funds.
     ///
-    /// `onTokenBridged` pays `min(balance of the router, value reported by the mediator)` (`_deliverableAmount`). For a
-    /// token that takes a cut on transfer, the mediator reports the value it sent, the router receives less, and the
-    /// difference is made up from whatever else of that token sits in the router. Tokens sit there when another
-    /// sender's callback failed (callback gas too small), after a plain relay that named the router, or after a refused
-    /// hand-off. They are meant to go to `failedDeliveryAddress` by `sweep`.
+    /// `onTokenBridged` pays `min(balance of the router, value reported by the mediator)` (`_deliverableAmount`). Before
+    /// the fix, for a token that takes a cut on transfer, the mediator reported the value it sent, the router received
+    /// less, and the difference was made up from whatever else of that token sat in the router. Tokens sit there when
+    /// another sender's callback failed (callback gas too small), after a plain relay that named the router, or after a
+    /// refused hand-off. They are meant to go to `failedDeliveryAddress` by `sweep`.
     ///
     /// Sequence: a token native on chain A takes 10% of every transfer out of the mediator on chain A. Carol relays 100
     /// copies to the router with too little callback gas: 90 arrive and stay in the router. The attacker relays 100
-    /// copies to the router naming itself as the recipient: 90 arrive, the router pays 100, and 10 come out of Carol's
-    /// 90. Nine such deliveries take all of Carol's 90, and `sweep` then finds nothing for the failed delivery address.
+    /// copies to the router naming itself as the recipient, nine times. Before the fix each delivery paid 100 while 90
+    /// arrived, so 10 came out of Carol's 90 each time, and `sweep` found nothing after nine.
     ///
-    /// The existing test `test_aDeliveryIsNeverPaidFromStuckTokensOfAnotherToken` covers stuck tokens of ANOTHER token;
-    /// this one is the same token. Bound: the gain per delivery is the cut, and the total is the stuck balance of that
-    /// token. Anyone can stop it by calling `sweep` first.
-    function test_EXPLOIT_aCutTokenDeliveryIsToppedUpFromTokensAnotherSenderLeftInTheRouter() public {
+    /// Now the mediator measures what arrived at the router and reports that (90) to `onTokenBridged`, so the router pays
+    /// the attacker exactly what arrived for it, `TokensBridged` still shows the released 100, and Carol's 90 stay in the
+    /// router until `sweep` sends them to the failed delivery address. The mutant mediator that reports the named value
+    /// (`RouterDepositMutants.t.sol` M4) shows the drain again.
+    function test_regression_aCutTokenDeliveryIsNotToppedUpFromTokensAnotherSenderLeftInTheRouter() public {
         MedCutToken cut = new MedCutToken();
         cut.mint(alice, 1_100 ether);
         vm.startPrank(alice);
@@ -137,23 +138,30 @@ contract RouterAttacksTest is MediatorFixture {
         assertEq(cut.balanceOf(address(router)), 90 ether, "carol's 90 wait in the router for sweep");
         assertEq(cut.balanceOf(carol), 0, "carol was not paid");
 
-        // The attacker: one delivery of 100.
+        // The attacker: one delivery of 100. The mediator releases 100 and reports the 90 that arrived.
         vm.prank(attacker);
         IERC20(cutCopy).approve(address(mediatorB), type(uint256).max);
-        _execute(_send(attacker, cutCopy, abi.encode(_director(attacker, 0)), 100 ether, TEST_CALLBACK_GAS));
-        assertEq(cut.balanceOf(attacker), 100 ether, "paid the reported 100, though only 90 arrived");
-        assertEq(cut.balanceOf(address(router)), 80 ether, "the missing 10 came out of carol's tokens");
+        uint256 index = _send(attacker, cutCopy, abi.encode(_director(attacker, 0)), 100 ether, TEST_CALLBACK_GAS);
+        vm.expectEmit(true, true, false, true, address(mediatorA));
+        emit TokenMediator.TokensBridged(address(cut), address(router), 100 ether, bytes32(0));
+        vm.expectCall(
+            address(router),
+            abi.encodeCall(DeliveryRouter.onTokenBridged, (address(cut), 90 ether, abi.encode(_director(attacker, 0))))
+        );
+        _execute(index);
+        assertEq(cut.balanceOf(attacker), 90 ether, "paid the 90 that arrived for it");
+        assertEq(cut.balanceOf(address(router)), 90 ether, "carol's 90 are untouched");
 
-        // Eight more deliveries take the rest.
+        // Eight more deliveries change nothing for carol.
         for (uint256 i = 0; i < 8; i++) {
             _execute(_send(attacker, cutCopy, abi.encode(_director(attacker, 0)), 100 ether, TEST_CALLBACK_GAS));
         }
-        assertEq(cut.balanceOf(attacker), 900 ether, "nine deliveries paid 900; 810 arrived for them");
-        assertEq(cut.balanceOf(address(router)), 0, "carol's 90 are gone");
+        assertEq(cut.balanceOf(attacker), 810 ether, "nine deliveries paid the 810 that arrived for them");
+        assertEq(cut.balanceOf(address(router)), 90 ether, "carol's 90 are still in the router");
 
-        vm.expectRevert(abi.encodeWithSelector(DeliveryRouter.NothingToSweep.selector, address(cut)));
         router.sweep(address(cut));
-        assertEq(cut.balanceOf(failedDelivery), 0, "the failed delivery address receives none of carol's 90");
+        assertEq(cut.balanceOf(failedDelivery), 90 ether, "sweep sends carol's 90 to the failed delivery address");
+        assertEq(cut.balanceOf(address(router)), 0);
     }
 
     // ------------------------------------------------------------------------------------------------ approvals

@@ -77,10 +77,12 @@ import {ExactGasCall} from "../../../../src/hardened/mediator/ExactGasCall.sol";
 /// `Mutation.None` it behaves as the real contract.
 contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @notice The removed check. `BridgeNamedValue`: a relay records and bridges the amount that the sender named,
-    /// not the amount that arrived (no balance difference around the pull).
+    /// not the amount that arrived (no balance difference around the pull). `CallbackNamedValue`: a native release with
+    /// a call reports the value that the message names to `onTokenBridged`, not the amount that arrived (HB-07).
     enum Mutation {
         None,
-        BridgeNamedValue
+        BridgeNamedValue,
+        CallbackNamedValue
     }
 
     Mutation public immutable mutation;
@@ -518,9 +520,37 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
             // The record falls by every release, paid or failed: the other chain burned the copies already.
             _native[token].balance = uint240(held - delivery.value);
         }
+        bool measure = mutation != Mutation.CallbackNamedValue && side == Side.Native
+            && delivery.mode == CallMode.WithCall && delivery.recipient.code.length != 0;
+        (bool known, uint256 balanceBefore) = measure ? _balanceOf(token, delivery.recipient) : (false, 0);
         if (!_pay(side, token, delivery, messageId)) return;
         emit TokensBridged(token, delivery.recipient, delivery.value, messageId);
-        if (delivery.mode == CallMode.WithCall) _callback(delivery.recipient, token, delivery, messageId);
+        if (delivery.mode != CallMode.WithCall) return;
+        if (measure) delivery.value = _arrived(token, delivery.recipient, known, balanceBefore, delivery.value);
+        _callback(delivery.recipient, token, delivery, messageId);
+    }
+
+    function _arrived(address token, address recipient, bool knownBefore, uint256 balanceBefore, uint256 value)
+        private
+        view
+        returns (uint256)
+    {
+        (bool knownAfter, uint256 balanceAfter) = _balanceOf(token, recipient);
+        if (!knownBefore || !knownAfter || balanceAfter <= balanceBefore) return 0;
+        uint256 arrived = balanceAfter - balanceBefore;
+        return arrived < value ? arrived : value;
+    }
+
+    function _balanceOf(address token, address account) private view returns (bool known, uint256 amount) {
+        uint256 gasBefore = gasleft();
+        bytes4 selector = IERC20.balanceOf.selector;
+        assembly ("memory-safe") {
+            mstore(0x00, selector)
+            mstore(0x04, and(account, shr(96, not(0))))
+            known := and(staticcall(gas(), token, 0x00, 0x24, 0x00, 0x20), gt(returndatasize(), 31))
+            amount := mload(0x00)
+        }
+        if (!known) _revertIfOutOfGas(token, gasBefore, 0);
     }
 
     /// @dev Tries the recipient once. When the recipient cannot take the release, or the flow limiter refuses it, it

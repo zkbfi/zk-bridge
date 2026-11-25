@@ -104,6 +104,13 @@ contract TokenMediatorGasTest is MediatorFixture {
         );
         uint256 callLimit = CALL_BUDGET;
         console2.log("delivery: handleBridgedTokensAndCall (mint and callback): ", _gasOfDeliveryAtoB(4, callLimit));
+
+        // A release of the native token with a call: unlock and callback.
+        vm.prank(bob);
+        mediatorB.relayTokensAndCall(copy, address(receiver), 1 ether, hex"0102", TEST_CALLBACK_GAS);
+        console2.log(
+            "delivery: handleNativeTokensAndCall (unlock and callback):", _gasOfDeliveryBtoA(_lastIndexB(), callLimit)
+        );
     }
 
     /// @dev The cost of the mock bridge to record the message at `index`: the same send, made again by the test.

@@ -93,6 +93,7 @@ Findings in the hardened design (HB) are in [`docs/audit/hardened-findings.md`](
 | HB-04 | Critical | Fixed | A block hash layout row could point at graffiti |
 | HB-05 | High | Fixed | A message in a transaction with more than 32 logs was stuck |
 | HB-06 | Medium | Fixed | Nothing named the destination vault. The retired vault bound it in the log. A message now names a destination chain, and a target trusts its own bridge address. |
+| HB-07 | Low | Fixed | A fee-on-transfer delivery through the delivery router was topped up from tokens another sender left in the router. The mediator now reports to `onTokenBridged` what arrived. |
 
 The code review and the comparison also produced fixes: the verifier code hash pin, the clock bound on the head, and the seal evidence age check. The build of the message layer found and fixed one defect in the mediator: a hostile token could erase a nested lock in the record of a native token. The comparison lists gaps G-01 to G-08.
 
@@ -140,7 +141,7 @@ Requirements: Foundry (`forge`, `anvil`), Node.js with pnpm, and Rust with Cargo
 | `light-client/` | Rust reference programs and SP1 guest programs (`lc-core`, `lc-testkit`, `guests/`) |
 | `prover/` | The proof producer and the message evidence builder. A library and two commands. It keeps no state and sends no transaction. See [`prover/README.md`](prover/README.md). |
 | `docker/` | The local network (two Anvil chains and a deploy job) and the images of the proof producer for a server and for a GPU worker |
-| [`docs/audit/hardened-findings.md`](docs/audit/hardened-findings.md) | The findings in the hardened design, HB-01 to HB-06 |
+| [`docs/audit/hardened-findings.md`](docs/audit/hardened-findings.md) | The findings in the hardened design, HB-01 to HB-07 |
 | [`docs/hardened-build-contract.md`](docs/hardened-build-contract.md) | The design and interfaces of the hardened build, with every decision |
 | [`docs/zk-bridge-comparison.md`](docs/zk-bridge-comparison.md) | Comparison with other zero-knowledge bridges, the PulseChain concentration measurement, and the gap list |
 | [`docs/sp1-version-policy.md`](docs/sp1-version-policy.md) | How we pin the SP1 release, and what to do after an advisory |

@@ -1,4 +1,4 @@
-# Findings in the hardened design (HB-01 to HB-06)
+# Findings in the hardened design (HB-01 to HB-07)
 
 These are findings of our red team against the hardened design, the design that zkb.fi deploys (`src/hardened/`, `light-client/`, `prover/`). They were found after the red team had finished with proposal v0, the specification this project started from, and they were held to the same standard. Each finding says what the hole was, the right question behind it, and what changed.
 
@@ -12,6 +12,7 @@ The table below gives the status of each one. `known-issues.md` lists what is st
 | HB-04 | Critical | Fixed (`2119d5d`) | A block-hash layout row may name only the execution payload's `block_hash` position; graffiti and `eth1_data` hold proposer-chosen values |
 | HB-05 | High | Fixed (`2119d5d`) | The receipt logs walker has no 32-item limit, so a deposit in a busy transaction can still be withdrawn |
 | HB-06 | Medium | Fixed (`2119d5d`) | Each deposit names its destination vault, so a second vault for the same source cannot pay it again |
+| HB-07 | Low | Fixed (2026-11-25) | A native release with a call reports to `onTokenBridged` the amount that arrived at the recipient, not the amount the message names, so the delivery router cannot pay one delivery from tokens another left in it |
 
 ## HB-01 — An unbound next committee could sign a forged head
 
@@ -85,3 +86,24 @@ An attacker proposes two blocks in one voting period. The votes hold two past fi
 **The right question.** "**Which vault may pay this deposit?**" Only the deposit itself can answer that, because anyone can deploy a vault.
 
 **After.** `DepositInitiated` carries the destination vault, and `withdraw` requires it to equal `address(this)`.
+
+## HB-07 — A fee-on-transfer delivery through the router was topped up from another sender's tokens
+
+Found by the router attack tests (`test/hardened/mediator/RouterAttacks.t.sol`) on 2026-11-25. Severity: low. Only a native token that takes a cut on transfers out of the mediator is affected, the gain per delivery is the cut, the total is bounded by what of that same token waits in the router, and anyone can stop it by calling `sweep` first.
+
+**Before.** On a release with a call, `TokenMediator` transferred the native token to the recipient and then called `onTokenBridged(token, value, data)` with the value that the message names. `DeliveryRouter` pays `min(its balance of the token, value)` (`_deliverableAmount`). For a token that takes a cut, less than `value` arrives, and the router made up the difference from other tokens of the same token in it: tokens whose callback failed (callback gas too small), tokens of a plain relay that named the router, and tokens of a refused hand-off. Those tokens are meant to go to `failedDeliveryAddress` by `sweep`.
+
+Sequence (the test): a token native on chain A takes 10% of every transfer out of the mediator on chain A.
+1. Carol relays 100 copies from chain B to the router on chain A with too little callback gas. 90 arrive, her callback fails, and the 90 wait in the router for `sweep`.
+2. The attacker relays 100 copies to the router with itself as the recipient. 90 arrive, the mediator reports 100, and the router pays 100: 10 come out of Carol's 90.
+3. After nine such deliveries the attacker has 900 for the 810 that arrived for it, Carol's 90 are gone, and `sweep` reverts with `NothingToSweep`.
+
+**The right question.** "**What did this delivery bring?**" A recipient that pays out of its balance can only answer that if the payer reports what arrived. The mediator already measures what arrives on the way in (`_pullAndBridge`); the way out reported the named amount.
+
+**After.**
+- **Mediator.** For a native token released with a call to a contract, `_receive` reads the recipient's balance before and after the transfer and passes the increase, capped at the message value, to `onTokenBridged`. A balance that the token does not report (a revert, or an answer shorter than 32 bytes) counts as nothing arrived, so the callback reports 0 and the tokens stay with the recipient; a read that ran out of gas reverts the delivery with `ReleaseOutOfGas`, as a release does. A bridged copy is minted by its own `BridgedToken` and arrives whole, so it is not measured. `TokensBridged` still carries the value that the message released, the amount by which the record fell; the callback carries what arrived. The change sits in `_receive` and two helpers, `_arrived` and `_balanceOf`.
+- **Router.** Unchanged in code. `_deliverableAmount` still caps at the balance, as a second guard; the value it caps now never counts another delivery's tokens. The router's `Delivered.amount` for such a token now shows what arrived.
+- **Tests.** `test_regression_aCutTokenDeliveryIsNotToppedUpFromTokensAnotherSenderLeftInTheRouter` (the exploit turned around: the attacker gets the 810 that arrived for it, Carol's 90 stay and `sweep` sends them to the failed delivery address) and `RouterDepositMutants.t.sol` `test_M4_withoutTheArrivedAmount_aCutTokenDeliveryTakesAnotherUsersStrandedTokens` (a test-only mediator that reports the named value lets the drain through again). Both fail on the code before the fix.
+- **Gas.** A native release with a call costs about 2,300 gas more (`TokenMediatorGas.t.sol`, `--isolate`: 120,677 before, 122,983 after).
+
+**Residual.** The router still pays its recipient and reward address with `transfer`. A token that charges the sender more than the amount sent (rather than cutting what the receiver gets) would take the extra from the router's balance, which may hold other deliveries' tokens. Such tokens are outside the supported set (known issues 1.17).

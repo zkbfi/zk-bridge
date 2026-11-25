@@ -13,6 +13,7 @@ import {MediatorBuild} from "../utils/MediatorBuild.sol";
 import {MediatorFixture, MockAMB, MockWrappedNative, TEST_CALLBACK_GAS} from "./utils/MediatorSupport.sol";
 import {MutantDeliveryRouter} from "./utils/MutantDeliveryRouter.sol";
 import {MutantTokenMediator} from "./utils/MutantTokenMediator.sol";
+import {MedCutToken} from "./utils/MedMocks.sol";
 
 /// @notice Part B of the router and deposit attack review: which single check stops an attack, shown by removing it.
 ///
@@ -282,5 +283,84 @@ contract RouterDepositMutantsTest is MediatorFixture {
         assertEq(bobEnd, 0, "mutant: bob loses his whole deposit");
         assertEq(held, 98 ether, "mutant: 98 stuck in the mediator");
         assertEq(recorded, 0, "mutant: owed to nobody");
+    }
+
+    // ------------------------------------------------------------------------------------------------ M4: arrived amount
+
+    /// @dev Carol, then the attacker nine times, relay 100 copies of a token native on chain A to a router on chain A
+    /// bound to `onA`. The token takes 10% of every transfer out of `onA`. Carol's callback gas is too small, so the 90
+    /// that arrive for her stay in the router. Returns what the attacker received and what the router holds at the end.
+    function _cutDrain(address onA, TokenMediator onB, MockAMB bridgeA, MockAMB bridgeB)
+        internal
+        returns (MedCutToken cut, DeliveryRouter cutRouter, uint256 attackerEnd, uint256 routerEnd)
+    {
+        cut = new MedCutToken();
+        cut.mint(alice, 1_100 ether);
+        vm.startPrank(alice);
+        cut.approve(onA, type(uint256).max);
+        TokenMediator(onA).relayTokens(address(cut), carol, 100 ether);
+        TokenMediator(onA).relayTokens(address(cut), attacker, 1_000 ether);
+        vm.stopPrank();
+        bridgeB.deliver(bridgeA, bridgeA.sentCount() - 2);
+        bridgeB.deliver(bridgeA, bridgeA.sentCount() - 1);
+        address cutCopy = onB.bridgedTokenAddress(address(cut));
+        cut.setCut(onA, 1_000);
+        cutRouter = new DeliveryRouter(ITokenMediator(onA), IWETH(address(weth)), reward, failedDelivery);
+
+        address[2] memory senders = [carol, attacker];
+        for (uint256 s = 0; s < 2; s++) {
+            vm.prank(senders[s]);
+            IERC20(cutCopy).approve(address(onB), type(uint256).max);
+        }
+        uint256 runs = 10; // carol once, then the attacker nine times
+        for (uint256 i = 0; i < runs; i++) {
+            address from = i == 0 ? carol : attacker;
+            vm.prank(from);
+            onB.relayTokensAndCall(
+                cutCopy,
+                address(cutRouter),
+                100 ether,
+                abi.encode(_director(from, 0)),
+                i == 0 ? TOO_LITTLE_CALLBACK_GAS : TEST_CALLBACK_GAS
+            );
+            vm.prank(executor, executor);
+            cutRouter.executeMessage(bridgeA.proofOf(bridgeB, bridgeB.sentCount() - 1));
+            if (i == 0) assertEq(cut.balanceOf(address(cutRouter)), 90 ether, "carol's 90 wait in the router");
+        }
+        attackerEnd = cut.balanceOf(attacker);
+        routerEnd = cut.balanceOf(address(cutRouter));
+    }
+
+    /// Removed check: a native release with a call reports to `onTokenBridged` the amount that ARRIVED at the recipient,
+    /// measured as its balance after the transfer less its balance before (`TokenMediator._arrived`, HB-07).
+    ///
+    /// Attack (draining another user's in-flight funds): a token that takes 10% of every transfer out of the mediator.
+    /// Carol's 90 wait in the router after her callback failed. The attacker relays 100 to the router nine times.
+    ///
+    /// Real mediator: each callback reports 90, the attacker gets the 810 that arrived for it, and a sweep sends carol's
+    /// 90 to the failed delivery address. Mutant: each callback reports 100, the router pays 100 from a balance of 90 plus
+    /// carol's tokens, the attacker gets 900, and a sweep finds nothing.
+    function test_M4_withoutTheArrivedAmount_aCutTokenDeliveryTakesAnotherUsersStrandedTokens() public {
+        (MutantTokenMediator real, TokenMediator realB, MockAMB realBridgeA, MockAMB realBridgeB) =
+            _mutantPair(MutantTokenMediator.Mutation.None);
+        (MedCutToken cut, DeliveryRouter cutRouter, uint256 attackerEnd, uint256 routerEnd) =
+            _cutDrain(address(real), realB, realBridgeA, realBridgeB);
+        assertEq(attackerEnd, 810 ether, "unmutated copy: the attacker gets what arrived for it");
+        assertEq(routerEnd, 90 ether, "unmutated copy: carol's 90 stay");
+        cutRouter.sweep(address(cut));
+        assertEq(cut.balanceOf(failedDelivery), 90 ether, "unmutated copy: sweep sends carol's 90 on");
+
+        (cut, cutRouter, attackerEnd, routerEnd) =
+            _cutDrain(address(mediatorA), mediatorB, ambA, ambB);
+        assertEq(attackerEnd, 810 ether, "real: the attacker gets what arrived for it");
+        assertEq(routerEnd, 90 ether, "real: carol's 90 stay");
+
+        (MutantTokenMediator mutant, TokenMediator onB, MockAMB bridgeA, MockAMB bridgeB) =
+            _mutantPair(MutantTokenMediator.Mutation.CallbackNamedValue);
+        (cut, cutRouter, attackerEnd, routerEnd) = _cutDrain(address(mutant), onB, bridgeA, bridgeB);
+        assertEq(attackerEnd, 900 ether, "mutant: nine deliveries pay 900 while 810 arrived");
+        assertEq(routerEnd, 0, "mutant: carol's 90 are gone");
+        vm.expectRevert(abi.encodeWithSelector(DeliveryRouter.NothingToSweep.selector, address(cut)));
+        cutRouter.sweep(address(cut));
     }
 }

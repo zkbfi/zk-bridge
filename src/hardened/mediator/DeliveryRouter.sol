@@ -356,7 +356,7 @@ contract DeliveryRouter is ReentrancyGuard {
     /// @notice The callback of the mediator. It splits the tokens between the reward address and the recipient, and
     /// hands off to `failedDeliveryAddress` what it cannot deliver. It takes a tip only while `executeMessage` runs.
     /// @param token The token that the mediator released to the router.
-    /// @param value The amount that the mediator reports.
+    /// @param value The amount that the mediator reports: for a native token, what arrived at the router (HB-07).
     /// @param data An encoded `FeeDirector`, or the 20 byte address of a native coin receiver.
     /// @dev A call that arrives while the guard is held does not revert: the router hands the value off with the
     /// reason `Reentered`. With `MessageBridge` that is a message executed inside a `sweep` (by the code of the swept
@@ -682,8 +682,9 @@ contract DeliveryRouter is ReentrancyGuard {
         return account != address(0) && account != address(this);
     }
 
-    /// @dev The amount that this delivery may use: the balance of the router, up to `value`. A token that takes a cut on
-    /// transfer delivers less than the mediator reports.
+    /// @dev The amount that this delivery may use: the balance of the router, up to `value`. The mediator reports what
+    /// arrived at the router (HB-07), so `value` never counts tokens that other deliveries left here; the cap stays as a
+    /// second guard.
     function _deliverableAmount(address token, uint256 value) private view returns (uint256) {
         uint256 balance = IERC20(token).balanceOf(address(this));
         return balance < value ? balance : value;
