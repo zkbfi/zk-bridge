@@ -64,11 +64,11 @@ A token relay from PulseChain to Ethereum, step by step:
 
 | Item | State |
 |---|---|
-| Branch | `wip/layout-genesis-root`, to be merged into `main` before the audit. Pin the commit you review. |
-| Remote | None yet. The repository is not public. |
-| Deployment | None on any chain. No real chain has seen a proof. |
-| Earlier audit | None. |
-| Licence | No `LICENSE` file at the root. Source files carry `SPDX-License-Identifier: MIT` and the Cargo manifests say MIT. The user has not confirmed the licence. |
+| Repository | Public at `github.com/zkbfi/zk-bridge` since 2026-11-19. Branch `main`. Pin the commit you review. |
+| Licence | MIT. The `LICENSE` file at the root has been there since 2026-11-20. Every Solidity source file carries `SPDX-License-Identifier: MIT`, and the Cargo manifests say MIT. |
+| Deployment | Testnets only: Sepolia (chain 11155111) and PulseChain testnet v4 (chain 943). The addresses, source commits and deploy dates are in `deploy/deployments/sepolia-pls943.json`. The bridge layer (`MessageBridge`, `TokenMediator`, `TokenFactory`, `DeliveryRouter`, `RouterCaller` and the libraries) was redeployed on 2026-11-21 from commit `743ebb2e`. Other entries in the file carry older commits; use the commit named on each entry. Nothing is deployed on Ethereum or PulseChain mainnet. |
+| Earlier audit | None. No external audit has taken place (`known-issues.md` 2.13). |
+| Continuous integration | `.github/workflows/tests.yml` runs on every push and pull request: `forge build` and `forge test` (job `contracts`), the type check and test suite of each explorer package (job `explorer`), and `script/check-forbidden-names.sh` and `script/check-docs-public.sh` (job `docs`). It does not run the Rust tests of `light-client/` or `prover/`, the coverage gate or the long fuzz runs. `.github/workflows/prover-build.yml` is started by hand and rebuilds the two guest programs. |
 
 ## 3. Scope
 
@@ -84,50 +84,61 @@ grep -cvE '^\s*($|//|/\*|\*)' <file>      # close for Solidity; for Rust, remove
 
 `cloc` counts comments the same way, but it counts Rust inline test modules as code.
 
-### Tier 1: can lose funds if wrong (4,833 code lines)
+The counts in section 3 were taken on 2026-11-25 on `main` at commit `0d2dd750`. The same counter reproduces the earlier Rust figures that did not change (for example `layout.rs` 374 code and 336 inline test lines), so the rule is the same as before; only the code moved. The shell count for `preflight.sh` leaves out blank lines and lines that start with `#`.
+
+### Tier 1: can lose funds if wrong (5,025 code lines)
 
 Review these first and in this order. A defect here can forge a head, forge or replay a message, or break the books of the mediator.
 
-**Light client and verifier wiring (Solidity, 177 lines)**
+**Light client and verifier wiring (Solidity, 178 lines)**
 
 | File | Lines | What it does |
 |---|---|---|
 | `src/hardened/BeaconLightClient.sol` | 160 | Stores finalized headers. Checks the 352-byte public values against stored state, the committee rules, the clock bound, then calls the verifier. |
 | `src/hardened/BeaconClock.sol` | 7 | Current slot from `block.timestamp`, shared with the gate. |
-| `src/hardened/IBeaconLightClient.sol` | 6 | Interface the bridge reads. |
+| `src/hardened/IBeaconLightClient.sol` | 7 | Interface the bridge reads. |
 | `src/hardened/ISP1Verifier.sol` | 4 | Interface of the Groth16 verifier. Reverts on an invalid proof. |
 
-**Message bridge, receipt and ancestry checks, SSZ and RLP (Solidity, 1,011 lines)**
+**Message bridge, receipt and ancestry checks, SSZ and RLP (Solidity, 1,092 lines)**
+
+The bridge is split across three external libraries so that each contract creation fits under the per-transaction gas cap of EIP-7825. A library has no owner and no storage of its own, and its address is fixed in the bridge's bytecode; `MessageBridge` calls it with DELEGATECALL (a call that runs the library's code on the bridge's own storage) or as a pure function. The deploy script links them (see tier 2). Review the three libraries as part of the bridge.
 
 | File | Lines | What it does |
 |---|---|---|
-| `src/hardened/BeaconProofVerifier.sol` | 460 | Anchor lookup, recent and historical ancestry, block hash branch, Gloas source path, header decode, receipt and transaction trie proofs, log checks, the three layout tables and their range rule, the opening proof of `openDeposits`. Abstract base of `MessageBridge`. |
-| `src/hardened/MessageBridge.sol` | 293 | Arbitrary message bridge interface (OmniBridge `IAMB`). Send checks, the deposit lock, `executeMessage` with the delivery record, the gas guard and the context during the call. |
+| `src/hardened/BeaconProofVerifier.sol` | 142 | Anchor lookup, recent and historical ancestry, block hash branch, the entry points that add layout rows, and the documentation of the position rules. Abstract base of `MessageBridge`. |
+| `src/hardened/BeaconLayoutLib.sol` | 286 | External library. The three layout tables, the position rules and evidence checks behind `addBlockRootsLayout`, `addBlockHashLayout` and `addHistoricalSummariesLayout`, the range rule, and the lookup from a slot to its validated fork layout (including the Gloas path). |
+| `src/hardened/ReceiptProofLib.sol` | 111 | External library, pure. Receipt, transaction and log checks of a delivery. |
+| `src/hardened/OpeningProofLib.sol` | 42 | External library, pure. The execution layer part of the opening proof of `openDeposits`: state root, light client account and its `executionBlockHashes` entry. |
+| `src/hardened/MessageBridge.sol` | 253 | Arbitrary message bridge interface (OmniBridge `IAMB`). Send checks, the deposit lock, `executeMessage` with the delivery record, the gas guard and the context during the call. |
 | `src/hardened/AmbMessageCodec.sol` | 92 | The OmniBridge message encoding and identifier. |
 | `src/hardened/IAMB.sol` | 22 | The interface. |
 | `src/hardened/ReceiptLogs.sol` | 72 | Walks receipt logs with no item limit (finding HB-05). |
 | `src/hardened/SSZ.sol` | 72 | Simple Serialize (SSZ) header hash and exact Merkle branch checks. |
 
-**Fork gate and registry (Solidity, 539 lines)**
+**Fork gate and registry (Solidity, 548 lines)**
 
 | File | Lines | What it does |
 |---|---|---|
-| `src/hardened/BeaconForkGate.sol` | 332 | `admit`, `confirm`, `seal`. Enforcing mode with beacon roots evidence; detection mode with execution canaries and the beacon roots probe; registry mode. |
+| `src/hardened/BeaconForkGate.sol` | 341 | `admit`, `confirm`, `seal`. Enforcing mode with beacon roots evidence; detection mode with execution canaries and the beacon roots probe; registry mode. |
 | `src/hardened/ForkShape.sol` | 94 | The one shape rule: allowed shapes plain depth 5, 6, 7 and the Gloas progressive form; seal only on plain depth 8 to 31. Positions of `fork.current_version` and `genesis_validators_root`. |
 | `src/hardened/ForkRegistry.sol` | 105 | Accepts fork observation proofs (256-byte public values) bound to the own-chain light client. |
 | `src/hardened/IDepositGate.sol`, `src/hardened/IForkRegistry.sol` | 4, 4 | Interfaces. |
 
-**Token layer without the router (Solidity, 651 lines)**
+**Token layer without the router (Solidity, 752 lines)**
+
+`TokenMediator` uses one external library, `MediatorPayloads`, for the same gas cap reason.
 
 | File | Lines | What it does |
 |---|---|---|
-| `src/hardened/mediator/TokenMediator.sol` | 440 | Lock, unlock, mint, burn. The record `mediatorBalance`. Handlers callable only by the bridge with the remote mediator as sender. Gas reserve that tells a refused transfer (`ReleaseFailed`, final) from a lack of gas (`ReleaseOutOfGas`, the delivery reverts and waits). |
+| `src/hardened/mediator/TokenMediator.sol` | 314 | Lock, unlock, mint, burn. The record `mediatorBalance`. Handlers callable only by the bridge with the remote mediator as sender. Gas reserve that tells a refused transfer (`ReleaseFailed`, final) from a lack of gas (`ReleaseOutOfGas`, the delivery reverts and waits). |
+| `src/hardened/mediator/MediatorPayloads.sol` | 197 | External library. Builds the messages the mediator sends to the other mediator and reads the ERC-677 callback data. |
+| `src/hardened/mediator/ExactGasCall.sol` | 19 | A call that gets exactly the gas the sender stated, or none. Used for the callback of a relay. |
 | `src/hardened/mediator/BridgedToken.sol` | 78 | The bridged copy. Mint and burn only by the mediator. Its own EIP-2612 `permit` and ERC-677 `transferAndCall`. |
-| `src/hardened/mediator/TokenFactory.sol` | 41 | `CREATE2` deployment of copies at an address computed from the home chain and the native token. |
+| `src/hardened/mediator/TokenFactory.sol` | 54 | `CREATE2` deployment of copies at an address computed from the home chain and the native token. |
 | `src/hardened/mediator/TokenReader.sol` | 42 | Reads name, symbol and decimals of any token. |
-| `src/hardened/mediator/I*.sol` (7 files), `src/hardened/IFlowLimiter.sol` | 45, 5 | Interfaces. No flow limiter is attached; the hook is empty. |
+| `src/hardened/mediator/I*.sol` (7 files), `src/hardened/IFlowLimiter.sol` | 43, 5 | Interfaces. No flow limiter is attached; the hook is empty. |
 
-**The two SP1 programs (Rust, 2,455 code lines plus 926 inline test lines)**
+**The two SP1 programs (Rust, 2,455 code lines plus 926 inline test lines; unchanged since the last count)**
 
 These are the parts of `lc-core` that the guest programs compile and run. A defect here can let a dishonest prover prove a false head.
 
@@ -150,23 +161,26 @@ These are the parts of `lc-core` that the guest programs compile and run. A defe
 
 Read `docs/light-client-layout/test-plan.md` Part A before this code. It is the threat narrative for the layout rules (T1 to T24) and lists the assumptions S1 to S8.
 
-### Tier 2: deploy script, configuration checks, router (1,432 lines)
+### Tier 2: deploy scripts, configuration checks, router (2,367 lines)
 
 | File | Lines | Why tier 2 |
 |---|---|---|
-| `script/hardened/DeployBridge.s.sol` | 728 | Predicts cross-chain addresses from deployer nonces, checks the verifier code hash, the clocks, the gate root, the Capella era, and reads every immutable back. A defect deploys a wrong pair; it does not move funds by itself. |
-| `script/hardened/bridge.config.example.json`, `script/testnet/bridge.config.testnet.json` | data | The configuration the script reads. The example must be refused as is (a test checks this). |
-| `script/testnet/preflight.sh` | 151 (non-comment shell lines) | Checks a testnet before deployment. |
-| `src/hardened/mediator/DeliveryRouter.sol` | 308 | Optional. Wraps the native coin, delivers through the bridge, pays a voluntary tip to a fixed address, unwraps, makes one user call. It holds delivered value for one call frame and stray tokens. It cannot touch the mediator's books. |
-| `src/hardened/mediator/RouterCaller.sol` | 83 | Created by the router; the account that makes the user call after a delivery (since 2026-11-18), so the call cannot reach what the router holds. Only its router may use it; it holds nothing. Its exact-gas rule is `ExactGasCall` written out in assembly. |
-| `prover/src/checkpoint.rs` | 245 | Computes the four checkpoint values of a new light client (slot, header root, current and next committee hash). These values are trust assumption 3, so this one prover module sits in tier 2. Check the values by hand against several beacon nodes before a deployment whatever this code says. |
+| `script/hardened/DeployBridge.s.sol` | 793 | Predicts cross-chain addresses from deployer nonces, checks the verifier code hash, the clocks, the gate root, the Capella era, and reads every immutable back. A defect deploys a wrong pair; it does not move funds by itself. |
+| `script/hardened/LinkedCode.sol` | 173 | Base contract of both deploy scripts. Deploys the external libraries (`ReceiptProofLib`, `OpeningProofLib`, `BeaconLayoutLib`, `MediatorPayloads`) from the deployer's own nonces and creates the bridge and the mediator with those addresses linked in. After deployment it checks every link site and the code of each library. A wrong link would point the bridge at the wrong code. |
+| `script/hardened/RedeployLayers.s.sol` | 527 | Deploys new message layers (bridge, mediator, factory, router) on two chains that already run the bridge and keeps the verifiers, light clients, registry and gates below them. Used for the 2026-11-21 testnet redeployment. |
+| `script/hardened/bridge.config.example.json`, `script/testnet/*.config.testnet.json` (4 files) | data | The configuration the scripts read. The example must be refused as is (a test checks this). |
+| `script/testnet/preflight.sh` | 163 (non-blank, non-comment shell lines) | Checks a testnet before deployment. |
+| `src/hardened/mediator/DeliveryRouter.sol` | 352 | Optional. Wraps the native coin, delivers through the bridge, pays a voluntary tip to a fixed address, unwraps, makes one user call. It holds delivered value for one call frame and stray tokens. It cannot touch the mediator's books. |
+| `src/hardened/mediator/RouterCaller.sol` | 43 | Created by the router; the account that makes the user call after a delivery (since 2026-11-18), so the call cannot reach what the router holds. Only its router may use it; it holds nothing. Its exact-gas rule is `ExactGasCall` written out in assembly. |
+| `prover/src/checkpoint.rs` | 316 | Computes the four checkpoint values of a new light client (slot, header root, current and next committee hash). These values are trust assumption 3, so this one prover module sits in tier 2. Check the values by hand against several beacon nodes before a deployment whatever this code says. |
 
-### Tier 3: prover and off-chain Rust (8,409 code lines)
+### Tier 3: prover and off-chain Rust (12,704 code lines)
 
 | Path | Code | Inline test |
 |---|---|---|
-| `prover/src/` without `local_network/`, `bin/signed_beacon.rs` and `checkpoint.rs` | 6,478 | 4,676 |
-| `light-client/crates/lc-core/src/` modules not compiled into a guest: `ancestry.rs`, `era.rs`, `gate.rs`, `json.rs`, `message.rs`, `mpt.rs`, `receipts.rs`, `ssz_block_gloas.rs`, `ssz_state.rs`, `ssz_state_gloas.rs` | 1,931 | 502 |
+| `prover/src/` without `local_network/`, `bin/signed_beacon.rs` and `checkpoint.rs` (31 files) | 10,400 | 7,621 |
+| `light-client/crates/lc-core/src/` modules not compiled into a guest: `ancestry.rs`, `era.rs`, `gate.rs`, `json.rs`, `message.rs`, `mpt.rs`, `receipts.rs`, `ssz_block_gloas.rs`, `ssz_state.rs`, `ssz_state_gloas.rs` | 2,106 | 502 |
+| `light-client/lc-message/src/`: `abi.rs`, `ancestry.rs`, `lib.rs`, `message.rs` | 198 | 175 |
 
 **Claim: the prover can only cause a refusal or a stall, never a false head or a false delivery.** The reasons:
 
@@ -174,7 +188,7 @@ Read `docs/light-client-layout/test-plan.md` Part A before this code. It is the 
 - Message delivery has no proof system. `MessageBridge` checks the evidence from the prover directly against a header the light client stored.
 - The opening proof of `openDeposits` and the gate evidence of `confirm` and `seal` are checked on chain against stored headers or the beacon roots contract.
 - The prover holds no key that any contract trusts. The only key it can hold signs for `OracleSP1Verifier`, a test stand-in that a real deployment never uses (the deploy script pins the verifier code hash).
-- The `lc-core` modules in this tier are Rust twins of contract checks (`message.rs` mirrors `executeMessage`) and builders. A defect there gives evidence that the contract refuses.
+- The `lc-core` modules in this tier and the `lc-message` crate are Rust twins of contract checks (`lc-message/src/message.rs` mirrors `executeMessage` with the fork proof of the source state) and builders. A defect there gives evidence that the contract refuses. The older `message.rs`, `ancestry.rs` and `abi.rs` in `lc-core` stay as they were, without the fork proof, because every byte of `lc-core` is an input of the program keys; the bridge no longer accepts that form.
 
 **Exceptions to check:** the checkpoint values (tier 2 above); liveness, because a prover that stops leaves messages undelivered until someone else proves; and the deployment file for the explorer (`prover/src/deployment.rs`), which only feeds the interface. **Please verify this claim** rather than take it on trust: look for any value the prover passes that a contract stores or acts on without a check.
 
@@ -182,9 +196,9 @@ Read `docs/light-client-layout/test-plan.md` Part A before this code. It is the 
 
 | Tier | Code lines |
 |---|---|
-| Tier 1 | 4,833 (Solidity 2,378, Rust 2,455) |
-| Tier 2 | 1,432 |
-| Tier 3 | 8,409 |
+| Tier 1 | 5,025 (Solidity 2,570, Rust 2,455) |
+| Tier 2 | 2,367 |
+| Tier 3 | 12,704 |
 | Vendored, out of scope but on the call path | 826 |
 
 ## 4. Out of scope
@@ -282,7 +296,7 @@ Notes:
 - **Use `--force` to reproduce the keys.** Without it, `program-keys.sh` only hashes the build inputs and compares with the recorded hash. It needs Docker (Colima works), `jq`, `shasum` and `cargo prove` 6.8.1. A native `cargo prove build` gives other keys; only the Docker build counts.
 - The 2 ignored light-client tests (`ethereum_state_proofs_are_on_file`, `every_golden_case_is_computed`) wait for a real Ethereum mainnet fixture. The 14 ignored prover tests are the 13 remote-backend tests in `prover/tests/remote_prover.rs`, which wait for a real proof of the rebuilt program, and one test that needs the network. See `known-issues.md`.
 - `script/coverage-check.sh` runs the full forge suite, so you do not need `forge test` as well.
-- There is no continuous integration. Every number here comes from a manual run.
+- Continuous integration (`.github/workflows/tests.yml`) runs `forge build`, `forge test`, the explorer suites and the two docs checks on every push (section 2). It does not run the Rust tests, the coverage gate or the deep fuzz runs. Every number in the table above comes from a manual run on 2026-10-27 and has not been re-measured since the bridge was split into libraries and the forged-message tests were added, so run the commands yourself and expect different test counts.
 - Clippy: `cargo clippy --all-targets -- -D warnings` in each Rust workspace (not run for this document).
 
 ## 9. Tests: where and what kind
@@ -299,6 +313,7 @@ Notes:
 | Real Groth16 proof | `test/hardened/SP1VerifierGroth16.t.sol` and `prover/tests/remote_prover.rs` with `test/hardened/fixtures/sp1-proof-sepolia-update.json` | A real proof of the current light-client program key, made by the testnet backend for a real Sepolia update, against the vendored verifier and the remote backend's checks, with tampering cases. |
 | Prover tests | `prover/tests/*.rs`, inline tests | A signed synthetic beacon chain (feature `signed-beacon`), the evidence and opening builders, the remote backend against a fake worker. |
 | Two-chain Anvil (local node) | `explorer/indexer/test/integration/real-stack.test.ts` deploys the real contracts on two Anvil chains, but it forces the bridge open with `anvil_setStorageAt` and replaces the gate code: it tests the indexer, not the proofs. | No committed end-to-end test with real proofs on the current contracts exists. An earlier run is in `docs/end-to-end-real-proofs.md` (it used the relayer on the branch `archive/full-relayer`). |
+| Attack tests on delivery | `test/hardened/ForgedMessage.t.sol` (16 forgery attempts, `test_A01` to `test_A16`) and `test/hardened/ForgedMessageMutants.t.sol` (`test_B0` to `test_B3`) | Every attempt in `ForgedMessage.t.sol` is refused by the real `MessageBridge`: trie node tricks, lookalike and other events, a forged log inside another log's data, non-canonical event data, replays, wrong direction, proposer-written SSZ fields, a fork proof of another state. In the second file each of three tests removes one check from a test-only copy of the delivery path (`test/hardened/utils/MutantMessageBridge.sol`: no emitter check, no trie hash link, no block hash position rule). The real bridge refuses the forged message evidence, the copy accepts it, and the mediator pays the attacker. The first test of that file (`test_B0`) is the control: the unmodified copy delivers an honest message and refuses the forgeries. The mutants live only in the test folder; `src/` is unchanged. |
 | Mutation lists | `docs/light-client-layout/test-plan.md` Part C (M-1 to M-47) | Each mutation names the tests that must turn red. The team reports M-39 to M-47 (gate) red; run the others yourself. |
 | Gas, size and bytecode checks | `*Gas.t.sol`, `test/hardened/Bytecode.t.sol` | No `MCOPY` or `TSTORE`; every contract under 24,576 bytes. |
 
