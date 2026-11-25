@@ -1,0 +1,95 @@
+{
+  "_notes": [
+    "Pair eth-pls: chain A is Ethereum mainnet (1), chain B is PulseChain mainnet (369). Every fixed value and its source is in script/mainnet/README.md. Filled 2026-11-25.",
+    "Owner decisions: deployer is OWNER_DECISION_E1 (a fresh mainnet deployer key, used for nothing else; readiness plan E1). rewardAddress and failedDeliveryAddress are OWNER_DECISION_D12 (who holds them and the return policy; readiness plan D12). DeployBridge.s.sol refuses both strings as placeholders (PlaceholderValue).",
+    "Filled at deploy, not before: verifier (the address of the vendored SP1 verifier after the deployer creates it on each chain), deployerNonce (the deployer's nonce on each chain after that creation), and the checkpoint fields (initialSlot, initialHeaderRoot, initialSyncCommitteeHash, initialNextSyncCommitteeHash) of chainA.lightClient, chainB.lightClient and chainB.observation. The checkpoints come from script/mainnet/checkpoint.sh, which refuses unless two independent beacon APIs agree; `checkpoint.sh fill` writes them into a copy of this file.",
+    "rpcAlias: Foundry resolves it from the environment, e.g. FOUNDRY_RPC_ENDPOINTS='{ethereum=\"<url>\",pulsechain=\"<url>\"}'. Never write a URL with a key into this file."
+  ],
+  "deployer": "OWNER_DECISION_E1",
+  "chainA": {
+    "remoteChainName": "PulseChain",
+    "rpcAlias": "ethereum",
+    "chainId": "1",
+    "verifier": "REPLACE_AT_DEPLOY_WITH_THE_VENDORED_SP1_VERIFIER_ADDRESS_ON_ETHEREUM",
+    "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
+    "depositCutoffTimestamp": "0",
+    "deployerNonce": "REPLACE_AT_DEPLOY_WITH_THE_DEPLOYER_NONCE_ON_ETHEREUM_AFTER_THE_VERIFIER",
+    "flowLimiter": "0x0000000000000000000000000000000000000000",
+    "wrappedNative": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+    "deployDeliveryRouter": "true",
+    "deliveryRouter": {
+      "rewardAddress": "OWNER_DECISION_D12",
+      "failedDeliveryAddress": "OWNER_DECISION_D12"
+    },
+    "lightClient": {
+      "programVKey": "0x000854b9b72ab6bfca191c95cb131971a17a458c2faebdd216d9dbe874eb4730",
+      "genesisValidatorsRoot": "0x3357ba0018a2582aeabe4ae847aa17d50a3a99aaeb66293c01f80a83aecd0c90",
+      "slotsPerPeriod": "8192",
+      "genesisTime": "1683785555",
+      "secondsPerSlot": "10",
+      "slotsPerEpoch": "32",
+      "capellaForkEpoch": "3",
+      "capellaEra": "0",
+      "initialSlot": "REPLACE_AT_DEPLOY_WITH_PULSECHAIN_CHECKPOINT_SLOT",
+      "initialHeaderRoot": "REPLACE_AT_DEPLOY_WITH_PULSECHAIN_CHECKPOINT_HEADER_ROOT",
+      "initialSyncCommitteeHash": "REPLACE_AT_DEPLOY_WITH_PULSECHAIN_CHECKPOINT_COMMITTEE_HASH",
+      "initialNextSyncCommitteeHash": "REPLACE_AT_DEPLOY_WITH_PULSECHAIN_CHECKPOINT_NEXT_COMMITTEE_HASH"
+    },
+    "gate": {
+      "mode": "SealOnly",
+      "genesisTime": "1606824023",
+      "secondsPerSlot": "12",
+      "slotsPerEpoch": "32",
+      "genesisValidatorsRoot": "0x4b363db94e286120d76eb905340fdd4e54bfe9f06bf33ff6cf5ad27f511bfe95"
+    }
+  },
+  "chainB": {
+    "remoteChainName": "Ethereum",
+    "rpcAlias": "pulsechain",
+    "chainId": "369",
+    "verifier": "REPLACE_AT_DEPLOY_WITH_THE_VENDORED_SP1_VERIFIER_ADDRESS_ON_PULSECHAIN",
+    "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
+    "depositCutoffTimestamp": "0",
+    "deployerNonce": "REPLACE_AT_DEPLOY_WITH_THE_DEPLOYER_NONCE_ON_PULSECHAIN_AFTER_THE_VERIFIER",
+    "flowLimiter": "0x0000000000000000000000000000000000000000",
+    "wrappedNative": "0xA1077a294dDE1B09bB078844df40758a5D0f9a27",
+    "deployDeliveryRouter": "true",
+    "deliveryRouter": {
+      "rewardAddress": "OWNER_DECISION_D12",
+      "failedDeliveryAddress": "OWNER_DECISION_D12"
+    },
+    "lightClient": {
+      "programVKey": "0x000854b9b72ab6bfca191c95cb131971a17a458c2faebdd216d9dbe874eb4730",
+      "genesisValidatorsRoot": "0x4b363db94e286120d76eb905340fdd4e54bfe9f06bf33ff6cf5ad27f511bfe95",
+      "slotsPerPeriod": "8192",
+      "genesisTime": "1606824023",
+      "secondsPerSlot": "12",
+      "slotsPerEpoch": "32",
+      "capellaForkEpoch": "194048",
+      "capellaEra": "758",
+      "initialSlot": "REPLACE_AT_DEPLOY_WITH_ETHEREUM_CHECKPOINT_SLOT",
+      "initialHeaderRoot": "REPLACE_AT_DEPLOY_WITH_ETHEREUM_CHECKPOINT_HEADER_ROOT",
+      "initialSyncCommitteeHash": "REPLACE_AT_DEPLOY_WITH_ETHEREUM_CHECKPOINT_COMMITTEE_HASH",
+      "initialNextSyncCommitteeHash": "REPLACE_AT_DEPLOY_WITH_ETHEREUM_CHECKPOINT_NEXT_COMMITTEE_HASH"
+    },
+    "gate": {
+      "mode": "SealOnlyWithRegistry",
+      "genesisTime": "1683785555",
+      "secondsPerSlot": "10",
+      "slotsPerEpoch": "32",
+      "genesisValidatorsRoot": "0x3357ba0018a2582aeabe4ae847aa17d50a3a99aaeb66293c01f80a83aecd0c90"
+    },
+    "observation": {
+      "lightClientProgramVKey": "0x000854b9b72ab6bfca191c95cb131971a17a458c2faebdd216d9dbe874eb4730",
+      "observationProgramVKey": "0x00cc01bed0a69f5f40b56834cb19c6507238301ebb816806c90fd038ba42edf0",
+      "genesisValidatorsRoot": "0x3357ba0018a2582aeabe4ae847aa17d50a3a99aaeb66293c01f80a83aecd0c90",
+      "slotsPerPeriod": "8192",
+      "genesisTime": "1683785555",
+      "secondsPerSlot": "10",
+      "initialSlot": "REPLACE_AT_DEPLOY_WITH_PULSECHAIN_CHECKPOINT_SLOT",
+      "initialHeaderRoot": "REPLACE_AT_DEPLOY_WITH_PULSECHAIN_CHECKPOINT_HEADER_ROOT",
+      "initialSyncCommitteeHash": "REPLACE_AT_DEPLOY_WITH_PULSECHAIN_CHECKPOINT_COMMITTEE_HASH",
+      "initialNextSyncCommitteeHash": "REPLACE_AT_DEPLOY_WITH_PULSECHAIN_CHECKPOINT_NEXT_COMMITTEE_HASH"
+    }
+  }
+}

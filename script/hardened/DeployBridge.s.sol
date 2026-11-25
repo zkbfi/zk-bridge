@@ -1015,11 +1015,13 @@ contract DeployBridge is LinkedCode {
         if (value == 0) revert ZeroConfigValue(key);
     }
 
-    /// @dev A value is a placeholder when it is empty or starts with `REPLACE`.
+    /// @dev A value is a placeholder when it is empty, starts with `REPLACE` (a value to fill), or starts with
+    /// `OWNER_DECISION` (a value that waits for a decision of the owner, as in `script/mainnet/bridge.config.eth-pls.json`).
     function _isPlaceholder(string memory text) private pure returns (bool) {
         bytes memory raw = bytes(text);
         if (raw.length == 0) return true;
-        return raw.length >= 7 && keccak256(_slice(raw, 7)) == keccak256("REPLACE");
+        if (raw.length >= 7 && keccak256(_slice(raw, 7)) == keccak256("REPLACE")) return true;
+        return raw.length >= 14 && keccak256(_slice(raw, 14)) == keccak256("OWNER_DECISION");
     }
 
     function _slice(bytes memory raw, uint256 length) private pure returns (bytes memory out) {

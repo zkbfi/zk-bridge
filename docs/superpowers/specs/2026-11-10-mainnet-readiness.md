@@ -195,6 +195,14 @@ chain (`known-issues.md` 1.21: our code hash differs from Succinct's deployed co
 program keys from `light-client/program-keys.json`, checkpoints, wrapped native tokens (WETH, WPLS), gate modes
 (`Enforcing` on Ethereum, `DetectBeaconRootsAndRegistry` on PulseChain), reward and failed-delivery addresses (E6).
 Dry run with `DeployBridge.s.sol` against forks of both mainnets; read every value back. Size: M.
+- **Status 2026-11-25.** `script/mainnet/bridge.config.eth-pls.json` holds every fixed value, each with its source in
+  `script/mainnet/README.md`; gate modes are the seal-only ones (`SealOnly`, `SealOnlyWithRegistry`, known issue 1.23).
+  The deployer is `OWNER_DECISION_E1` and the router addresses `OWNER_DECISION_D12`; the script refuses both.
+  `script/mainnet/checkpoint.sh` fetches each checkpoint and refuses unless two independent beacon APIs agree; only one
+  public PulseChain beacon API answers today, so it refuses PulseChain until a second source exists. The dry run on
+  anvil forks deployed every contract and passed every read-back, in the simulation and after mining
+  (`docs/mainnet-dry-run-2026-11.md`). Open: E1, D12, the second PulseChain beacon API, and Phase 3 step 2 (needs the
+  GPU).
 
 **A5. Mainnet gas and the EIP-7825 cap.** The split was measured against Sepolia, which runs Amsterdam and charges about
 1,580 to 1,600 gas per byte of new code (`test/hardened/CreationGasCap.t.sol`). On Ethereum mainnet, code is charged
@@ -202,6 +210,10 @@ Dry run with `DeployBridge.s.sol` against forks of both mainnets; read every val
 million gas, far under the cap; the test's 1,600 per byte already covers the repriced case. Re-run `eth_estimateGas` of
 every creation on mainnet the week of the deployment (`docs/redeploy-2026-11-gas.md` did the same for Sepolia).
 `known-issues.md` 2.10 is stale (pre-split figures) and should be closed with the measurement. Size: S.
+- **Status 2026-11-25: measured.** Mainnet charges 200 gas per byte of new code; the largest creation is
+  `DeliveryRouter` at 2,132,573 gas on the forks (12.7% of the cap). Totals with the verifier: 18,472,945 gas on
+  Ethereum, 20,126,761 on PulseChain. 2.10 updated. Rerun on the audited commit the week of the deployment
+  (`docs/mainnet-dry-run-2026-11.md`).
 
 **A6. Forks we cannot predict.** Owner, 2026-11-10: "i thought we already had upgrade code available. you are saying
 that we do not? lets assume that we cannot know what the structure will be updated to nor when". There is no upgrade
