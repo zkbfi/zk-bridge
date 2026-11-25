@@ -77,8 +77,9 @@ contract ImmutabilityTest is Test {
     /// factory. Shows: the ABI lists exactly these state-changing functions: the relay functions (`relayTokens` and
     /// `relayTokensAndCall`, each with a version that has a gas limit; the names are the same), the ERC-677 entry
     /// `onTokenTransfer`, the six handlers that only the message bridge may call for the remote mediator and
-    /// `detachFlowLimiter`. The mediator has no claim function: a failed release is final. The mediator has no fee and no function that pays an account that a release does not
-    /// name. Only the flow limiter can call `detachFlowLimiter`, and no function sets or replaces a limiter. Matters:
+    /// `releaseQueued`, which anyone may call and which pays only the recipients of queued releases, from the allowance of
+    /// the forgery bound. The mediator has no claim function: a failed release is final. The mediator has no fee and no
+    /// function that pays an account that a release does not name. No function sets the bound. Matters:
     /// H-04 (no key can redirect the mediator or reach the tokens that it holds).
     function test_H04_tokenMediator_onlyRelayAndHandlerFunctionsChangeState() public view {
         string[] memory allowed = new string[](10);
@@ -91,7 +92,7 @@ contract ImmutabilityTest is Test {
         allowed[6] = "handleBridgedTokensAndCall";
         allowed[7] = "deployAndHandleBridgedTokens";
         allowed[8] = "deployAndHandleBridgedTokensAndCall";
-        allowed[9] = "detachFlowLimiter";
+        allowed[9] = "releaseQueued";
         _assertSameNames(_mutatingFunctions("out/TokenMediator.sol/TokenMediator.json"), allowed);
     }
 

@@ -137,6 +137,8 @@ abstract contract WorldSupport is GateSupport, DynamicProofs {
     /// cost of a transaction (21000 and the calldata).
     function _execute(MessageBridge destination, Transit memory transit) internal {
         vm.chainId(destination.localChainId());
+        // A new window of the default forgery bound of the test mediators (`MediatorBuild`) at each delivery.
+        vm.warp(block.timestamp + 1);
         uint256 before = gasleft();
         destination.executeMessage(transit.proof);
         transit.gasUsed = before - gasleft();

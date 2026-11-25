@@ -15,7 +15,6 @@ import {BeaconForkGate} from "../../src/hardened/BeaconForkGate.sol";
 import {ForkRegistry} from "../../src/hardened/ForkRegistry.sol";
 import {OracleSP1Verifier} from "../mocks/OracleSP1Verifier.sol";
 import {MockWrappedNative} from "../mocks/MockWrappedNative.sol";
-import {DeployFlowLimiter} from "./utils/DeployMocks.sol";
 
 /// @notice Tests of the deploy script logic. One Foundry chain plays both chains: the test switches `block.chainid`
 /// and the deployer nonce with cheatcodes, and it uses different nonces on the two sides so the addresses differ.
@@ -32,8 +31,8 @@ contract DeployBridgeTest is Test {
     address internal deployer = makeAddr("deployer");
     address internal feeReward = makeAddr("fee reward address");
     address internal feeFailedDelivery = makeAddr("fee failed delivery address");
-    /// @dev The flow limiter that `_chainJson` writes for chain 1. Zero, as in the example configuration, unless a test sets it.
-    address internal configuredFlowLimiter;
+    /// @dev The forgery bound that the configuration of chain A names. A test changes it before it reads the configuration.
+    uint256 internal configuredBoundShareBps = 1_000;
     uint256 internal constant NONCE_A = 3;
     uint256 internal constant NONCE_B = 20;
     address internal constant BEACON_ROOTS = 0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02;
@@ -54,8 +53,8 @@ contract DeployBridgeTest is Test {
     /// @dev The settings of one chain. The light client part describes the OTHER chain. Chain 1 is Ethereum, so its
     /// light client tracks PulseChain (Capella epoch 3, era 0) and its gate follows Ethereum (enforcing from the start).
     /// Chain 369 is the reverse: its light client tracks Ethereum (Capella epoch 194048, era 758) and its gate follows
-    /// PulseChain (detects the beacon roots contract). The verifier is pinned to its real code hash. The mediator on
-    /// chain 1 has a flow limiter; the mediator on chain 369 has none. Chain 1 deploys
+    /// PulseChain (detects the beacon roots contract). The verifier is pinned to its real code hash. Both mediators
+    /// take a forgery bound per 86,400 seconds: chain 1 the share `configuredBoundShareBps`, chain 369 1,000. Chain 1 deploys
     /// the delivery router, chain 369 no router.
     function _chainJson(uint64 chainId, uint256 nonce, string memory verifierText, string memory slot)
         internal
@@ -82,9 +81,9 @@ contract DeployBridgeTest is Test {
         );
         head = string.concat(
             head,
-            '"flowLimiter":"',
-            vm.toString(chainId == 1 ? configuredFlowLimiter : address(0)),
-            '",',
+            '"boundShareBps":"',
+            vm.toString(chainId == 1 ? configuredBoundShareBps : 1_000),
+            '","boundWindowSeconds":"86400",',
             '"wrappedNative":"',
             vm.toString(chainId == 1 ? address(wrappedNativeOnA) : address(wrappedNativeOnB)),
             '","deployDeliveryRouter":"',
@@ -320,7 +319,7 @@ contract DeployBridgeTest is Test {
     function test_HB02_exampleConfigurationHoldsEveryKeyTheScriptReads() public view {
         string memory json = vm.readFile("script/hardened/bridge.config.example.json");
         string[2] memory chains = [".chainA", ".chainB"];
-        string[24] memory keys = [
+        string[25] memory keys = [
             ".remoteChainName",
             ".rpcAlias",
             ".chainId",
@@ -328,7 +327,8 @@ contract DeployBridgeTest is Test {
             ".verifierCodeHash",
             ".depositCutoffTimestamp",
             ".deployerNonce",
-            ".flowLimiter",
+            ".boundShareBps",
+            ".boundWindowSeconds",
             ".wrappedNative",
             ".deployDeliveryRouter",
             ".deliveryRouter.rewardAddress",
@@ -1077,39 +1077,31 @@ contract DeployBridgeTest is Test {
         }
     }
 
-    // ================================================================ flow limiter
+    // ================================================================ forgery bound
 
-    /// Claim: the flow limiter setting defaults to zero and a non-zero address is read as written. Shows: the
-    /// complete configuration gives chain A and chain B a zero limiter; with an address in the setting, chain A gets that
-    /// address and chain B stays zero. Matters: the limiter is optional, and a misread address would pin the wrong rules.
-    function test_flowLimiter_parseConfig_defaultsToZeroAndReadsAnAddress() public {
+    /// Claim: the bound is read per chain, and a bound out of range is refused when the configuration is read. Shows:
+    /// the complete configuration gives both chains 1,000 basis points per 86,400 seconds; a share of 2,500 on chain A
+    /// is read as written; a share of 0 or 10,001 reverts with `InvalidBound` and the chain. Matters: the bound is
+    /// immutable at deployment, so a wrong figure must stop the script before anything is sent.
+    function test_bound_parseConfigReadsItAndRefusesAnOutOfRangeShare() public {
         DeployBridge.BridgeConfig memory config = script.parseConfig(_validJson());
-        assertEq(config.chainA.flowLimiter, address(0));
-        assertEq(config.chainB.flowLimiter, address(0));
+        assertEq(config.chainA.boundShareBps, 1_000);
+        assertEq(config.chainB.boundShareBps, 1_000);
+        assertEq(config.chainA.boundWindowSeconds, 86_400);
+        assertEq(config.chainB.boundWindowSeconds, 86_400);
 
-        configuredFlowLimiter = address(new DeployFlowLimiter());
+        configuredBoundShareBps = 2_500;
         config = script.parseConfig(_validJson());
-        assertEq(config.chainA.flowLimiter, configuredFlowLimiter);
-        assertEq(config.chainB.flowLimiter, address(0), "the setting is per chain");
-    }
+        assertEq(config.chainA.boundShareBps, 2_500);
+        assertEq(config.chainB.boundShareBps, 1_000, "the setting is per chain");
 
-    /// Claim: a non-zero limiter must have code on its chain. Shows: an address with no code reverts with the chain and
-    /// the address; a limiter with code passes; a zero limiter passes. Matters: a limiter address with no code would make
-    /// every relay revert on the call, and the immutable choice could not be repaired.
-    function test_flowLimiter_environmentRequiresCodeForANonZeroLimiter() public {
-        DeployBridge.BridgeConfig memory config = script.parseConfig(_validJson());
-        _etchBeaconRoots();
-        vm.chainId(1);
-        vm.setNonce(deployer, uint64(NONCE_A));
-        script.assertChainEnvironment(config.chainA, deployer); // honest: no limiter
-
-        address withoutCode = makeAddr("a limiter address with no code");
-        config.chainA.flowLimiter = withoutCode;
-        vm.expectRevert(abi.encodeWithSelector(DeployBridge.FlowLimiterHasNoCode.selector, uint64(1), withoutCode));
-        script.assertChainEnvironment(config.chainA, deployer);
-
-        config.chainA.flowLimiter = address(new DeployFlowLimiter());
-        script.assertChainEnvironment(config.chainA, deployer); // honest: a limiter with code
+        uint256[2] memory wrong = [uint256(0), 10_001];
+        for (uint256 i = 0; i < wrong.length; i++) {
+            configuredBoundShareBps = wrong[i];
+            string memory json = _validJson();
+            vm.expectRevert(abi.encodeWithSelector(DeployBridge.InvalidBound.selector, uint64(1), wrong[i], 86_400));
+            script.parseConfig(json);
+        }
     }
 
     /// Claim: a non-zero wrapped native token must have code on its chain. Shows: an address with no code reverts with
@@ -1131,23 +1123,26 @@ contract DeployBridgeTest is Test {
         script.assertChainEnvironment(config.chainA, deployer); // no token, no router, no check
     }
 
-    /// Claim: a deployment with a non-zero limiter puts that limiter in the mediator, and the read-back refuses a
-    /// mediator with another limiter or none. Shows: `deployChain` for chain A with a limiter; the mediator reports it and
-    /// `verifyDeployment` passes; a mediator built with no limiter and one built with another limiter each fail with the
-    /// field name. Matters: the limiter is immutable at deployment, so the read-back is the only check.
-    function test_flowLimiter_deployChainSetsItAndReadBackCatchesAWrongOne() public {
-        configuredFlowLimiter = address(new DeployFlowLimiter());
+    /// Claim: the deployment puts the configured bound in the mediator, and the read-back refuses a mediator with another
+    /// share or another window. Shows: `deployChain` for chain A; the mediator reports 1,000 and 86,400; mediators built
+    /// with 2,000 basis points and with a window of one hour each fail with the field name. Matters: the bound is
+    /// immutable at deployment, so the read-back is the only check.
+    function test_bound_deployChainSetsItAndReadBackCatchesAWrongOne() public {
         (DeployBridge.ChainDeployment memory deploymentA, DeployBridge.ChainAddresses memory deployed) = _honestChainA();
-        assertEq(address(TokenMediator(deployed.mediator).flowLimiter()), configuredFlowLimiter);
+        assertEq(TokenMediator(deployed.mediator).boundShareBps(), 1_000);
+        assertEq(TokenMediator(deployed.mediator).boundWindowSeconds(), 86_400);
 
-        address[2] memory wrongLimiters = [address(0), address(new DeployFlowLimiter())];
-        for (uint256 i = 0; i < wrongLimiters.length; i++) {
-            TokenMediator.MediatorTerms memory terms = _mediatorTerms(deploymentA, deployed.bridge);
-            terms.flowLimiter = wrongLimiters[i];
-            _swapMediator(deploymentA, deployed, MediatorBuild.deploy(terms, deploymentA.chain.remoteChainName));
-            vm.expectRevert(abi.encodeWithSelector(DeployBridge.DeploymentMismatch.selector, "mediator.flowLimiter"));
-            script.verifyDeployment(deploymentA, deployed);
-        }
+        TokenMediator.MediatorTerms memory terms = _mediatorTerms(deploymentA, deployed.bridge);
+        terms.boundShareBps = 2_000;
+        _swapMediator(deploymentA, deployed, MediatorBuild.deploy(terms, deploymentA.chain.remoteChainName));
+        vm.expectRevert(abi.encodeWithSelector(DeployBridge.DeploymentMismatch.selector, "mediator.boundShareBps"));
+        script.verifyDeployment(deploymentA, deployed);
+
+        terms = _mediatorTerms(deploymentA, deployed.bridge);
+        terms.boundWindowSeconds = 1 hours;
+        _swapMediator(deploymentA, deployed, MediatorBuild.deploy(terms, deploymentA.chain.remoteChainName));
+        vm.expectRevert(abi.encodeWithSelector(DeployBridge.DeploymentMismatch.selector, "mediator.boundWindowSeconds"));
+        script.verifyDeployment(deploymentA, deployed);
     }
 
     // ================================================================ guards
@@ -1323,8 +1318,9 @@ contract DeployBridgeTest is Test {
         return TokenMediator.MediatorTerms({
             bridge: bridge,
             remoteMediator: d.remoteMediator,
-            flowLimiter: d.chain.flowLimiter,
-            tokenFactory: address(0)
+            tokenFactory: address(0),
+            boundShareBps: d.chain.boundShareBps,
+            boundWindowSeconds: d.chain.boundWindowSeconds
         });
     }
 
@@ -1540,23 +1536,6 @@ contract DeployBridgeTest is Test {
         vm.setNonce(deployer, 50);
         deployed = script.deployChain(d);
         assertEq(MessageBridge(deployed.bridge).sendCutoffTimestamp(), 1_900_000_000);
-    }
-
-    /// Claim: the post-deploy check catches a mediator whose flow limiter differs from the configuration. Shows: the
-    /// configuration names no limiter, and a mediator with any limiter fails with the field name, while the honest
-    /// mediator passes. Matters: the limiter is immutable, so a wrong limiter cannot be repaired after launch.
-    function test_R2_08_postDeployAssertionsCatchWrongFlowLimiter() public {
-        (DeployBridge.ChainDeployment memory d, DeployBridge.ChainAddresses memory deployed) = _honestChainA();
-        assertEq(d.chain.flowLimiter, address(0), "control: the configuration names no limiter");
-
-        address[2] memory wrongLimiters = [address(0xBEEF), address(0xCAFE)];
-        for (uint256 i = 0; i < wrongLimiters.length; i++) {
-            TokenMediator.MediatorTerms memory terms = _mediatorTerms(d, deployed.bridge);
-            terms.flowLimiter = wrongLimiters[i];
-            _swapMediator(d, deployed, MediatorBuild.deploy(terms, d.chain.remoteChainName));
-            vm.expectRevert(abi.encodeWithSelector(DeployBridge.DeploymentMismatch.selector, "mediator.flowLimiter"));
-            script.verifyDeployment(d, deployed);
-        }
     }
 
     /// Claim: the light client read-back catches a wrong checkpoint. Shows: a light client with another genesis

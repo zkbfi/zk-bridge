@@ -3,10 +3,10 @@ pragma solidity ^0.8.24;
 
 import {MediatorBuild} from "../../utils/MediatorBuild.sol";
 import {Test} from "forge-std/Test.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {MockERC20} from "../../../mocks/MockERC20.sol";
 import {MockWrappedNative} from "../../../mocks/MockWrappedNative.sol";
-import {IFlowLimiter} from "../../../../src/hardened/IFlowLimiter.sol";
 import {IAMB} from "../../../../src/hardened/IAMB.sol";
 import {TokenMediator} from "../../../../src/hardened/mediator/TokenMediator.sol";
 import {MessageBridge} from "../../../../src/hardened/MessageBridge.sol";
@@ -99,6 +99,8 @@ contract MockAMB is IAMB {
         returns (bool ok, bytes memory returned)
     {
         Sent memory message = source.messageAt(index);
+        // A new window of the default forgery bound of the test mediators (`MediatorBuild`) at each delivery.
+        Vm(address(uint160(uint256(keccak256("hevm cheat code"))))).warp(block.timestamp + 1);
         return execute(message.target, message.data, message.sender, bytes32(source.chainId()), message.id, gas);
     }
 
@@ -302,51 +304,6 @@ contract ContractWallet {
     }
 }
 
-/// @notice A flow limiter for tests. It refuses on command and records what the mediator passes.
-contract ScriptedMediatorLimiter is IFlowLimiter {
-    error FlowRefused();
-
-    bool public refuseDeposits;
-    bool public refuseWithdrawals;
-
-    uint256 public depositChecks;
-    address public lastDepositToken;
-    address public lastDepositor;
-    uint256 public lastDepositAmount;
-
-    uint256 public withdrawalChecks;
-    address public lastWithdrawalToken;
-    address public lastWithdrawalRecipient;
-    uint256 public lastWithdrawalAmount;
-    bytes32 public lastWithdrawalNonce;
-
-    function setRefusals(bool deposits, bool withdrawals) external {
-        refuseDeposits = deposits;
-        refuseWithdrawals = withdrawals;
-    }
-
-    function detachFrom(TokenMediator mediator) external {
-        mediator.detachFlowLimiter();
-    }
-
-    function checkDeposit(address token, address depositor, uint256 amount) external {
-        depositChecks++;
-        lastDepositToken = token;
-        lastDepositor = depositor;
-        lastDepositAmount = amount;
-        if (refuseDeposits) revert FlowRefused();
-    }
-
-    function checkWithdrawal(address token, address recipient, uint256 amount, bytes32 nonce) external {
-        withdrawalChecks++;
-        lastWithdrawalToken = token;
-        lastWithdrawalRecipient = recipient;
-        lastWithdrawalAmount = amount;
-        lastWithdrawalNonce = nonce;
-        if (refuseWithdrawals) revert FlowRefused();
-    }
-}
-
 /// @notice Two mediators joined by two mock bridges, one per side. Chain A and chain B share one test chain, so the
 /// chain identifiers are the ones that the mediators are told. Each mediator names the other as its remote mediator.
 abstract contract MediatorFixture is Test {
@@ -377,7 +334,8 @@ abstract contract MediatorFixture is Test {
     string internal nameOfChainA = "Chain A";
     string internal nameOfChainB = "Chain B";
 
-    /// @dev Terms with no limiter. The fixture fills in the bridge and the remote mediator.
+    /// @dev Terms that name no bound, so `MediatorBuild` gives the default bound (the whole of a token per day). The
+    /// fixture fills in the bridge and the remote mediator.
     function _noTerms() internal pure returns (TokenMediator.MediatorTerms memory terms) {}
 
     function _deployMediators(TokenMediator.MediatorTerms memory termsA, TokenMediator.MediatorTerms memory termsB)

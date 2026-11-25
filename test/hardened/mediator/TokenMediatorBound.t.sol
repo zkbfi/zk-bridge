@@ -1,0 +1,616 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {TokenMediator} from "../../../src/hardened/mediator/TokenMediator.sol";
+import {ExactGasCall} from "../../../src/hardened/mediator/ExactGasCall.sol";
+import {DeliveryRouter} from "../../../src/hardened/mediator/DeliveryRouter.sol";
+import {ITokenMediator} from "../../../src/hardened/mediator/ITokenMediator.sol";
+import {IWETH} from "../../../src/hardened/mediator/IWETH.sol";
+import {MockERC20} from "../../mocks/MockERC20.sol";
+import {MockWrappedNative} from "../../mocks/MockWrappedNative.sol";
+import {MediatorBuild} from "../utils/MediatorBuild.sol";
+import {
+    MediatorFixture,
+    MockAMB,
+    RecordingReceiver,
+    DenyListToken,
+    HookToken,
+    TEST_CALLBACK_GAS
+} from "./utils/MediatorSupport.sol";
+
+/// @notice A receiver whose callback executes a pending message on the bridge of the mediator, so the release of that
+/// message would run inside the payout of a queued release.
+contract NestingReceiver {
+    MockAMB public bridge;
+    MockAMB public source;
+    uint256 public index;
+    bool public armed;
+
+    function arm(MockAMB bridge_, MockAMB source_, uint256 index_) external {
+        bridge = bridge_;
+        source = source_;
+        index = index_;
+        armed = true;
+    }
+
+    function onTokenBridged(address, uint256, bytes calldata) external {
+        if (!armed) return;
+        bridge.executeMessage(bridge.proofOf(source, index));
+    }
+}
+
+/// @notice A receiver whose callback calls `releaseQueued` on the mediator that pays it, for a chosen token.
+contract QueuePayingReceiver {
+    address public queueToken;
+
+    function setQueueToken(address token) external {
+        queueToken = token;
+    }
+
+    function onTokenBridged(address, uint256, bytes calldata) external {
+        TokenMediator(msg.sender).releaseQueued(queueToken, 10);
+    }
+}
+
+/// @notice The forgery bound of `TokenMediator` (docs/superpowers/specs/2026-11-25-forgery-bound-design.md): per token
+/// and per window, a release pays at most `boundShareBps` of the snapshot of its record (a native token) or of its
+/// supply (a bridged copy), and the excess waits in a first-in-first-out queue that anyone pays with `releaseQueued`.
+contract TokenMediatorBoundTest is MediatorFixture {
+    uint256 internal constant SHARE_BPS = 1_000; // 10%
+    uint256 internal constant WINDOW = 1 days;
+
+    uint256 private _nextMessage;
+
+    function setUp() public override {
+        _deployMediators(_boundTerms(), _boundTerms());
+        tokenA = new MockERC20("Token A", "TKA");
+        tokenA.mint(alice, 1_000_000 ether);
+        vm.prank(alice);
+        tokenA.approve(address(mediatorA), type(uint256).max);
+    }
+
+    function _boundTerms() internal pure returns (TokenMediator.MediatorTerms memory terms) {
+        terms.boundShareBps = SHARE_BPS;
+        terms.boundWindowSeconds = WINDOW;
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    /// @dev Alice locks `value` of token A on chain A, so the record of mediator A grows. The message is not delivered.
+    function _lock(uint256 value) internal {
+        vm.prank(alice);
+        mediatorA.relayTokens(address(tokenA), alice, value);
+    }
+
+    function _nextId() internal returns (bytes32) {
+        return keccak256(abi.encode("bound test message", _nextMessage++));
+    }
+
+    function _nextIdPeek() internal view returns (bytes32) {
+        return keccak256(abi.encode("bound test message", _nextMessage));
+    }
+
+    /// @dev A message of mediator B that releases `value` of a native token of chain A to `recipient`.
+    function _release(address token, address recipient, uint256 value) internal returns (bytes32 id) {
+        id = _nextId();
+        (bool ok, bytes memory returned) = ambA.execute(
+            address(mediatorA),
+            abi.encodeCall(TokenMediator.handleNativeTokens, (token, recipient, value)),
+            address(mediatorB),
+            bytes32(CHAIN_B),
+            id,
+            gasleft()
+        );
+        _bubble(ok, returned);
+    }
+
+    function _releaseWithCall(address recipient, uint256 value, bytes memory data, uint256 callbackGas)
+        internal
+        returns (bytes32 id)
+    {
+        id = _nextId();
+        (bool ok, bytes memory returned) = ambA.execute(
+            address(mediatorA),
+            abi.encodeCall(
+                TokenMediator.handleNativeTokensAndCall, (address(tokenA), recipient, value, data, callbackGas)
+            ),
+            address(mediatorB),
+            bytes32(CHAIN_B),
+            id,
+            gasleft()
+        );
+        _bubble(ok, returned);
+    }
+
+    /// @dev A message of mediator A that mints `value` of the copy of `native` to `recipient` on chain B, deploying the
+    /// copy when it does not exist.
+    function _mint(address native, address recipient, uint256 value) internal returns (bytes32 id) {
+        id = _nextId();
+        (bool ok, bytes memory returned) = ambB.execute(
+            address(mediatorB),
+            abi.encodeCall(TokenMediator.deployAndHandleBridgedTokens, (native, "Token A", "TKA", 18, recipient, value)),
+            address(mediatorA),
+            bytes32(CHAIN_A),
+            id,
+            gasleft()
+        );
+        _bubble(ok, returned);
+    }
+
+    function _bubble(bool ok, bytes memory returned) private pure {
+        if (!ok) {
+            assembly {
+                revert(add(returned, 32), mload(returned))
+            }
+        }
+    }
+
+    function _nextWindow() internal {
+        vm.warp((block.timestamp / WINDOW + 1) * WINDOW);
+    }
+
+    function _token() internal view returns (address) {
+        return address(tokenA);
+    }
+
+    function _denyToken(uint256 locked) internal returns (DenyListToken deny) {
+        deny = new DenyListToken();
+        deny.mint(alice, locked);
+        vm.startPrank(alice);
+        deny.approve(address(mediatorA), type(uint256).max);
+        mediatorA.relayTokens(address(deny), alice, locked);
+        vm.stopPrank();
+    }
+
+    function releaseExternal(address token, address recipient, uint256 value) external {
+        _release(token, recipient, value);
+    }
+
+    function deployWith(TokenMediator.MediatorTerms memory terms) external returns (TokenMediator) {
+        return MediatorBuild.deploy(terms, "Chain B");
+    }
+
+    // ---------------------------------------------------------------- terms
+
+    /// Claim: the bound is a term with no default: a share of zero or above the whole, and a window of zero, are
+    /// refused. Shows: each reverts with `InvalidBound`; the whole (10,000) and one second are accepted, and both read
+    /// back. Matters: rule 1, one immutable rule; a mediator with no bound cannot be deployed by accident.
+    function test_terms_refuseAShareOfZeroOrAboveTheWholeAndAWindowOfZero() public {
+        uint256[3] memory shares = [uint256(0), 10_001, 1_000];
+        uint256[3] memory windows = [uint256(1 days), 1 days, 0];
+        for (uint256 i = 0; i < 3; i++) {
+            TokenMediator.MediatorTerms memory terms;
+            terms.bridge = address(ambA);
+            terms.remoteMediator = address(mediatorB);
+            terms.boundShareBps = shares[i];
+            terms.boundWindowSeconds = windows[i];
+            vm.expectRevert(abi.encodeWithSelector(TokenMediator.InvalidBound.selector, shares[i], windows[i]));
+            this.deployWith(terms);
+        }
+        TokenMediator.MediatorTerms memory whole;
+        whole.bridge = address(ambA);
+        whole.remoteMediator = address(mediatorB);
+        whole.boundShareBps = 10_000;
+        whole.boundWindowSeconds = 1;
+        TokenMediator deployed = this.deployWith(whole);
+        assertEq(deployed.boundShareBps(), 10_000);
+        assertEq(deployed.boundWindowSeconds(), 1);
+        assertEq(mediatorA.boundShareBps(), SHARE_BPS);
+        assertEq(mediatorA.boundWindowSeconds(), WINDOW);
+    }
+
+    // ---------------------------------------------------------------- native tokens
+
+    /// Claim: a release within the allowance pays at once, as before the bound. Shows: 100 of a record of 1,000 at 10%
+    /// is paid, nothing queues, and the window has nothing left. Matters: the common case is unchanged.
+    function test_native_aReleaseWithinTheAllowancePaysAtOnce() public {
+        _lock(1_000 ether);
+        assertEq(mediatorA.allowanceRemaining(_token()), 100 ether, "the view before the window opens");
+        _release(_token(), bob, 100 ether);
+        assertEq(tokenA.balanceOf(bob), 100 ether);
+        assertEq(mediatorA.queueLength(_token()), 0);
+        assertEq(mediatorA.allowanceRemaining(_token()), 0);
+        assertEq(mediatorA.mediatorBalance(_token()), 900 ether);
+    }
+
+    /// Claim: the allowance is a snapshot at the first release of the window; deposits during the window do not raise
+    /// it. Shows: 50 of an allowance of 100 is used, 1,000 more is locked, and a release of 100 pays 50 and queues 50.
+    /// Matters: rule 2.
+    function test_native_depositsDuringTheWindowDoNotRaiseTheAllowance() public {
+        _lock(1_000 ether);
+        _release(_token(), bob, 50 ether);
+        _lock(1_000 ether);
+        assertEq(mediatorA.allowanceRemaining(_token()), 50 ether);
+        bytes32 id = _nextIdPeek();
+        vm.expectEmit(address(mediatorA));
+        emit TokenMediator.ReleaseQueued(_token(), carol, 50 ether, id, 0);
+        _release(_token(), carol, 100 ether);
+        assertEq(tokenA.balanceOf(carol), 50 ether, "the part within the allowance is paid");
+        assertEq(mediatorA.queueLength(_token()), 1);
+        assertEq(mediatorA.queuedTotal(_token()), 50 ether);
+    }
+
+    /// Claim: the excess of a release queues and is paid over later windows, partially when an entry is larger than
+    /// one window allows, and the record keeps what the queue owes until it is paid. Shows: 300 of a record of 1,000
+    /// pays 100 and queues 200; the same window pays nothing more; then 90 (10% of 900), 81 (10% of 810) and the last
+    /// 29. Matters: rules 2, 4 and 5; the queue is part of `mediatorBalance`.
+    function test_native_theExcessQueuesAndIsPaidOverLaterWindows() public {
+        _lock(1_000 ether);
+        bytes32 id = _release(_token(), bob, 300 ether);
+        assertEq(tokenA.balanceOf(bob), 100 ether);
+        assertEq(mediatorA.mediatorBalance(_token()), 900 ether, "the record keeps the queued 200");
+        assertEq(mediatorA.queuedTotal(_token()), 200 ether);
+
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(bob), 100 ether, "the window is used up");
+
+        _nextWindow();
+        vm.expectEmit(address(mediatorA));
+        emit TokenMediator.QueuedReleasePaid(_token(), bob, 90 ether, id, 110 ether);
+        vm.prank(carol);
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(bob), 190 ether);
+        assertEq(mediatorA.queuedTotal(_token()), 110 ether);
+
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(bob), 271 ether);
+
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(bob), 300 ether);
+        assertEq(mediatorA.queueLength(_token()), 0);
+        assertEq(mediatorA.queuedTotal(_token()), 0);
+        assertEq(mediatorA.mediatorBalance(_token()), 700 ether);
+        assertEq(tokenA.balanceOf(address(mediatorA)), 700 ether);
+        assertEq(mediatorA.allowanceRemaining(_token()), 72.9 ether - 29 ether, "10% of 729, less 29");
+    }
+
+    /// Claim: the queue is first in, first out, and a new release never overtakes it, even when the window could pay
+    /// it. Shows: bob queues 100, carol 10, then in a new window dave asks 5 with an allowance of 90 and queues too;
+    /// the payer pays 90 to bob and stops; the next window pays bob 10, carol 10 and dave 5, in that order.
+    /// Matters: rule 5, an honest user queued earlier is paid before a later release, forged or not.
+    function test_native_theQueueIsFirstInFirstOutAndNothingOvertakesIt() public {
+        _lock(1_000 ether);
+        _release(_token(), bob, 200 ether);
+        _release(_token(), carol, 10 ether);
+        _nextWindow();
+        assertEq(mediatorA.allowanceRemaining(_token()), 90 ether);
+        _release(_token(), dave, 5 ether);
+        assertEq(tokenA.balanceOf(dave), 0, "dave waits behind the queue");
+        assertEq(mediatorA.queueLength(_token()), 3);
+
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(bob), 190 ether);
+        assertEq(tokenA.balanceOf(carol), 0);
+        assertEq(tokenA.balanceOf(dave), 0);
+
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 1);
+        assertEq(tokenA.balanceOf(bob), 200 ether, "one entry per call when asked");
+        assertEq(tokenA.balanceOf(carol), 0);
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(carol), 10 ether);
+        assertEq(tokenA.balanceOf(dave), 5 ether);
+        assertEq(mediatorA.queueLength(_token()), 0);
+    }
+
+    /// Claim: the allowance rounds up, so a record too small for the share still leaves over time. Shows: a record of 5
+    /// wei at 10% allows 1 wei per window, and a release of all 5 is paid 1 wei per window.
+    /// Matters: rounding at small balances (test plan); a rounded-down allowance of zero would hold them for good.
+    function test_native_anAllowanceRoundsUpSoASmallRecordLeavesOverTime() public {
+        _lock(5);
+        _release(_token(), bob, 5);
+        assertEq(tokenA.balanceOf(bob), 1);
+        for (uint256 i = 2; i <= 5; i++) {
+            _nextWindow();
+            mediatorA.releaseQueued(_token(), 10);
+            assertEq(tokenA.balanceOf(bob), i);
+        }
+        assertEq(mediatorA.queueLength(_token()), 0);
+        assertEq(mediatorA.mediatorBalance(_token()), 0);
+    }
+
+    /// Claim: a release above the record less what the queue owes is refused, as before. Shows: with 200 queued of a
+    /// record of 900, a release of 701 reverts with `InsufficientMediatorBalance(token, 700, 701)`.
+    /// Matters: the queue cannot owe more than the mediator holds (sum of queue <= mediatorBalance).
+    function test_native_aReleaseCannotTakeWhatTheQueueOwes() public {
+        _lock(1_000 ether);
+        _release(_token(), bob, 300 ether);
+        vm.expectRevert(
+            abi.encodeWithSelector(TokenMediator.InsufficientMediatorBalance.selector, _token(), 700 ether, 701 ether)
+        );
+        this.releaseExternal(_token(), carol, 701 ether);
+    }
+
+    /// Claim: a zero release pays nothing and never queues, even behind a queue. Shows: with an entry queued, a release
+    /// of 0 adds no entry. Matters: an entry of zero at the head would never be paid and would hold the queue for good.
+    function test_native_aZeroReleaseNeverQueues() public {
+        _lock(1_000 ether);
+        _release(_token(), bob, 300 ether);
+        _release(_token(), carol, 0);
+        assertEq(mediatorA.queueLength(_token()), 1);
+    }
+
+    /// Claim: a token that refuses the payout of a queued entry ends the entry, as a refused release ends today.
+    /// Shows: a deny-list token queues 200 for bob; bob is denied; the payout emits `ReleaseFailed` for the whole 200,
+    /// the queue is empty, the record falls by 200 and the tokens stay in the mediator. Matters: rule 7.
+    function test_native_aRefusalAtPayoutEndsTheEntry() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        bytes32 id = _release(address(deny), bob, 300 ether);
+        assertEq(deny.balanceOf(bob), 100 ether);
+
+        deny.setDenied(bob, true);
+        _nextWindow();
+        vm.expectEmit(address(mediatorA));
+        emit TokenMediator.ReleaseFailed(address(deny), bob, 200 ether, id);
+        mediatorA.releaseQueued(address(deny), 10);
+        assertEq(mediatorA.queueLength(address(deny)), 0);
+        assertEq(mediatorA.queuedTotal(address(deny)), 0);
+        assertEq(mediatorA.mediatorBalance(address(deny)), 700 ether);
+        assertEq(deny.balanceOf(address(mediatorA)), 900 ether);
+    }
+
+    /// Claim: a refusal of the part paid at once ends the whole release, the queued rest included. Shows: bob is
+    /// denied, a release of 300 emits `ReleaseFailed` for 300 and nothing queues. Matters: rule 7, a release fails as
+    /// one.
+    function test_native_aRefusalOfThePartPaidAtOnceEndsTheWholeRelease() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        deny.setDenied(bob, true);
+        bytes32 id = _nextIdPeek();
+        vm.expectEmit(address(mediatorA));
+        emit TokenMediator.ReleaseFailed(address(deny), bob, 300 ether, id);
+        _release(address(deny), bob, 300 ether);
+        assertEq(mediatorA.queueLength(address(deny)), 0);
+        assertEq(mediatorA.mediatorBalance(address(deny)), 700 ether);
+    }
+
+    // ---------------------------------------------------------------- bridged copies
+
+    /// Claim: a copy with no supply mints the whole of the release that opens the window; later mints of that window
+    /// and of later windows are bounded by the supply. Shows: the first mint of 1,000 is whole; 500 more in the same
+    /// window queues whole; the next window mints 100 (10% of 1,000) and the one after 110 (10% of 1,100).
+    /// Matters: rule 3, and its residual (a forged first mint is not bounded).
+    function test_copy_aZeroSupplyCopyMintsTheFirstReleaseWholeThenTheSupplyBoundsIt() public {
+        _mint(_token(), bob, 1_000 ether);
+        address copy = mediatorB.bridgedTokenAddress(_token());
+        assertEq(MockERC20(copy).balanceOf(bob), 1_000 ether);
+        _mint(_token(), carol, 500 ether);
+        assertEq(MockERC20(copy).balanceOf(carol), 0);
+        assertEq(mediatorB.queuedTotal(copy), 500 ether);
+        _nextWindow();
+        assertEq(mediatorB.allowanceRemaining(copy), 100 ether);
+        mediatorB.releaseQueued(copy, 10);
+        assertEq(MockERC20(copy).balanceOf(carol), 100 ether);
+        _nextWindow();
+        mediatorB.releaseQueued(copy, 10);
+        assertEq(MockERC20(copy).balanceOf(carol), 210 ether);
+    }
+
+    /// Claim: the allowance view of a copy with no supply is the largest number, since its window opens with the value
+    /// of the release that opens it. Matters: the dapp can tell that a first mint will not queue.
+    function test_copy_theViewOfAZeroSupplyCopyIsUnbounded() public {
+        _mint(_token(), bob, 1 ether);
+        address copy = mediatorB.bridgedTokenAddress(_token());
+        vm.startPrank(bob);
+        MockERC20(copy).approve(address(mediatorB), 1 ether);
+        mediatorB.relayTokens(copy, bob, 1 ether);
+        vm.stopPrank();
+        _nextWindow();
+        assertEq(mediatorB.allowanceRemaining(copy), type(uint256).max);
+    }
+
+    // ---------------------------------------------------------------- releases with a call
+
+    /// Claim: a queued release with a call moves nothing until the whole entry is counted, then moves the whole value
+    /// once and calls back once. Shows: 300 with a call to a receiver, on a record of 1,000: 100 is counted at once
+    /// and 100 in the next window with nothing moved (the record still holds all 1,000); the third window moves 300
+    /// and the callback runs once with 300. Matters: amended rule 6; a contract that expects a callback never holds
+    /// part of a release with no callback.
+    function test_withCall_aQueuedReleaseMovesWholeOnceCompleteAndCallsBackOnce() public {
+        RecordingReceiver receiver = new RecordingReceiver();
+        _lock(1_000 ether);
+        bytes32 id = _releaseWithCall(address(receiver), 300 ether, "hello", TEST_CALLBACK_GAS);
+        assertEq(tokenA.balanceOf(address(receiver)), 0, "nothing moves at once");
+        assertEq(receiver.calls(), 0);
+        assertEq(mediatorA.queuedTotal(_token()), 300 ether, "the queue owes the whole value");
+        assertEq(mediatorA.mediatorBalance(_token()), 1_000 ether);
+        assertEq(mediatorA.allowanceRemaining(_token()), 0, "the window counted 100 against the entry");
+        (,,, uint256 remaining,,) = mediatorA.queuedReleaseAt(_token(), 0);
+        assertEq(remaining, 200 ether);
+
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(address(receiver)), 0, "still nothing after 200 counted");
+        assertEq(receiver.calls(), 0);
+
+        _nextWindow();
+        vm.expectEmit(address(mediatorA));
+        emit TokenMediator.TokensBridged(_token(), address(receiver), 300 ether, id);
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(address(receiver)), 300 ether);
+        assertEq(receiver.calls(), 1);
+        assertEq(receiver.lastValue(), 300 ether);
+        assertEq(receiver.lastData(), bytes("hello"));
+        assertEq(mediatorA.queuedTotal(_token()), 0);
+        assertEq(mediatorA.mediatorBalance(_token()), 700 ether);
+    }
+
+    /// Claim: the callback of a queued release gets exactly the stated gas in the payer's transaction: a payer with
+    /// too little gas reverts the payout, and nothing changes. Shows: `releaseQueued` with 200,000 gas reverts with
+    /// `InsufficientGas` for a callback of 1,000,000 and leaves the entry; with enough gas it pays and calls back.
+    /// Matters: rule 6.
+    function test_withCall_aPayerWithTooLittleGasRevertsThePayout() public {
+        RecordingReceiver receiver = new RecordingReceiver();
+        _lock(1_000 ether);
+        _releaseWithCall(address(receiver), 150 ether, "", TEST_CALLBACK_GAS);
+        _nextWindow();
+        (bool ok, bytes memory returned) =
+            address(mediatorA).call{gas: 200_000}(abi.encodeCall(TokenMediator.releaseQueued, (_token(), 10)));
+        assertFalse(ok, "too little gas reverts");
+        assertEq(bytes4(returned), ExactGasCall.InsufficientGas.selector);
+        assertEq(mediatorA.queueLength(_token()), 1, "the entry waits");
+        assertEq(tokenA.balanceOf(address(receiver)), 0);
+
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(address(receiver)), 150 ether);
+        assertEq(receiver.calls(), 1);
+    }
+
+    /// Claim: a callback that fails with its gas after a queued payout is recorded as today: the tokens stay with the
+    /// receiver and `CallbackFailed` is emitted. Matters: rule 6, "handled as it is today".
+    function test_withCall_aFailingCallbackAfterAQueuedPayoutIsRecorded() public {
+        RecordingReceiver receiver = new RecordingReceiver();
+        receiver.setRefuse(true);
+        _lock(1_000 ether);
+        bytes32 id = _releaseWithCall(address(receiver), 150 ether, "", TEST_CALLBACK_GAS);
+        _nextWindow();
+        vm.expectEmit(address(mediatorA));
+        emit TokenMediator.CallbackFailed(_token(), address(receiver), id);
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(address(receiver)), 150 ether);
+    }
+
+    /// Claim: a queued delivery through the delivery router leaves nothing in the router before it is complete, so
+    /// `sweep` cannot take part of it, and once complete the recipient gets the whole value with no tip. Shows: the
+    /// router holds 0 and `sweep` reverts with `NothingToSweep` after one payout window; the last payout pays the
+    /// recipient 300 and the reward address nothing, though the terms ask a fixed tip of 5. Matters: the amendment of
+    /// rules 4 and 6 (the router holds nothing between deliveries), and the residual of rule 9 (no tip for a queued
+    /// delivery).
+    function test_withCall_aQueuedDeliveryThroughTheRouterLeavesNothingToSweep() public {
+        DeliveryRouter router = new DeliveryRouter(
+            ITokenMediator(address(mediatorA)),
+            IWETH(address(new MockWrappedNative())),
+            makeAddr("reward"),
+            makeAddr("failed delivery")
+        );
+        _lock(1_000 ether);
+        bytes memory terms = abi.encode(DeliveryRouter.FeeDirector(dave, 1, 5 ether, 0, 0));
+        _releaseWithCall(address(router), 300 ether, terms, TEST_CALLBACK_GAS);
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(address(router)), 0, "the router holds nothing");
+        vm.expectRevert(abi.encodeWithSelector(DeliveryRouter.NothingToSweep.selector, _token()));
+        router.sweep(_token());
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(dave), 300 ether, "the whole value, no tip outside executeMessage");
+        assertEq(tokenA.balanceOf(makeAddr("reward")), 0);
+        assertEq(tokenA.balanceOf(address(router)), 0);
+    }
+
+    // ---------------------------------------------------------------- the shared guard
+
+    /// Claim: a callback of a queued payout that executes another message on the bridge cannot nest a release: the
+    /// handler refuses with `ReleaseInProgress`, the callback fails (`CallbackFailed`), and the message stays
+    /// undelivered and can be delivered later. Matters: one guard for `releaseQueued` and the handlers.
+    function test_guard_aCallbackThatExecutesAMessageGetsCallbackFailedAndTheMessageStaysDeliverable() public {
+        NestingReceiver receiver = new NestingReceiver();
+        _lock(1_000 ether);
+        bytes32 id = _releaseWithCall(address(receiver), 150 ether, "", TEST_CALLBACK_GAS);
+
+        // A pending honest message of mediator B: unlock 10 to carol on chain A.
+        vm.prank(address(mediatorB));
+        ambB.requireToPassMessage(
+            address(mediatorA), abi.encodeCall(TokenMediator.handleNativeTokens, (_token(), carol, 10 ether)), 0
+        );
+        uint256 pending = _lastIndexB();
+        receiver.arm(ambA, ambB, pending);
+
+        _nextWindow();
+        vm.expectEmit(address(mediatorA));
+        emit TokenMediator.CallbackFailed(_token(), address(receiver), id);
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(address(receiver)), 150 ether, "the queued release is paid");
+        assertEq(tokenA.balanceOf(carol), 0, "the nested message did not run");
+
+        (bool ok,) = _deliverBtoA(pending);
+        assertTrue(ok, "the message is delivered later");
+        assertEq(tokenA.balanceOf(carol), 10 ether);
+    }
+
+    /// Claim: the callback of a release cannot pay a queue. Shows: a queue of a deny-list token waits; a release of
+    /// token A with a call to a receiver that calls `releaseQueued` for that queue records `CallbackFailed`, and the
+    /// queue is unchanged. Matters: the same guard, the other way.
+    function test_guard_aHandlerCallbackCannotPayTheQueue() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        _release(address(deny), bob, 300 ether);
+        _nextWindow();
+        QueuePayingReceiver receiver = new QueuePayingReceiver();
+        receiver.setQueueToken(address(deny));
+        _lock(1_000 ether);
+        bytes32 id = _nextIdPeek();
+        vm.expectEmit(address(mediatorA));
+        emit TokenMediator.CallbackFailed(_token(), address(receiver), id);
+        _releaseWithCall(address(receiver), 1 ether, "", TEST_CALLBACK_GAS);
+        assertEq(deny.balanceOf(bob), 100 ether, "the queue was not paid");
+        assertEq(mediatorA.queuedTotal(address(deny)), 200 ether);
+    }
+
+    /// Claim: `releaseQueued` is refused while the mediator pulls tokens from a sender. Shows: a token whose
+    /// `transferFrom` calls `releaseQueued` gets `HandlerDuringTransfer`. Matters: the pull measures a balance
+    /// difference, which a payout during the pull would falsify.
+    function test_guard_releaseQueuedIsRefusedDuringAPull() public {
+        HookToken hook = new HookToken();
+        hook.mint(alice, 10 ether);
+        vm.prank(alice);
+        hook.approve(address(mediatorA), type(uint256).max);
+        hook.arm(address(mediatorA), abi.encodeCall(TokenMediator.releaseQueued, (address(hook), 1)));
+        vm.prank(alice);
+        mediatorA.relayTokens(address(hook), alice, 10 ether);
+        assertFalse(hook.hookOk());
+        assertEq(bytes4(hook.hookReturned()), TokenMediator.HandlerDuringTransfer.selector);
+    }
+
+    // ---------------------------------------------------------------- views
+
+    /// Claim: the views name each entry of the queue. Shows: `queueHead`, `queueLength` and `queuedReleaseAt` after
+    /// two queued releases and one payout. Matters: the dapp and the explorer can show queued releases (owner question 2).
+    function test_views_nameEachEntry() public {
+        _lock(1_000 ether);
+        bytes32 first = _release(_token(), bob, 150 ether);
+        bytes32 second = _releaseWithCall(carol, 20 ether, "", TEST_CALLBACK_GAS);
+        assertEq(mediatorA.queueHead(_token()), 0);
+        assertEq(mediatorA.queueLength(_token()), 2);
+        (address recipient, bool withCall, uint256 value, uint256 remaining, bytes32 messageId, uint256 callbackGas) =
+            mediatorA.queuedReleaseAt(_token(), 1);
+        assertEq(recipient, carol);
+        assertTrue(withCall);
+        assertEq(value, 20 ether);
+        assertEq(remaining, 20 ether);
+        assertEq(messageId, second);
+        assertEq(callbackGas, TEST_CALLBACK_GAS);
+        (recipient,, value, remaining, messageId,) = mediatorA.queuedReleaseAt(_token(), 0);
+        assertEq(recipient, bob);
+        assertEq(value, 50 ether);
+        assertEq(messageId, first);
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(mediatorA.queueHead(_token()), 2);
+        assertEq(mediatorA.queueLength(_token()), 0);
+        assertEq(tokenA.balanceOf(carol), 20 ether);
+    }
+
+    // ---------------------------------------------------------------- gas
+
+    /// Claim: the bound adds a bounded cost to a release. Shows (printed): the gas of a plain release that opens a
+    /// window, of one in an open window, and of a `releaseQueued` of one entry. Matters: the test plan asks for the
+    /// release gas with the bound.
+    function test_gas_ofAReleaseWithTheBound() public {
+        _lock(1_000 ether);
+        uint256 before = gasleft();
+        _release(_token(), bob, 10 ether);
+        uint256 opening = before - gasleft();
+        before = gasleft();
+        _release(_token(), carol, 10 ether);
+        uint256 open = before - gasleft();
+        _release(_token(), dave, 200 ether);
+        _nextWindow();
+        before = gasleft();
+        mediatorA.releaseQueued(_token(), 1);
+        uint256 payout = before - gasleft();
+        emit log_named_uint("plain release, opens the window", opening);
+        emit log_named_uint("plain release, window open", open);
+        emit log_named_uint("releaseQueued, one entry", payout);
+    }
+}

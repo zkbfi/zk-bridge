@@ -77,7 +77,8 @@ same "RouterCaller.router" "$(echo "$NEW" | lower)" "$(at "$CALLER" 'router()(ad
 # Mediator and factory
 same "mediator.mediatorContractOnOtherSide" "$REMOTE_MEDIATOR" "$(at "$MEDIATOR" 'mediatorContractOnOtherSide()(address)')"
 same "mediator.remoteChainId" "$REMOTE_CHAIN" "$(at "$MEDIATOR" 'remoteChainId()(uint256)')"
-same "mediator.flowLimiter" "$(at "$OLD_MEDIATOR" 'flowLimiter()(address)')" "$(at "$MEDIATOR" 'flowLimiter()(address)')"
+same "mediator.boundShareBps" "$(at "$OLD_MEDIATOR" 'boundShareBps()(uint256)')" "$(at "$MEDIATOR" 'boundShareBps()(uint256)')"
+same "mediator.boundWindowSeconds" "$(at "$OLD_MEDIATOR" 'boundWindowSeconds()(uint256)')" "$(at "$MEDIATOR" 'boundWindowSeconds()(uint256)')"
 same "mediator.MAX_CALLBACK_GAS" "10468731" "$(at "$MEDIATOR" 'MAX_CALLBACK_GAS()(uint256)')"
 same "factory.mediator" "$MEDIATOR" "$(at "$FACTORY" 'mediator()(address)')"
 same "factory.homeChainName" "$(text "$OLD_FACTORY" 'homeChainName()(string)')" "$(text "$FACTORY" 'homeChainName()(string)')"

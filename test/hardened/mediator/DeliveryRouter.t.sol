@@ -43,7 +43,9 @@ contract DeliveryRouterTest is MediatorFixture {
         // Warm up: the first message of a token deploys its copy. Later messages do not, so gas based fees stay small.
         vm.startPrank(alice);
         tokenB.approve(address(mediatorB), type(uint256).max);
-        mediatorB.relayTokens(address(tokenB), alice, 1 ether);
+        // The warm-up also gives the copy a supply, so the forgery bound of the test mediators (the whole supply per
+        // window, `MediatorBuild`) never holds back a later message of these tests.
+        mediatorB.relayTokens(address(tokenB), alice, 100_000 ether);
         vm.stopPrank();
         _deliverBtoA(_lastIndexB());
         vm.deal(alice, 1_000 ether);

@@ -13,11 +13,22 @@ library MediatorBuild {
     /// @notice The creations of one `deploy`: the factory, then the mediator.
     uint256 internal constant CREATIONS = 2;
 
-    /// @notice Deploys the factory and the mediator. `terms.tokenFactory` is overwritten with the new factory.
+    /// @notice The bound that `deploy` gives a mediator whose terms name none (both terms zero): the whole of a token
+    /// per window of one second. `MockAMB` moves the clock one second before each delivery, so a test that is not
+    /// about the bound sees a new window at each delivery. A test of the bound itself names its own terms.
+    uint256 internal constant DEFAULT_BOUND_SHARE_BPS = 10_000;
+    uint256 internal constant DEFAULT_BOUND_WINDOW_SECONDS = 1;
+
+    /// @notice Deploys the factory and the mediator. `terms.tokenFactory` is overwritten with the new factory. Terms
+    /// with no bound (both zero) get the default bound above.
     function deploy(TokenMediator.MediatorTerms memory terms, string memory remoteChainName)
         internal
         returns (TokenMediator mediator)
     {
+        if (terms.boundShareBps == 0 && terms.boundWindowSeconds == 0) {
+            terms.boundShareBps = DEFAULT_BOUND_SHARE_BPS;
+            terms.boundWindowSeconds = DEFAULT_BOUND_WINDOW_SECONDS;
+        }
         address predicted = VM.computeCreateAddress(address(this), VM.getNonce(address(this)) + 1);
         terms.tokenFactory = address(new TokenFactory(predicted, remoteChainName));
         mediator = new TokenMediator(terms);

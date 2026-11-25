@@ -9,7 +9,6 @@ import {
     MediatorFixture,
     MockAMB,
     RecordingReceiver,
-    ScriptedMediatorLimiter,
     TEST_CALLBACK_GAS
 } from "./utils/MediatorSupport.sol";
 import {CallBurner, CallReverter} from "./utils/CallTargets.sol";
@@ -120,29 +119,6 @@ contract TokenMediatorStarvationTest is MediatorFixture {
         (uint256 least,) =
             _sweep(ambB, ambA, _lastIndexA(), [uint256(20_000), 150_000, 250], TokenMediator.ReleaseOutOfGas.selector);
         assertGt(least, 0, "enough gas mints");
-    }
-
-    /// Claim: the flow limiter never refuses a release for a lack of gas. Shows: with a limiter attached, the sweep
-    /// finds attempts that revert with `ReleaseOutOfGas` from the starved limiter, and none that records a failed
-    /// release; a limiter that refuses with gas to spare is recorded as `ReleaseFailed`. Matters: the limiter is a
-    /// call that the mediator catches, like the token.
-    function test_aStarvedLimiterAlwaysRevertsTheDelivery() public {
-        ScriptedMediatorLimiter limiter = new ScriptedMediatorLimiter();
-        TokenMediator.MediatorTerms memory termsA = _noTerms();
-        termsA.flowLimiter = address(limiter);
-        _deployMediators(termsA, _noTerms());
-        vm.prank(alice);
-        tokenA.approve(address(mediatorA), type(uint256).max);
-
-        uint256 index = _releaseOnA();
-        (, bool sawError) =
-            _sweep(ambA, ambB, index, [uint256(20_000), 200_000, 250], TokenMediator.ReleaseOutOfGas.selector);
-        assertTrue(sawError, "a starved limiter reverts with ReleaseOutOfGas");
-
-        limiter.setRefusals(false, true);
-        (bool ok,, Vm.Log[] memory logs) = _attempt(ambA, ambB, index, 1_000_000);
-        assertTrue(ok, "a refusal with gas to spare is recorded");
-        assertEq(_count(logs, TokenMediator.ReleaseFailed.selector), 1, "as a failed release");
     }
 
     /// @dev Bob sends the copy back to `receiver` with a call and `callbackGas`. Returns the index on B.

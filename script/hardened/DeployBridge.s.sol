@@ -78,7 +78,8 @@ contract DeployBridge is LinkedCode {
         address deliveryRouterRewardAddress;
         address deliveryRouterFailedDeliveryAddress;
         string remoteChainName;
-        address flowLimiter;
+        uint256 boundShareBps;
+        uint256 boundWindowSeconds;
         LightClientConfig lightClient;
         GateConfig gate;
         ObservationConfig observation;
@@ -187,8 +188,9 @@ contract DeployBridge is LinkedCode {
     error VerifierHasNoCode(uint64 chainId, address verifier);
     /// @notice The code hash of the verifier differs from the pinned code hash.
     error VerifierCodeHashMismatch(uint64 chainId, address verifier, bytes32 expected, bytes32 actual);
-    /// @notice The configured flow limiter holds no code on its chain.
-    error FlowLimiterHasNoCode(uint64 chainId, address flowLimiter);
+    /// @notice The forgery bound of the configuration is out of range: a share of zero or above 10,000 basis points, or
+    /// a window of zero seconds.
+    error InvalidBound(uint64 chainId, uint256 shareBps, uint256 windowSeconds);
     /// @notice The configured wrapped native token holds no code on its chain.
     error WrappedNativeHasNoCode(uint64 chainId, address wrappedNative);
     /// @notice The delivery router needs a wrapped native token, and the chain has none in the configuration.
@@ -347,7 +349,7 @@ contract DeployBridge is LinkedCode {
     // ------------------------------------------------------------------ chain checks
 
     /// @notice Refuses to continue when the connected chain, the deployer nonce, the verifier or its pinned code hash,
-    /// the beacon roots contract of an enforcing gate, the wrapped native token, or a non-zero flow limiter is wrong.
+    /// the beacon roots contract of an enforcing gate, or the wrapped native token is wrong.
     /// It runs before any broadcast.
     /// @param chain The settings of the connected chain.
     /// @param deployer The deployer.
@@ -358,9 +360,6 @@ contract DeployBridge is LinkedCode {
         _requireVerifierPin(chain);
         if (_needsBeaconRoots(chain.gate.mode) && BEACON_ROOTS.code.length == 0) {
             revert BeaconRootsHaveNoCode(chain.chainId, BEACON_ROOTS);
-        }
-        if (chain.flowLimiter != address(0) && chain.flowLimiter.code.length == 0) {
-            revert FlowLimiterHasNoCode(chain.chainId, chain.flowLimiter);
         }
         if (chain.wrappedNative != address(0) && chain.wrappedNative.code.length == 0) {
             revert WrappedNativeHasNoCode(chain.chainId, chain.wrappedNative);
@@ -685,8 +684,9 @@ contract DeployBridge is LinkedCode {
                 TokenMediator.MediatorTerms({
                     bridge: bridge,
                     remoteMediator: deployment.remoteMediator,
-                    flowLimiter: deployment.chain.flowLimiter,
-                    tokenFactory: factory
+                    tokenFactory: factory,
+                    boundShareBps: deployment.chain.boundShareBps,
+                    boundWindowSeconds: deployment.chain.boundWindowSeconds
                 })
             )
         );
@@ -805,7 +805,10 @@ contract DeployBridge is LinkedCode {
         if (keccak256(bytes(homeChainName)) != keccak256(bytes(chain.remoteChainName))) {
             revert DeploymentMismatch("factory.homeChainName");
         }
-        if (address(mediator.flowLimiter()) != chain.flowLimiter) revert DeploymentMismatch("mediator.flowLimiter");
+        if (mediator.boundShareBps() != chain.boundShareBps) revert DeploymentMismatch("mediator.boundShareBps");
+        if (mediator.boundWindowSeconds() != chain.boundWindowSeconds) {
+            revert DeploymentMismatch("mediator.boundWindowSeconds");
+        }
     }
 
     /// @dev A router that the chain does not get has the zero address, and the prediction check has compared that.
@@ -839,7 +842,11 @@ contract DeployBridge is LinkedCode {
         chain.deployerNonce = _readUint(json, string.concat(prefix, ".deployerNonce"));
         chain.remoteChainName = _readText(json, string.concat(prefix, ".remoteChainName"));
         chain.depositCutoffTimestamp = uint64(_readUint(json, string.concat(prefix, ".depositCutoffTimestamp")));
-        chain.flowLimiter = vm.parseAddress(_readText(json, string.concat(prefix, ".flowLimiter")));
+        chain.boundShareBps = _readUint(json, string.concat(prefix, ".boundShareBps"));
+        chain.boundWindowSeconds = _readUint(json, string.concat(prefix, ".boundWindowSeconds"));
+        if (chain.boundShareBps == 0 || chain.boundShareBps > 10_000 || chain.boundWindowSeconds == 0) {
+            revert InvalidBound(chain.chainId, chain.boundShareBps, chain.boundWindowSeconds);
+        }
         chain.wrappedNative = _readOptionalAddress(json, string.concat(prefix, ".wrappedNative"));
         chain.deliveryRouter = _readRouterChoice(json, string.concat(prefix, ".deployDeliveryRouter"));
         if (chain.deliveryRouter == RouterChoice.Deploy && chain.wrappedNative == address(0)) {

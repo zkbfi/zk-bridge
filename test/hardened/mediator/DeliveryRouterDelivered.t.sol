@@ -356,7 +356,9 @@ contract DeliveryRouterDeliveredTest is MediatorFixture {
         tokenB.mint(alice, 1_000 ether);
         vm.startPrank(alice);
         tokenB.approve(address(mediatorB), type(uint256).max);
-        mediatorB.relayTokens(address(tokenB), alice, 1 ether);
+        // A supply of 100 for the copy, so the default bound of the test mediators (the whole supply per window) lets
+        // the later 12.3 through.
+        mediatorB.relayTokens(address(tokenB), alice, 100 ether);
         vm.stopPrank();
         _deliverBtoA(_lastIndexB());
         address copy = mediatorA.bridgedTokenAddress(address(tokenB));

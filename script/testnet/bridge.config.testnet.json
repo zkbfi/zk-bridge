@@ -19,7 +19,8 @@
     "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
     "depositCutoffTimestamp": "0",
     "deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE_ON_SEPOLIA_AFTER_THE_VERIFIER_DEPLOYMENT",
-    "flowLimiter": "0x0000000000000000000000000000000000000000",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
     "wrappedNative": "0x7b79995e5f793A07Bc00c21412e50Ecae098E7f9",
     "deployDeliveryRouter": "true",
     "deliveryRouter": {
@@ -56,7 +57,8 @@
     "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
     "depositCutoffTimestamp": "0",
     "deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE_ON_943_AFTER_THE_VERIFIER_DEPLOYMENT",
-    "flowLimiter": "0x0000000000000000000000000000000000000000",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
     "wrappedNative": "0x70499adEBB11Efd915E3b69E700c331778628707",
     "deployDeliveryRouter": "true",
     "deliveryRouter": {

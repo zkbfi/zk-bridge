@@ -21,13 +21,25 @@ import {ForgedMessageBase, LookalikeEmitter} from "./ForgedMessage.t.sol";
 /// the mediator on chain A had sent it. The test then shows two things:
 ///   1. the real `MessageBridge` refuses the forged proof, with the error of that check;
 ///   2. a TEST-ONLY copy of the delivery path with that one check removed (`MutantMessageBridge`, in
-///      `test/hardened/utils/MutantMessageBridge.sol`) accepts the same proof, and the mediator pays the attacker.
+///      `test/hardened/utils/MutantMessageBridge.sol`) accepts the same proof, and the mediator releases to the attacker, within the forgery bound.
+///
+/// With the forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md) the mutant no longer drains the
+/// mediator: the forged release waits behind an honest queued release, takes nothing in the first window (at most the
+/// allowance), and from then on at most the allowance of each window; the rest stays queued. Test B1b shows the take of
+/// a forgery that finds no queue: exactly one allowance in the first window.
 ///
 /// The anchor in every test is a header the light client really stored, and the source block is really in its
 /// ancestry: the forgery needs no help from the sync committee or the SP1 proof. The mutants exist only in this test
 /// folder. `src/` is not changed.
 contract ForgedMessageMutantsTest is ForgedMessageBase {
     uint256 internal constant LOCKED = 1_000 ether;
+    /// @dev The forgery bound of the mediator: 10% per day, the proposed starting values of the design.
+    uint256 internal constant BOUND_SHARE_BPS = 1_000;
+    uint256 internal constant BOUND_WINDOW = 1 days;
+    /// @dev What alice locks on top of `LOCKED` so that an honest release can queue before the forgery arrives.
+    uint256 internal constant EXTRA = 200 ether;
+    /// @dev The honest release that queues before the forgery: 150, of which the first window pays 120.
+    uint256 internal constant HONEST = 150 ether;
 
     MockERC20 internal token;
     LookalikeEmitter internal lookalike;
@@ -60,8 +72,9 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
             TokenMediator.MediatorTerms({
                 bridge: address(mutant),
                 remoteMediator: REMOTE_MEDIATOR,
-                flowLimiter: address(0),
-                tokenFactory: address(0)
+                tokenFactory: address(0),
+                boundShareBps: BOUND_SHARE_BPS,
+                boundWindowSeconds: BOUND_WINDOW
             }),
             "Ethereum"
         );
@@ -87,10 +100,54 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         return _successReceipt(_one(ReceiptBuilder.LogEntry(address(0xA11CE), topics, "")));
     }
 
-    function _assertDrained(TokenMediator mediator) internal view {
-        assertEq(token.balanceOf(attacker), LOCKED, "the attacker received every locked token");
-        assertEq(token.balanceOf(address(mediator)), 0, "the mediator is empty");
-        assertEq(mediator.mediatorBalance(address(token)), 0, "the record says nothing is left");
+    /// @dev An honest release that queues before the forgery: alice locks `EXTRA` more (the record is 1,200), and an
+    /// honest message of the remote mediator releases `HONEST` to bob. The window allows 120 (10% of 1,200), so bob is
+    /// paid 120 and 30 waits at the head of the queue. The bridge context is mocked: the honest delivery path is the
+    /// subject of B0, not of this helper.
+    function _queueHonestRelease(MutantMessageBridge mutant, TokenMediator mediator) internal {
+        token.mint(alice, EXTRA);
+        vm.startPrank(alice);
+        token.approve(address(mediator), EXTRA);
+        mediator.relayTokens(address(token), alice, EXTRA);
+        vm.stopPrank();
+        vm.chainId(CHAIN_B);
+        vm.mockCall(address(mutant), abi.encodeWithSignature("messageSender()"), abi.encode(REMOTE_MEDIATOR));
+        vm.mockCall(
+            address(mutant),
+            abi.encodeWithSignature("messageSourceChainId()"),
+            abi.encode(bytes32(mediator.remoteChainId()))
+        );
+        vm.mockCall(address(mutant), abi.encodeWithSignature("messageId()"), abi.encode(keccak256("honest release")));
+        vm.prank(address(mutant));
+        mediator.handleNativeTokens(address(token), bob, HONEST);
+        vm.clearMockedCalls();
+        assertEq(token.balanceOf(bob), 120 ether, "the honest release is paid the allowance");
+        assertEq(mediator.queueLength(address(token)), 1, "and its rest waits");
+    }
+
+    /// @dev What a delivered forgery took, with the bound. In the first window: nothing, because it waits behind bob,
+    /// which is at most the allowance (120). In the next window (allowance 108, 10% of 1,080): bob's 30 first, then 78
+    /// to the attacker, and the rest of the forgery (922) still waits. The record covers the queue.
+    function _assertBounded(TokenMediator mediator) internal {
+        uint256 firstWindowAllowance = 120 ether;
+        assertLe(token.balanceOf(attacker), firstWindowAllowance, "the first window gives at most the allowance");
+        assertEq(token.balanceOf(attacker), 0, "the forgery waits behind the honest release");
+        assertEq(mediator.queueLength(address(token)), 2, "bob first, then the forgery");
+        (address head,,,,,) = mediator.queuedReleaseAt(address(token), 0);
+        (address second,, uint256 forgedValue,,,) = mediator.queuedReleaseAt(address(token), 1);
+        assertEq(head, bob, "the honest entry is at the head");
+        assertEq(second, attacker);
+        assertEq(forgedValue, LOCKED);
+
+        vm.warp((block.timestamp / BOUND_WINDOW + 1) * BOUND_WINDOW);
+        uint256 allowance = mediator.allowanceRemaining(address(token));
+        assertEq(allowance, 108 ether, "10% of the record of 1,080");
+        mediator.releaseQueued(address(token), 10);
+        assertEq(token.balanceOf(bob), HONEST, "the honest release is paid in full first");
+        assertEq(token.balanceOf(attacker), allowance - 30 ether, "the forgery gets what is left of one allowance");
+        assertEq(mediator.queuedTotal(address(token)), LOCKED - 78 ether, "the rest of the forgery still waits");
+        assertEq(token.balanceOf(address(mediator)), LOCKED + EXTRA - HONEST - 78 ether);
+        assertLe(mediator.queuedTotal(address(token)), mediator.mediatorBalance(address(token)));
     }
 
     // ---------------------------------------------------------------- harness check
@@ -151,12 +208,33 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     /// sender field says "the mediator on chain A" and whose call is `handleNativeTokens(token, attacker, 1000 ether)`.
     /// The transaction, its receipt and its block are all real; nothing about the proof is fake.
     ///
-    /// Real bridge: `WrongEmitter(remoteBridge, lookalike)`. Mutant: accepts, and the mediator pays the attacker every
-    /// locked token, because the bridge tells it the message came from the remote mediator on chain A.
-    function test_B1_withoutTheEmitterCheck_aLookalikeLogDrainsTheMediator() public {
-        (MutantMessageBridge mutant, TokenMediator mediator) =
-            _mutantWithMediator(MutantMessageBridge.Mutation.NoEmitterCheck);
-        (bytes32 id, bytes memory encoded) = _forgedRelease(77, mediator);
+    /// Real bridge: `WrongEmitter(remoteBridge, lookalike)`. Mutant: accepts, because the bridge tells the mediator the
+    /// message came from the remote mediator on chain A; with the bound the forgery queues behind the honest release.
+    function test_B1_withoutTheEmitterCheck_aLookalikeLogIsBoundedBehindAnHonestRelease() public {
+        (MutantMessageBridge mutant, TokenMediator mediator, bytes32 id) = _deliverB1(true);
+        assertTrue(mutant.delivered(id), "the mutant delivered the forged message");
+        _assertBounded(mediator);
+    }
+
+    /// Variant of B1 with no queue when the forgery arrives. Shows: the forgery takes exactly one allowance in the first
+    /// window (100, 10% of 1,000) and the other 900 waits in the queue; the mediator still holds 900. Matters: the take
+    /// of a forgery in the first window is at most the allowance, whatever waits.
+    function test_B1b_withoutTheEmitterCheck_withNoQueueTheForgeryTakesOneAllowance() public {
+        (, TokenMediator mediator,) = _deliverB1(false);
+        assertEq(token.balanceOf(attacker), 100 ether, "one allowance");
+        assertEq(mediator.queuedTotal(address(token)), 900 ether, "the rest waits");
+        assertEq(token.balanceOf(address(mediator)), 900 ether);
+        assertEq(mediator.mediatorBalance(address(token)), 900 ether, "the record covers the queue");
+    }
+
+    function _deliverB1(bool honestFirst)
+        internal
+        returns (MutantMessageBridge mutant, TokenMediator mediator, bytes32 id)
+    {
+        (mutant, mediator) = _mutantWithMediator(MutantMessageBridge.Mutation.NoEmitterCheck);
+        if (honestFirst) _queueHonestRelease(mutant, mediator);
+        bytes memory encoded;
+        (id, encoded) = _forgedRelease(77, mediator);
 
         vm.chainId(CHAIN_A);
         vm.recordLogs();
@@ -175,8 +253,6 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
 
         vm.chainId(CHAIN_B);
         mutant.executeMessage(proof);
-        assertTrue(mutant.delivered(id), "the mutant delivered the forged message");
-        _assertDrained(mediator);
     }
 
     // ---------------------------------------------------------------- B2: the trie node hash link
@@ -207,10 +283,11 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     /// trie (which does hash to the receipts root in the proven header) and puts one invented leaf under it, holding a
     /// receipt that holds the forged release as a log of the REAL remote bridge address.
     ///
-    /// Real bridge: `MerkleTrie: invalid large internal hash`. Mutant: accepts, and the mediator pays the attacker.
-    function test_B2_withoutTheTrieHashLink_anInventedReceiptDrainsTheMediator() public {
+    /// Real bridge: `MerkleTrie: invalid large internal hash`. Mutant: accepts; with the bound the mediator queues the release behind the honest one (see `_assertBounded`).
+    function test_B2_withoutTheTrieHashLink_anInventedReceiptIsBoundedBehindAnHonestRelease() public {
         (MutantMessageBridge mutant, TokenMediator mediator) =
             _mutantWithMediator(MutantMessageBridge.Mutation.NoInnerTrieHashCheck);
+        _queueHonestRelease(mutant, mediator);
         (bytes32 id, bytes memory encoded) = _forgedRelease(78, mediator);
 
         MessageBridge.MessageProof memory proof = _splicedReceiptProof(_targets(bridge, mutant), id, encoded);
@@ -221,7 +298,7 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         vm.chainId(CHAIN_B);
         mutant.executeMessage(proof);
         assertTrue(mutant.delivered(id), "the mutant delivered the forged message");
-        _assertDrained(mediator);
+        _assertBounded(mediator);
     }
 
     // ---------------------------------------------------------------- B3: the block hash position rule
@@ -239,9 +316,10 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     /// Real bridge: registering 18 is refused (`LayoutPositionInvalid(18)`), and with the honest rows the forged proof is
     /// refused (`BranchLengthMismatch(9, 4)`). Mutant: registers 18, accepts the proof, and the mediator pays the
     /// attacker.
-    function test_B3_withoutTheBlockHashPositionRule_graffitiDrainsTheMediator() public {
+    function test_B3_withoutTheBlockHashPositionRule_graffitiIsBoundedBehindAnHonestRelease() public {
         (MutantMessageBridge mutant, TokenMediator mediator) =
             _mutantWithMediator(MutantMessageBridge.Mutation.NoBlockHashPositionRule);
+        _queueHonestRelease(mutant, mediator);
         (bytes32 id, bytes memory encoded) = _forgedRelease(79, mediator);
         ReceiptBuilder.Block memory forged = _blockAt3(
             _successReceipt(_one(_requestLog(MessageFixtures.REMOTE_BRIDGE, id, encoded))),
@@ -268,6 +346,6 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         vm.chainId(CHAIN_B);
         mutant.executeMessage(world.proof);
         assertTrue(mutant.delivered(id), "the mutant delivered the forged message");
-        _assertDrained(mediator);
+        _assertBounded(mediator);
     }
 }
