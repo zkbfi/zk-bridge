@@ -4,10 +4,17 @@
 #   job explorer   per package of explorer/ (a matrix): tsc --noEmit and the vitest suite with its coverage thresholds,
 #                  or for the two bun packages (terminal, e2e) bun test with its coverage thresholds.
 #   job docs       script/check-forbidden-names.sh and script/check-docs-public.sh.
+#   job light-client  cargo fmt --check and cargo test --workspace --release in light-client/ (the workspace of lc-core and
+#                  lc-testkit; the unit tests of light-client/lc-message run inside lc-testkit).
+#   job prover     cargo fmt --check, cargo clippy -- -D warnings and cargo test --release in prover/ (default features).
 #
 # No test is skipped or excluded here. A job that is red shows a real failing test or a real finding.
 # Not run here: the indexer integration suite (vitest.integration.config.ts, needs Anvil and Postgres), the bots
-# integration suite, the Playwright browser tests of web and the Rust tests of light-client/.
+# integration suite, the Playwright browser tests of web, the tests behind the prover features sp1, sp1-native-gnark and
+# sp1-cuda (SP1 toolchain, Docker or a GPU), the light-client/guests programs (not a member of the workspace; they need the
+# SP1 toolchain), and cargo clippy of light-client/ (it reports 12 findings today, so it is not a gate yet).
+# Tests marked #[ignore] stay ignored (they wait for fixtures or need the network).
+# Both Rust toolchains are the 1.93.0 of each rust-toolchain.toml: rustup on the runner installs it on the first cargo call.
 #
 # Pinning (docs/sp1-version-policy.md): every action is pinned by full commit SHA, each release older than 28 days.
 # Foundry is pinned to an exact release. pnpm is the version of explorer/package.json (packageManager).
@@ -111,6 +118,56 @@ jobs:
       - name: Test
         run: ${{ matrix.runner == 'bun' && 'bun test' || 'pnpm test' }}
         working-directory: explorer/${{ matrix.package }}
+
+  light-client:
+    name: light-client (cargo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: light-client
+
+      - name: cargo fmt --check
+        run: cargo fmt --check
+        working-directory: light-client
+
+      - name: cargo test
+        run: cargo test --workspace --release
+        working-directory: light-client
+
+  prover:
+    name: prover (cargo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: prover
+
+      - name: cargo fmt --check
+        run: cargo fmt --check
+        working-directory: prover
+
+      - name: cargo clippy
+        run: cargo clippy -- -D warnings
+        working-directory: prover
+
+      - name: cargo test
+        run: cargo test --release
+        working-directory: prover
 
   docs:
     name: docs checks

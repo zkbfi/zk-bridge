@@ -68,6 +68,7 @@ A token relay from PulseChain to Ethereum, step by step:
 | Remote | None yet. The repository is not public. |
 | Deployment | None on any chain. No real chain has seen a proof. |
 | Earlier audit | None. |
+| Continuous integration | `.github/workflows/tests.yml` runs on every push and pull request: forge, the explorer packages, the docs checks, and now the Rust tests (`cargo test --workspace --release` in `light-client/`, `cargo test --release` in `prover/`, with `cargo fmt --check` in both and `cargo clippy -- -D warnings` in `prover/`). Not in CI: clippy of `light-client/` (12 findings today), the SP1, GPU and Docker tests, the integration suites and the browser tests. |
 | Licence | No `LICENSE` file at the root. Source files carry `SPDX-License-Identifier: MIT` and the Cargo manifests say MIT. The user has not confirmed the licence. |
 
 ## 3. Scope
@@ -282,7 +283,7 @@ Notes:
 - **Use `--force` to reproduce the keys.** Without it, `program-keys.sh` only hashes the build inputs and compares with the recorded hash. It needs Docker (Colima works), `jq`, `shasum` and `cargo prove` 6.8.1. A native `cargo prove build` gives other keys; only the Docker build counts.
 - The 2 ignored light-client tests (`ethereum_state_proofs_are_on_file`, `every_golden_case_is_computed`) wait for a real Ethereum mainnet fixture. The 14 ignored prover tests are the 13 remote-backend tests in `prover/tests/remote_prover.rs`, which wait for a real proof of the rebuilt program, and one test that needs the network. See `known-issues.md`.
 - `script/coverage-check.sh` runs the full forge suite, so you do not need `forge test` as well.
-- There is no continuous integration. Every number here comes from a manual run.
+- Continuous integration (`.github/workflows/tests.yml`) runs the forge, explorer, docs and Rust test jobs. The timings and counts in this document come from manual runs, not from CI.
 - Clippy: `cargo clippy --all-targets -- -D warnings` in each Rust workspace (not run for this document).
 
 ## 9. Tests: where and what kind
