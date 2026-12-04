@@ -12,6 +12,7 @@ import {IWETH} from "../../../src/hardened/mediator/IWETH.sol";
 import {ITokenMediator} from "../../../src/hardened/mediator/ITokenMediator.sol";
 import {MediatorFixture, MockAMB, MockWrappedNative, TEST_CALLBACK_GAS} from "./utils/MediatorSupport.sol";
 import {MedCutToken} from "./utils/MedMocks.sol";
+import {NoReturnToken} from "../../mocks/NoReturnToken.sol";
 import {CoinRelayer, SweepHookToken} from "./utils/AttackMocks.sol";
 
 /// @notice Attacks on the delivery router of the classes that hit Socket (2024) and LI.FI (2024): a router that makes
@@ -117,6 +118,33 @@ contract RouterAttacksTest is MediatorFixture {
     /// the attacker exactly what arrived for it, `TokensBridged` still shows the released 100, and Carol's 90 stay in the
     /// router until `sweep` sends them to the failed delivery address. The mutant mediator that reports the named value
     /// (`RouterDepositMutants.t.sol` M4) shows the drain again.
+
+    /// @notice Regression for HB-07's balance read: a token whose `transfer` returns nothing (USDT-shaped) must report
+    /// the whole amount that arrived. Yul evaluates arguments right to left, so a `returndatasize()` written beside its
+    /// `staticcall` reads the return data of the call before it (the transfer, which returns none), and the router was
+    /// told that 0 arrived; it then paid the recipient nothing and kept the tokens for `sweep`.
+    function test_regression_aNoReturnTokenDeliveryReportsWhatArrived() public {
+        NoReturnToken plain = new NoReturnToken();
+        plain.mint(alice, 1_000e6);
+        vm.startPrank(alice);
+        plain.approve(address(mediatorA), type(uint256).max);
+        mediatorA.relayTokens(address(plain), alice, 1_000e6);
+        vm.stopPrank();
+        _deliverAtoB(_lastIndexA());
+        address plainCopy = _copyOf(address(plain));
+        vm.prank(alice);
+        IERC20(plainCopy).approve(address(mediatorB), type(uint256).max);
+
+        uint256 index = _send(alice, plainCopy, abi.encode(_director(recipient, 0)), 100e6, TEST_CALLBACK_GAS);
+        vm.expectCall(
+            address(router),
+            abi.encodeCall(DeliveryRouter.onTokenBridged, (address(plain), 100e6, abi.encode(_director(recipient, 0))))
+        );
+        _execute(index);
+        assertEq(plain.balanceOf(recipient), 100e6, "the recipient is paid the 100 that arrived");
+        assertEq(plain.balanceOf(address(router)), 0, "nothing is left in the router for sweep");
+    }
+
     function test_regression_aCutTokenDeliveryIsNotToppedUpFromTokensAnotherSenderLeftInTheRouter() public {
         MedCutToken cut = new MedCutToken();
         cut.mint(alice, 1_100 ether);

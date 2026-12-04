@@ -542,7 +542,10 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         assembly ("memory-safe") {
             mstore(0x00, selector)
             mstore(0x04, and(account, shr(96, not(0))))
-            known := and(staticcall(gas(), token, 0x00, 0x24, 0x00, 0x20), gt(returndatasize(), 31))
+            // Two statements on purpose: Yul evaluates arguments right to left, so `returndatasize()` written beside
+            // the `staticcall` would read the return data of the call before it.
+            let ok := staticcall(gas(), token, 0x00, 0x24, 0x00, 0x20)
+            known := and(ok, gt(returndatasize(), 31))
             amount := mload(0x00)
         }
         if (!known) _revertIfOutOfGas(token, gasBefore, 0);
