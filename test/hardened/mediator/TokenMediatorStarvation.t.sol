@@ -9,7 +9,6 @@ import {
     MediatorFixture,
     MockAMB,
     RecordingReceiver,
-    ScriptedMediatorLimiter,
     TEST_CALLBACK_GAS
 } from "./utils/MediatorSupport.sol";
 import {CallBurner, CallReverter} from "./utils/CallTargets.sol";
@@ -94,14 +93,14 @@ contract TokenMediatorStarvationTest is MediatorFixture {
     }
 
     /// Claim: a native release (a transfer) never ends as a failure for a lack of gas. Shows: across every gas from
-    /// 20,000 to 120,000 in steps of 250, an attempt either reverts or pays, some attempts revert with
+    /// 20,000 to 250,000 in steps of 250 (to 120,000 before the forgery bound, whose release path runs in the library), an attempt either reverts or pays, some attempts revert with
     /// `ReleaseOutOfGas` (the reserve check and the check after a starved transfer), and the attempts from the least
     /// paying gas on all pay. Matters: anyone may deliver, so an executor must not be able to turn a lack of gas into a
     /// final `ReleaseFailed`.
     function test_aStarvedTransferAlwaysRevertsTheDelivery() public {
         uint256 index = _releaseOnA();
         (uint256 least, bool sawError) =
-            _sweep(ambA, ambB, index, [uint256(20_000), 120_000, 250], TokenMediator.ReleaseOutOfGas.selector);
+            _sweep(ambA, ambB, index, [uint256(20_000), 250_000, 250], TokenMediator.ReleaseOutOfGas.selector);
         assertTrue(sawError, "a starved transfer reverts with ReleaseOutOfGas");
         assertGt(least, 0, "enough gas pays");
         (bool ok,,) = _attempt(ambA, ambB, index, least);
@@ -118,31 +117,8 @@ contract TokenMediatorStarvationTest is MediatorFixture {
         vm.prank(alice);
         mediatorA.relayTokens(address(tokenA), recipient, 5 ether);
         (uint256 least,) =
-            _sweep(ambB, ambA, _lastIndexA(), [uint256(20_000), 150_000, 250], TokenMediator.ReleaseOutOfGas.selector);
+            _sweep(ambB, ambA, _lastIndexA(), [uint256(20_000), 250_000, 250], TokenMediator.ReleaseOutOfGas.selector);
         assertGt(least, 0, "enough gas mints");
-    }
-
-    /// Claim: the flow limiter never refuses a release for a lack of gas. Shows: with a limiter attached, the sweep
-    /// finds attempts that revert with `ReleaseOutOfGas` from the starved limiter, and none that records a failed
-    /// release; a limiter that refuses with gas to spare is recorded as `ReleaseFailed`. Matters: the limiter is a
-    /// call that the mediator catches, like the token.
-    function test_aStarvedLimiterAlwaysRevertsTheDelivery() public {
-        ScriptedMediatorLimiter limiter = new ScriptedMediatorLimiter();
-        TokenMediator.MediatorTerms memory termsA = _noTerms();
-        termsA.flowLimiter = address(limiter);
-        _deployMediators(termsA, _noTerms());
-        vm.prank(alice);
-        tokenA.approve(address(mediatorA), type(uint256).max);
-
-        uint256 index = _releaseOnA();
-        (, bool sawError) =
-            _sweep(ambA, ambB, index, [uint256(20_000), 200_000, 250], TokenMediator.ReleaseOutOfGas.selector);
-        assertTrue(sawError, "a starved limiter reverts with ReleaseOutOfGas");
-
-        limiter.setRefusals(false, true);
-        (bool ok,, Vm.Log[] memory logs) = _attempt(ambA, ambB, index, 1_000_000);
-        assertTrue(ok, "a refusal with gas to spare is recorded");
-        assertEq(_count(logs, TokenMediator.ReleaseFailed.selector), 1, "as a failed release");
     }
 
     /// @dev Bob sends the copy back to `receiver` with a call and `callbackGas`. Returns the index on B.
@@ -230,8 +206,12 @@ contract TokenMediatorStarvationTest is MediatorFixture {
     function test_aLargeErrorCostsTheCallerNothing() public {
         LargeErrorReceiver large = new LargeErrorReceiver();
         SilentReverter silent = new SilentReverter();
+        uint256 warmIndex = _releaseWithCall(address(new SilentReverter()), TEST_CALLBACK_GAS);
         uint256 largeIndex = _releaseWithCall(address(large), TEST_CALLBACK_GAS);
         uint256 silentIndex = _releaseWithCall(address(silent), TEST_CALLBACK_GAS);
+        // A first release writes the storage of the forgery bound of the token for the first time; deliver one before
+        // the two measured deliveries, so both find that storage written and differ only in the error.
+        ambA.deliverWithGas(ambB, warmIndex, 5_000_000);
 
         uint256 before = gasleft();
         (bool largeOk,) = ambA.deliverWithGas(ambB, largeIndex, 5_000_000);

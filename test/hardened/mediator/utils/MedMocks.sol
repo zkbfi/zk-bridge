@@ -4,7 +4,6 @@ pragma solidity ^0.8.24;
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Vm} from "forge-std/Vm.sol";
-import {IFlowLimiter} from "../../../../src/hardened/IFlowLimiter.sol";
 import {TokenMediator} from "../../../../src/hardened/mediator/TokenMediator.sol";
 import {DenyListToken} from "./MediatorSupport.sol";
 
@@ -78,74 +77,6 @@ contract MedHostileToken is ERC20 {
         }
         if (refusingAll || endingNow == Ending.Refuse) return false;
         return super.transfer(to, value);
-    }
-}
-
-/// @notice A flow limiter that allows everything and tries one hostile move when the mediator calls it. It keeps the
-/// revert data of the move. Refusals are separate for deposits and withdrawals, as in `ScriptedMediatorLimiter`.
-contract MedHostileLimiter is IFlowLimiter {
-    /// @dev What the limiter does to the mediator when the mediator calls it.
-    enum Move {
-        None,
-        ReenterRelay,
-        CallHandler,
-        PullTokens
-    }
-
-    error FlowRefused();
-
-    Move public move;
-    bool public refuseDeposits;
-    bool public refuseWithdrawals;
-    uint256 public depositChecks;
-    uint256 public withdrawalChecks;
-    uint256 public movesTried;
-    bytes public moveError;
-
-    function setMove(Move move_) external {
-        move = move_;
-    }
-
-    function setRefusals(bool deposits, bool withdrawals) external {
-        refuseDeposits = deposits;
-        refuseWithdrawals = withdrawals;
-    }
-
-    function checkDeposit(address token, address, uint256 amount) external {
-        depositChecks++;
-        _tryMove(msg.sender, token, amount);
-        if (refuseDeposits) revert FlowRefused();
-    }
-
-    function checkWithdrawal(address token, address, uint256 amount, bytes32) external {
-        withdrawalChecks++;
-        _tryMove(msg.sender, token, amount);
-        if (refuseWithdrawals) revert FlowRefused();
-    }
-
-    function _tryMove(address mediator, address token, uint256 amount) private {
-        if (move == Move.None) return;
-        movesTried++;
-        bytes memory failure;
-        if (move == Move.ReenterRelay) {
-            try TokenMediator(mediator).relayTokens(token, amount) {}
-            catch (bytes memory reason) {
-                failure = reason;
-            }
-        }
-        if (move == Move.CallHandler) {
-            try TokenMediator(mediator).handleNativeTokens(token, address(this), amount) {}
-            catch (bytes memory reason) {
-                failure = reason;
-            }
-        }
-        if (move == Move.PullTokens) {
-            try IERC20(token).transferFrom(mediator, address(this), amount) {}
-            catch (bytes memory reason) {
-                failure = reason;
-            }
-        }
-        moveError = failure;
     }
 }
 

@@ -4,18 +4,18 @@ pragma solidity ^0.8.24;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {DeliveryRouter} from "../../../src/hardened/mediator/DeliveryRouter.sol";
 import {MessageBridge} from "../../../src/hardened/MessageBridge.sol";
+import {TokenMediator} from "../../../src/hardened/mediator/TokenMediator.sol";
 import {IWETH} from "../../../src/hardened/mediator/IWETH.sol";
 import {ITokenMediator} from "../../../src/hardened/mediator/ITokenMediator.sol";
 import {MediatorFixture, TEST_CALLBACK_GAS} from "./utils/MediatorSupport.sol";
 import {MedReentryToken, MedDenyListWrappedNative} from "./utils/MedMocks.sol";
 
-/// @notice On a message bridge that runs one message inside another, a payout hook of a recipient can deliver another
-/// message while a delivery runs. The mock bridge of these tests (`MockAMB`) does that; `MessageBridge` refuses with
-/// `MessageInProgress`, and reaches the same path only through a `sweep` (`BridgeWorld.t.sol`,
-/// `test_aMessageExecutedDuringASweepIsHandedOffAsReentered`). The mediator then calls `onTokenBridged` on the router
-/// again. The router never reverts in the callback, because the
-/// mediator keeps no hold on a failed call and the tokens would stay in the router with no record. It hands the value of
-/// the nested callback off to the failed delivery address, after the tip when the terms decode.
+/// @notice On a message bridge that runs one message inside another, a payout hook of a recipient can try to deliver
+/// another message while a delivery runs. The mock bridge of these tests (`MockAMB`) does that; `MessageBridge` refuses
+/// with `MessageInProgress`. Since the forgery bound (2026-11-25) the mediator refuses it too: its handlers and
+/// `releaseQueued` share one release guard, so the nested handler reverts with `ReleaseInProgress`, the nested message
+/// stays undelivered, and it is delivered later like any other. The router's `Reentered` hand-off is still reached
+/// through a `sweep` (`BridgeWorld.t.sol`, `test_aMessageExecutedDuringASweepIsHandedOffAsReentered`).
 contract DeliveryRouterReentryTest is MediatorFixture {
     MedDenyListWrappedNative internal weth;
     MedReentryToken internal token;
@@ -96,66 +96,77 @@ contract DeliveryRouterReentryTest is MediatorFixture {
         assertEq(token.balanceOf(address(router)), 0, "the router holds nothing");
     }
 
-    /// Claim: a reentrant callback never strands tokens in the router. Shows: the nested message of 50 hands off to the
-    /// failed delivery address after a tip of 2, the outer message pays its recipient after a tip of 1, and the router
-    /// holds nothing. Matters: the router has no owner, so tokens that the mediator left in it would be lost for good.
-    function test_aReentrantCallbackHandsItsValueOffAfterTheTip() public {
+    /// @dev The hook tried to deliver the nested message and the mediator refused it with its release guard.
+    function _assertNestedRefused() internal view {
+        assertEq(token.hooksRun(), 1, "the hook ran");
+        assertFalse(token.hookOk(), "the nested delivery failed");
+        assertEq(bytes4(token.hookReturned()), TokenMediator.ReleaseInProgress.selector);
+    }
+
+    /// Claim: a nested delivery is refused, and the message is delivered later with its tip. Shows: the outer message
+    /// pays its recipient after a tip of 1 while the nested message is refused with `ReleaseInProgress`; delivered
+    /// afterwards, the nested message of 50 pays its recipient 48 after a tip of 2; the router holds nothing. Matters:
+    /// the shared release guard of the mediator; no value goes to the failed delivery address.
+    function test_aNestedDeliveryIsRefusedAndDeliveredLaterWithItsTip() public {
         uint256 outer = _send(_terms(recipient, 1, 1 ether, 0), 100 ether);
         uint256 nested = _send(_terms(otherRecipient, 1, 2 ether, 0), 50 ether);
         _armReentry(nested);
 
-        vm.expectEmit(true, true, false, true, address(router));
-        emit DeliveryFailed(address(token), otherRecipient, 48 ether, DeliveryRouter.Reason.Reentered);
         _run(outer);
-
-        assertEq(token.hooksRun(), 1, "the hook ran");
+        _assertNestedRefused();
         assertEq(token.balanceOf(recipient), 99 ether, "the outer recipient");
+        assertEq(token.balanceOf(reward), 1 ether, "the outer tip");
+
+        _run(nested);
+        assertEq(token.balanceOf(otherRecipient), 48 ether, "the nested recipient, later");
         assertEq(token.balanceOf(reward), 3 ether, "both tips");
-        assertEq(token.balanceOf(failedDelivery), 48 ether, "the nested value");
-        assertEq(token.balanceOf(otherRecipient), 0);
+        assertEq(token.balanceOf(failedDelivery), 0);
         assertEq(token.balanceOf(address(router)), 0, "nothing stays in the router");
     }
 
-    /// Claim: a reentrant callback with data of no known shape hands the whole value off, as any such callback does.
-    function test_aReentrantCallbackWithNoKnownShapeHandsTheWholeValueOff() public {
+    /// Claim: a nested message with data of no known shape is refused, and later handed off whole, as any such callback.
+    function test_aNestedDeliveryWithNoKnownShapeIsRefusedAndHandedOffLater() public {
         uint256 outer = _send(_terms(recipient, 1, 1 ether, 0), 100 ether);
         uint256 nested = _send(hex"1234", 50 ether);
         _armReentry(nested);
 
-        vm.expectEmit(true, true, false, true, address(router));
-        emit DeliveryFailed(address(token), address(0), 50 ether, DeliveryRouter.Reason.Reentered);
         _run(outer);
+        _assertNestedRefused();
 
+        vm.expectEmit(true, true, false, true, address(router));
+        emit DeliveryFailed(address(token), address(0), 50 ether, DeliveryRouter.Reason.InvalidTerms);
+        _run(nested);
         assertEq(token.balanceOf(failedDelivery), 50 ether);
         assertEq(token.balanceOf(address(router)), 0);
     }
 
-    /// Claim: a reentrant callback with the legacy form hands the whole value off to nobody's loss: no tip, and the
-    /// event names the receiver.
-    function test_aReentrantLegacyCallbackHandsTheWholeValueOff() public {
+    /// Claim: a nested legacy message is refused, and later pays its receiver with no tip.
+    function test_aNestedLegacyDeliveryIsRefusedAndPaysItsReceiverLater() public {
         uint256 outer = _send(_terms(recipient, 1, 1 ether, 0), 100 ether);
         uint256 nested = _send(abi.encodePacked(otherRecipient), 50 ether);
         _armReentry(nested);
 
-        vm.expectEmit(true, true, false, true, address(router));
-        emit DeliveryFailed(address(token), otherRecipient, 50 ether, DeliveryRouter.Reason.Reentered);
         _run(outer);
+        _assertNestedRefused();
 
-        assertEq(token.balanceOf(failedDelivery), 50 ether);
+        _run(nested);
+        assertEq(token.balanceOf(otherRecipient), 50 ether);
         assertEq(token.balanceOf(reward), 1 ether, "only the outer tip");
         assertEq(token.balanceOf(address(router)), 0);
     }
 
-    /// Claim: a nested callback of a delivery that no router started takes no tip, as for any callback that runs with
-    /// no router delivery. Shows: a direct execution whose recipient hook reenters hands the nested value off whole.
-    function test_aReentrantCallbackOfADirectExecutionTakesNoTip() public {
+    /// Claim: a nested delivery inside a direct execution is refused too, and the message is delivered directly later
+    /// with no tip. Shows: the nested recipient gets the whole 50 on the later direct execution.
+    function test_aNestedDeliveryOfADirectExecutionIsRefusedAndDeliveredLater() public {
         uint256 outer = _send(_terms(recipient, 1, 1 ether, 0), 100 ether);
         uint256 nested = _send(_terms(otherRecipient, 1, 2 ether, 0), 50 ether);
         _armReentry(nested);
 
         _deliverBtoA(outer);
+        _assertNestedRefused();
 
-        assertEq(token.balanceOf(failedDelivery), 50 ether, "the whole nested value");
+        _deliverBtoA(nested);
+        assertEq(token.balanceOf(otherRecipient), 50 ether, "the whole nested value, later");
         assertEq(token.balanceOf(reward), 0, "no tip");
         assertEq(token.balanceOf(address(router)), 0);
     }

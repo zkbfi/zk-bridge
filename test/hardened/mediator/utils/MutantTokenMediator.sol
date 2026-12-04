@@ -4,7 +4,6 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {IFlowLimiter} from "../../../../src/hardened/IFlowLimiter.sol";
 import {IAMB} from "../../../../src/hardened/IAMB.sol";
 import {ITokenMediator} from "../../../../src/hardened/mediator/ITokenMediator.sol";
 import {IBurnableMintableERC677Token} from "../../../../src/hardened/mediator/IBurnableMintableERC677Token.sol";
@@ -74,7 +73,9 @@ import {ExactGasCall} from "../../../../src/hardened/mediator/ExactGasCall.sol";
 /// it after the receiver. The relay with a call and no gas argument of OmniBridge does not exist here.
 /// @notice TEST-ONLY MUTANT. A copy of `src/hardened/mediator/TokenMediator.sol` with ONE protective check removable by a
 /// constructor switch, for `RouterDepositMutants.t.sol`. It is never deployed and `src/` is not changed. With
-/// `Mutation.None` it behaves as the real contract.
+/// `Mutation.None` it behaves as the real contract did before the forgery bound (2026-11-25): it has no bound and no
+/// queue, and its flow limiter hook is gone. The checks it mutates (the pull measure and the HB-07 callback measure)
+/// are the same in the real contract, where the release path now runs in `MediatorPayloads`.
 contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @notice The removed check. `BridgeNamedValue`: a relay records and bridges the amount that the sender named,
     /// not the amount that arrived (no balance difference around the pull). `CallbackNamedValue`: a native release with
@@ -94,14 +95,12 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     /// @param remoteMediator The mediator on the other chain. It is the only account whose messages the mediator
     /// accepts. With deployment from the same account and the same nonce on both chains, it has the address of this
     /// mediator.
-    /// @param flowLimiter The flow limiter. Zero means no limiter from the start. Nothing can set one later.
     /// @param tokenFactory The factory that deploys the bridged copies, deployed before the mediator with the predicted
     /// address of this mediator as its `mediator`. Its `homeChainName` is the name of the other chain, for example
     /// `Ethereum`, which a bridged copy takes in its name; it cannot be empty and it cannot change.
     struct MediatorTerms {
         address bridge;
         address remoteMediator;
-        address flowLimiter;
         address tokenFactory;
     }
 
@@ -182,8 +181,6 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     /// @notice A token, the copy or the flow limiter failed after it used up the gas that it got during a release. The
     /// delivery reverts, so it can run again with more gas.
     error ReleaseOutOfGas(address token);
-    /// @notice Only the flow limiter may detach itself. After a detach nobody can.
-    error NotFlowLimiter(address caller);
     /// @notice The receiver on the other chain is the zero address, or the mediator on the other chain.
     error InvalidReceiver(address receiver);
     /// @notice The amount to bridge is zero.
@@ -217,8 +214,6 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     /// @notice Emitted when the `onTokenBridged` call on a recipient fails with the gas that the message gave it. The
     /// tokens stay with the recipient.
     event CallbackFailed(address indexed token, address indexed recipient, bytes32 indexed messageId);
-    /// @notice Emitted when the flow limiter detaches itself. The mediator never calls it again.
-    event FlowLimiterDetached(address indexed limiter);
 
     /// @notice The message bridge on this chain.
     IAMB public immutable bridgeContract;
@@ -228,9 +223,6 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     uint256 public immutable remoteChainId;
     /// @notice The factory that deploys the bridged copies. It is deployed before the mediator and names it.
     TokenFactory public immutable tokenFactory;
-    /// @notice The flow limiter that every relay and release must pass. Zero means none. Only the limiter can detach
-    /// itself, and nothing can set it.
-    IFlowLimiter public flowLimiter;
 
     /// @notice The bridged copy of a native token of the other chain, or zero when it is not deployed.
     mapping(address nativeToken => address) public bridgedTokenAddress;
@@ -240,6 +232,9 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     /// @dev The record of each native token (`MediatorPayloads.NativeRecord`: balance, registered, deploy acknowledged),
     /// in one storage slot each.
     mapping(address token => MediatorPayloads.NativeRecord) private _native;
+    /// @dev The inflow buckets that `MediatorPayloads.send` writes for the forgery bound. This mutant has no bound and
+    /// never reads them.
+    MediatorPayloads.TokenBound private _unusedBound;
     /// @dev True while `_pullAndBridge` pulls tokens. A token that calls `onTokenTransfer` during the pull gets true
     /// and no relay, and a release during the pull is refused (the pull measures a balance difference).
     bool private _pulling;
@@ -262,7 +257,6 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
         mediatorContractOnOtherSide = terms.remoteMediator;
         remoteChainId = remoteChainId_;
         tokenFactory = factory;
-        flowLimiter = IFlowLimiter(terms.flowLimiter);
     }
 
     /// @dev The caller must be the message bridge, passing a message from the mediator on the other chain.
@@ -384,18 +378,6 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
         _receive(Side.Bridged, copy, Delivery(recipient, value, data, CallMode.WithCall, callbackGas));
     }
 
-    // ---------------------------------------------------------------------------------------------------------
-    // The flow limiter
-    // ---------------------------------------------------------------------------------------------------------
-
-    /// @notice Detaches the flow limiter for good. Only the limiter itself may call it, so its own rules decide when.
-    /// Nothing can attach a limiter again.
-    function detachFlowLimiter() external {
-        IFlowLimiter limiter = flowLimiter;
-        if (msg.sender != address(limiter)) revert NotFlowLimiter(msg.sender);
-        flowLimiter = IFlowLimiter(address(0));
-        emit FlowLimiterDetached(address(limiter));
-    }
 
     // ---------------------------------------------------------------------------------------------------------
     // Views
@@ -463,7 +445,15 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     /// mediator). The message asks the bridge for no gas.
     function _bridge(MediatorPayloads.Relay memory relay, address from, uint256 value) private {
         MediatorPayloads.send(
-            _native, nativeTokenAddress, bridgeContract, mediatorContractOnOtherSide, flowLimiter, relay, from, value
+            _native,
+            _unusedBound,
+            1,
+            nativeTokenAddress,
+            bridgeContract,
+            mediatorContractOnOtherSide,
+            relay,
+            from,
+            value
         );
     }
 
@@ -503,11 +493,24 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     /// changes nothing.
     function _copyOrDeploy(address nativeToken, string calldata name, string calldata symbol, uint8 decimals)
         private
-        returns (address)
+        returns (address copy)
     {
-        return MediatorPayloads.copyOrDeploy(
-            bridgedTokenAddress, nativeTokenAddress, tokenFactory, remoteChainId, nativeToken, name, symbol, decimals
+        copy = bridgedTokenAddress[nativeToken];
+        if (copy != address(0)) return copy;
+        if (bytes(name).length == 0 && bytes(symbol).length == 0) revert NoTokenName(nativeToken);
+        string memory baseName = bytes(name).length == 0 ? symbol : name;
+        string memory baseSymbol = bytes(symbol).length == 0 ? name : symbol;
+        TokenFactory factory = tokenFactory;
+        copy = factory.deploy(
+            string.concat(baseName, COPY_NAME_CONNECTOR, factory.homeChainName()),
+            string.concat(COPY_SYMBOL_PREFIX, baseSymbol),
+            decimals,
+            remoteChainId,
+            nativeToken
         );
+        bridgedTokenAddress[nativeToken] = copy;
+        nativeTokenAddress[copy] = nativeToken;
+        emit NewTokenRegistered(nativeToken, copy);
     }
 
     /// @dev Pays a delivery and calls the account that received the tokens, when the message asks for a call.
@@ -567,16 +570,8 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
 
     /// @dev Asks the flow limiter about a release. A revert answers false. A failure that used up the gas reverts the
     /// delivery with `ReleaseOutOfGas`.
-    function _limiterAllows(address token, address recipient, uint256 value, bytes32 messageId) private returns (bool) {
-        IFlowLimiter limiter = flowLimiter;
-        if (address(limiter) == address(0)) return true;
-        uint256 gasBefore = gasleft();
-        try limiter.checkWithdrawal(token, recipient, value, messageId) {
-            return true;
-        } catch {
-            _revertIfOutOfGas(token, gasBefore, 0);
-            return false;
-        }
+    function _limiterAllows(address, address, uint256, bytes32) private pure returns (bool) {
+        return true;
     }
 
     /// @dev Moves a release to `to`. A bridged copy is minted. A native token is transferred, within the reserve. The

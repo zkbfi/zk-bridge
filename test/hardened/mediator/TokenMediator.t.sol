@@ -515,6 +515,7 @@ contract TokenMediatorTest is MediatorFixture {
         bytes memory call = abi.encodeWithSelector(
             TokenMediator.handleBridgedTokens.selector, address(tokenA), address(0), 5 ether
         );
+        vm.warp(block.timestamp + 1); // a new window of the default bound (MediatorBuild)
         vm.expectEmit(true, true, true, true, address(mediatorB));
         emit ReleaseFailed(copy, address(0), 5 ether, bytes32(uint256(3)));
         (bool ok,) =

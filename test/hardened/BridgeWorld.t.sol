@@ -316,8 +316,9 @@ contract BridgeWorldTest is WorldSupport {
             makeAddr("fee failed delivery address")
         );
         // The first message of a token deploys its copy and costs more. Do it plainly, so the fee tests measure a
-        // delivery of the common kind.
-        (Vm.Log[] memory first,) = _relayFromA(alice, receiverOnB, 100 ether);
+        // delivery of the common kind. It also gives the copy a supply of 5,000, so the default forgery bound of the
+        // test mediators (the whole supply per window, `MediatorBuild`) lets every later delivery of this test through.
+        (Vm.Log[] memory first,) = _relayFromA(alice, receiverOnB, 5_000 ether);
         _deliverToB(first);
         address copy = mediatorB.bridgedTokenAddress(address(nativeToken));
         assertGt(copy.code.length, 0, "the copy exists");

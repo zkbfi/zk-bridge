@@ -153,8 +153,10 @@ contract RouterAttacksTest is MediatorFixture {
         mediatorA.relayTokens(address(cut), carol, 100 ether);
         mediatorA.relayTokens(address(cut), attacker, 1_000 ether);
         vm.stopPrank();
-        _deliverAtoB(_lastIndexA() - 1);
+        // The larger relay first: the copy has no supply until then, and the forgery bound of the test mediators lets a
+        // copy with no supply mint only the release that opens the window (`MediatorBuild`).
         _deliverAtoB(_lastIndexA());
+        _deliverAtoB(_lastIndexA() - 1);
         address cutCopy = _copyOf(address(cut));
         assertEq(cut.balanceOf(address(mediatorA)), 1_100 ether);
         cut.setCut(address(mediatorA), 1_000); // 10% of every transfer out of the mediator on chain A

@@ -4,7 +4,9 @@ pragma solidity 0.8.28;
 import {TokenReader} from "./TokenReader.sol";
 import {TokenFactory} from "./TokenFactory.sol";
 import {IBurnableMintableERC677Token} from "./IBurnableMintableERC677Token.sol";
-import {IFlowLimiter} from "../IFlowLimiter.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {ExactGasCall} from "./ExactGasCall.sol";
+import {IERC20Receiver} from "./IERC20Receiver.sol";
 import {IAMB} from "../IAMB.sol";
 
 /// @dev The name and the symbol rule of a bridged copy, one copy for this library and the public constants of
@@ -15,6 +17,14 @@ string constant COPY_SYMBOL_PREFIX = "z";
 /// @dev The largest callback gas that a relay may state, one copy for this library and the public constant of
 /// `TokenMediator` (`MAX_CALLBACK_GAS`). See `TokenMediator.MAX_CALLBACK_GAS` for the figure.
 uint256 constant CALLBACK_GAS_MAXIMUM = 10_468_731;
+
+/// @dev The gas that a release keeps back when it calls a native token, one copy for this library and the public
+/// constant of `TokenMediator` (`TRANSFER_GAS_RESERVE`). See there for the figure.
+uint256 constant TRANSFER_GAS_RESERVE_AMOUNT = 60_000;
+
+/// @dev The gas that a release keeps after the callback, one copy for this library and the public constant of
+/// `TokenMediator` (`CALLBACK_GAS_RESERVE`).
+uint256 constant CALLBACK_GAS_RESERVE_AMOUNT = 10_000;
 
 /// @title IMediatorHandlers
 /// @notice The handlers of `TokenMediator` that a message of the other mediator calls. `TokenMediator` implements this
@@ -62,14 +72,15 @@ interface IMediatorHandlers {
 }
 
 /// @title MediatorPayloads
-/// @notice The messages that `TokenMediator` sends to the mediator on the other chain, and the reading of the ERC-677
-/// data of a transfer. It reads the name, the symbol and the decimals of a native token for its first message
-/// (`TokenReader`).
+/// @notice The messages that `TokenMediator` sends to the mediator on the other chain, the reading of the ERC-677
+/// data of a transfer (an internal function, compiled into the mediator), and the receiving side under the forgery
+/// bound: the admission of a release, the queue and every payout (`deliverRelease`, `payQueue`). It reads the name, the
+/// symbol and the decimals of a native token for its first message (`TokenReader`).
 /// @dev An external library, linked into `TokenMediator`, so that the creation of the mediator stays under the
 /// per-transaction gas cap of EIP-7825 (16,777,216). It has no owner and no storage, and its address is fixed in the
 /// bytecode of the mediator, so the mediator stays immutable. On the sending side it builds every message; on the
-/// receiving side only the first message of a token calls it, to deploy the copy (`copyOrDeploy`). A relay with a call
-/// always carries `callbackGas` after `data`.
+/// receiving side every release runs through it, in the storage of the mediator (the bound and the queue are `storage`
+/// arguments). A relay with a call always carries `callbackGas` after `data`.
 library MediatorPayloads {
     /// @notice The record of a native token in `TokenMediator`, in one storage slot.
     /// @param balance What the mediator owes to the other chain in this token.
@@ -90,6 +101,68 @@ library MediatorPayloads {
         uint256 callbackGas;
     }
 
+    /// @notice A release that waits in the queue of its token (the forgery bound, see `TokenMediator`).
+    /// @param recipient The recipient of the release.
+    /// @param withCall The release calls `onTokenBridged` on the recipient once it is complete.
+    /// @param value What the entry owes: the queued part of a plain release, the whole value of a release with a call.
+    /// @param remaining The part of `value` that no window allowance has counted yet. A plain entry pays each counted
+    /// part at once; an entry with a call moves its whole `value` when `remaining` reaches zero.
+    /// @param messageId The message of the release.
+    /// @param callbackGas The gas of the callback, zero for a plain entry.
+    /// @param data The data of the callback.
+    struct QueuedRelease {
+        address recipient;
+        bool withCall;
+        uint256 value;
+        uint256 remaining;
+        bytes32 messageId;
+        uint256 callbackGas;
+        bytes data;
+    }
+
+    /// @notice The bound of one token: its current window and its queue.
+    /// @param windowPlusOne `block.timestamp / boundWindowSeconds + 1` of the window that `allowanceLeft` belongs to;
+    /// zero before the first release.
+    /// @param head The index of the first entry of the queue.
+    /// @param tail The index after the last entry of the queue.
+    /// @param allowanceLeft What the current window may still release.
+    /// @param queuedTotal What the queue still owes: for a native token, part of `mediatorBalance`.
+    /// @param inflows What came in during the latest even and the latest odd window (deposits of a native token, counted
+    /// mints of a copy), one bucket per window, each in one word: the amount above the low 16 bits, and the window
+    /// (`block.timestamp / boundWindowSeconds`) modulo 2**16 in the low 16 bits. An inflow counts toward the base of
+    /// the bound only once it is at least one full window old: the base leaves out the buckets of the current window
+    /// and of the window before (`_young`).
+    struct TokenBound {
+        uint64 windowPlusOne;
+        uint64 head;
+        uint64 tail;
+        uint256 allowanceLeft;
+        uint256 queuedTotal;
+        uint256[2] inflows;
+        mapping(uint256 index => QueuedRelease) queue;
+    }
+
+    /// @notice The immutable terms of the bound, and the token that a call is about.
+    struct Bound {
+        uint256 shareBps;
+        uint256 windowSeconds;
+        address token;
+        bool bridged;
+    }
+
+    /// @notice What a release asks for, as the mediator hands it to `admit`.
+    struct Release {
+        address recipient;
+        uint256 value;
+        bytes32 messageId;
+        bool withCall;
+        uint256 callbackGas;
+        bytes data;
+    }
+
+    /// @notice The basis points of a whole.
+    uint256 internal constant BPS = 10_000;
+
     /// @notice The same errors as those of `TokenMediator`, with the same signatures.
     error InvalidReceiver(address receiver);
     error ZeroAmount();
@@ -104,6 +177,11 @@ library MediatorPayloads {
     /// @notice The ERC-677 data is longer than a receiver and shorter than a receiver and the callback gas. The same error
     /// as `TokenMediator.MalformedTransferData`.
     error MalformedTransferData(uint256 length);
+    /// @notice The record of a native token, less what its queue owes, holds less than a release asks for. The same
+    /// error as `TokenMediator.InsufficientMediatorBalance`.
+    error InsufficientMediatorBalance(address token, uint256 balance, uint256 value);
+    /// @notice The same error as `TokenMediator.ReleaseOutOfGas`.
+    error ReleaseOutOfGas(address token);
 
     /// @notice Emitted when the mediator deploys the bridged copy of a native token. The same event as
     /// `TokenMediator.NewTokenRegistered`; the library runs in the mediator, so the mediator emits it.
@@ -113,23 +191,38 @@ library MediatorPayloads {
         address indexed token, address indexed sender, uint256 value, bytes32 indexed messageId
     );
 
+    /// @notice The same event as `TokenMediator.ReleaseQueued`, emitted by the mediator.
+    event ReleaseQueued(
+        address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId, uint256 queueIndex
+    );
+    /// @notice The same event as `TokenMediator.QueuedReleasePaid`, emitted by the mediator.
+    event QueuedReleasePaid(
+        address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId, uint256 remaining
+    );
+
+    /// @notice The same events as those of `TokenMediator`, emitted by the mediator.
+    event TokensBridged(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId);
+    event ReleaseFailed(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId);
+    event CallbackFailed(address indexed token, address indexed recipient, bytes32 indexed messageId);
+
     /// @dev The length of the receiver at the start of the ERC-677 data.
     uint256 internal constant RECEIVER_LENGTH = 20;
     /// @dev Where the callback data starts in the ERC-677 data: after the receiver and the callback gas word.
     uint256 internal constant CALL_DATA_START = 52;
 
     /// @notice The sending side of `TokenMediator`, after the tokens arrived: checks the receiver, the amount and the
-    /// callback gas (not zero for a relay with a call, never above `CALLBACK_GAS_MAXIMUM`), asks the flow limiter,
-    /// locks a native token (or burns a bridged copy), and sends the message to the mediator on the other chain. The
-    /// message asks the bridge for no gas.
+    /// callback gas (not zero for a relay with a call, never above `CALLBACK_GAS_MAXIMUM`), locks a native token (or
+    /// burns a bridged copy), and sends the message to the mediator on the other chain. The message asks the bridge for
+    /// no gas.
     /// @dev Runs with DELEGATECALL in the storage of the mediator: the record of the native tokens and the map of the
-    /// bridged copies are `storage` arguments. The mediator passes its bridge, its twin and its limiter.
+    /// bridged copies are `storage` arguments. The mediator passes its bridge and its twin.
     function send(
         mapping(address => NativeRecord) storage native,
+        TokenBound storage tokenBound,
+        uint256 windowSeconds,
         mapping(address => address) storage nativeTokenAddress,
         IAMB bridge,
         address remoteMediator,
-        IFlowLimiter limiter,
         Relay memory relay,
         address from,
         uint256 value
@@ -142,19 +235,23 @@ library MediatorPayloads {
         if (relay.callbackGas > CALLBACK_GAS_MAXIMUM) {
             revert CallbackGasTooHigh(relay.callbackGas, CALLBACK_GAS_MAXIMUM);
         }
-        if (address(limiter) != address(0)) limiter.checkDeposit(relay.token, from, value);
 
         address nativeToken = nativeTokenAddress[relay.token];
-        bytes memory payload = nativeToken == address(0)
-            ? _lockAndEncode(native, relay, value)
-            : _burnAndEncode(relay, nativeToken, value);
+        bytes memory payload;
+        if (nativeToken == address(0)) {
+            payload = _lockAndEncode(native, relay, value);
+            _recordInflow(tokenBound, windowSeconds, value);
+        } else {
+            payload = _burnAndEncode(relay, nativeToken, value);
+        }
         bytes32 messageId = bridge.requireToPassMessage(remoteMediator, payload, 0);
         emit TokensBridgingInitiated(relay.token, from, value, messageId);
     }
 
     /// @dev A native token: records the lock and builds the message that mints, or unlocks, on the other chain. Until
     /// the other chain proves that the copy exists, it is the first message form, which carries the name, the symbol and
-    /// the decimals; then the short form, which without a call is the OmniBridge payload, byte for byte.
+    /// the decimals; then the short form, which without a call is the OmniBridge payload, byte for byte. `send` then
+    /// records the deposit as an inflow of the bound (`_recordInflow`).
     function _lockAndEncode(mapping(address => NativeRecord) storage native, Relay memory relay, uint256 value)
         private
         returns (bytes memory)
@@ -201,7 +298,7 @@ library MediatorPayloads {
     /// call), or a receiver, one 32 byte word with the gas of the callback, and the bytes passed to `onTokenBridged`
     /// (they may be empty). Data between 21 and 51 bytes reverts with `MalformedTransferData`.
     function readTransferData(address token, address from, bytes memory data)
-        external
+        internal
         pure
         returns (Relay memory relay)
     {
@@ -226,35 +323,376 @@ library MediatorPayloads {
         relay.callbackGas = callbackGas;
     }
 
-    /// @notice The bridged copy of `nativeToken`, on the receiving side of a first message. It deploys the copy when it does
-    /// not exist and records it in the two mappings of the mediator. A copy that exists keeps its name, so a later message
-    /// with other metadata changes nothing.
-    /// @dev Runs with DELEGATECALL in the storage of the mediator: the mappings are `storage` arguments.
-    function copyOrDeploy(
-        mapping(address => address) storage bridgedTokenAddress,
-        mapping(address => address) storage nativeTokenAddress,
-        TokenFactory factory,
-        uint256 homeChainId,
-        address nativeToken,
-        string calldata name,
-        string calldata symbol,
-        uint8 decimals
-    ) external returns (address copy) {
-        copy = bridgedTokenAddress[nativeToken];
-        if (copy != address(0)) return copy;
-        if (bytes(name).length == 0 && bytes(symbol).length == 0) revert NoTokenName(nativeToken);
-        string memory baseName = bytes(name).length == 0 ? symbol : name;
-        string memory baseSymbol = bytes(symbol).length == 0 ? name : symbol;
-        copy = factory.deploy(
-            string.concat(baseName, COPY_NAME_CONNECTOR, factory.homeChainName()),
-            string.concat(COPY_SYMBOL_PREFIX, baseSymbol),
-            decimals,
-            homeChainId,
-            nativeToken
+    // ---------------------------------------------------------------------------------------------------------
+    // The forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md)
+    // ---------------------------------------------------------------------------------------------------------
+
+    /// @notice The receiving side of `TokenMediator`: admits a release under the bound (`_admit`) and pays what fits.
+    /// @dev Runs with DELEGATECALL in the storage of the mediator, under the release guard of the mediator.
+    function deliverRelease(
+        mapping(address => TokenBound) storage bounds,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        Release memory request
+    ) external {
+        uint256 value = request.value;
+        uint256 payNow = _admit(bounds, native, bound, request);
+        if (payNow == 0 && value != 0) return;
+        request.value = payNow;
+        _pay(bounds, native, bound, request, payNow != value);
+    }
+
+    /// @notice Pays the queue of a token from the allowance of the current window, head first, for at most
+    /// `maxEntries` entries (`TokenMediator.releaseQueued`). It stops at an entry that the window cannot complete.
+    /// @dev Runs with DELEGATECALL in the storage of the mediator, under the release guard of the mediator.
+    function payQueue(
+        mapping(address => TokenBound) storage bounds,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        uint256 maxEntries
+    ) external {
+        for (uint256 i = 0; i < maxEntries; i++) {
+            (Release memory request, bool complete) = _takeHead(bounds, native, bound);
+            if (request.value != 0) _pay(bounds, native, bound, request, !complete);
+            if (!complete) break;
+        }
+    }
+
+    /// @dev Checks the record of a native token, opens the window when it is new, and decides what the mediator pays
+    /// now. What the window does not allow goes to the end of the queue. A release
+    /// behind a queue waits whole (no overtaking). A plain release pays the part within the allowance now; a release
+    /// with a call pays now only when all of it fits, else the part within the allowance counts against its entry.
+    /// @return payNow What the mediator releases now. A release of zero value returns zero at once and is paid as
+    /// one, so it never queues (a queued entry of zero would never leave the head).
+    function _admit(
+        mapping(address => TokenBound) storage bounds,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        Release memory release
+    ) private returns (uint256 payNow) {
+        uint256 value = release.value;
+        if (value == 0) return 0;
+        TokenBound storage b = bounds[bound.token];
+        if (!bound.bridged) {
+            uint256 available = native[bound.token].balance - b.queuedTotal;
+            if (available < value) revert InsufficientMediatorBalance(bound.token, available, value);
+        }
+        uint256 counted;
+        if (b.head == b.tail) {
+            counted = _count(b, native, bound, value);
+            if (counted == value) return value;
+            if (!release.withCall) payNow = counted;
+        }
+        uint256 owed = value - payNow;
+        uint64 index = b.tail;
+        b.tail = index + 1;
+        b.queuedTotal += owed;
+        b.queue[index] = QueuedRelease(
+            release.recipient,
+            release.withCall,
+            owed,
+            value - counted,
+            release.messageId,
+            release.callbackGas,
+            release.data
         );
-        bridgedTokenAddress[nativeToken] = copy;
-        nativeTokenAddress[copy] = nativeToken;
-        emit NewTokenRegistered(nativeToken, copy);
+        emit ReleaseQueued(bound.token, release.recipient, owed, release.messageId, index);
+    }
+
+    /// @notice Counts the allowance of the current window against the head of the queue, and hands back what the
+    /// mediator pays. A plain entry pays what is counted; an entry with a call pays its whole value once nothing remains.
+    /// The entry leaves the queue before the mediator pays.
+    /// @return release What to pay now: `value` is zero for nothing.
+    /// @return complete True when the head entry left the queue, so the next entry may follow.
+    function _takeHead(
+        mapping(address => TokenBound) storage bounds,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound
+    ) private returns (Release memory release, bool complete) {
+        TokenBound storage b = bounds[bound.token];
+        uint64 head = b.head;
+        if (head == b.tail) return (release, false);
+        QueuedRelease storage entry = b.queue[head];
+        uint256 remaining = entry.remaining;
+        uint256 counted = _count(b, native, bound, remaining);
+        if (counted == 0) return (release, false);
+        remaining -= counted;
+        entry.remaining = remaining;
+        release.recipient = entry.recipient;
+        release.messageId = entry.messageId;
+        release.withCall = entry.withCall;
+        emit QueuedReleasePaid(bound.token, release.recipient, counted, release.messageId, remaining);
+        if (!release.withCall) {
+            release.value = counted;
+            entry.value -= counted;
+        } else if (remaining == 0) {
+            release.value = entry.value;
+            release.callbackGas = entry.callbackGas;
+            release.data = entry.data;
+        }
+        b.queuedTotal -= release.value;
+        if (remaining == 0) {
+            delete b.queue[head];
+            b.head = head + 1;
+            complete = true;
+        }
+    }
+
+    /// @dev Ends the head entry of a queue, after its payout was refused, and returns what it still owed. It moves the
+    /// head past the entry and leaves its words in place (an index below the head is never read for a payout), so the
+    /// path after a refusal stays within `TRANSFER_GAS_RESERVE_AMOUNT`.
+    function _dropHead(TokenBound storage b) private returns (uint256 owed) {
+        uint64 head = b.head;
+        owed = b.queue[head].value;
+        b.queuedTotal -= owed;
+        b.head = head + 1;
+    }
+
+    /// @dev Pays a release and calls the account that received the tokens, when the release asks for a call. The
+    /// record of a native token falls by every release, paid or failed: the other chain burned the copies already.
+    /// Tries the recipient once. When the recipient cannot take the release, it emits `ReleaseFailed` and stops; when
+    /// the rest of a plain release waits at the head of the queue (`queuedRest`), that entry ends too, and the event
+    /// names all that the release still owed. It never reverts on a refusal, so a refusal cannot hold the message back.
+    /// It reverts on a lack of gas, so an executor cannot turn a lack of gas into a refusal. It pays no account but the
+    /// recipient.
+    function _pay(
+        mapping(address => TokenBound) storage bounds,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        Release memory request,
+        bool queuedRest
+    ) private {
+        address token = bound.token;
+        uint256 value = request.value;
+        if (!bound.bridged) _lowerRecord(native[token], value);
+        // A callback reports what arrived, not what the message names (HB-07): a native token may take a cut on the way.
+        bool measure = !bound.bridged && request.withCall && request.recipient.code.length != 0;
+        bool known;
+        uint256 balanceBefore;
+        if (measure) (known, balanceBefore) = _balanceOf(token, request.recipient);
+        if (_tryRelease(bound.bridged, token, request.recipient, value)) {
+            emit TokensBridged(token, request.recipient, value, request.messageId);
+            if (!request.withCall) return;
+            if (measure) request.value = _arrived(token, request.recipient, known, balanceBefore, value);
+            _callback(token, request);
+            return;
+        }
+        if (queuedRest) {
+            uint256 rest = _dropHead(bounds[token]);
+            if (!bound.bridged) _lowerRecord(native[token], rest);
+            value += rest;
+        }
+        emit ReleaseFailed(token, request.recipient, value, request.messageId);
+    }
+
+    /// @dev What a native release added to the balance of `recipient`, at most `value`. A copy is minted by its own
+    /// `BridgedToken`, so it arrives whole and is not measured. A balance that the token does not report (a revert, or
+    /// an answer shorter than 32 bytes) counts as nothing arrived: the callback then reports 0 and the tokens stay with
+    /// the recipient. It never reports more than arrived, so a recipient that pays from its balance (`DeliveryRouter`)
+    /// cannot pay this delivery from tokens that other deliveries left there. For a queued release with a call the
+    /// measure is taken around the one transfer of its whole value, when the entry is complete.
+    function _arrived(address token, address recipient, bool knownBefore, uint256 balanceBefore, uint256 value)
+        private
+        view
+        returns (uint256)
+    {
+        (bool knownAfter, uint256 balanceAfter) = _balanceOf(token, recipient);
+        if (!knownBefore || !knownAfter || balanceAfter <= balanceBefore) return 0;
+        uint256 arrived = balanceAfter - balanceBefore;
+        return arrived < value ? arrived : value;
+    }
+
+    /// @dev `balanceOf(account)` of a token, read without copying more than 32 bytes of the answer. A failed read that
+    /// used up its gas reverts with `ReleaseOutOfGas`, so an executor cannot turn a lack of gas into a report of 0.
+    /// @return known Whether the token answered with at least 32 bytes.
+    function _balanceOf(address token, address account) private view returns (bool known, uint256 amount) {
+        uint256 gasBefore = gasleft();
+        bytes4 selector = IERC20.balanceOf.selector;
+        assembly ("memory-safe") {
+            mstore(0x00, selector)
+            mstore(0x04, and(account, shr(96, not(0))))
+            // The call runs first: Yul evaluates the arguments of `and` from right to left, so a `returndatasize()` in
+            // the same expression would read the answer of the call before this one.
+            let answered := staticcall(gas(), token, 0x00, 0x24, 0x00, 0x20)
+            known := and(answered, gt(returndatasize(), 31))
+            amount := mload(0x00)
+        }
+        if (!known) _revertIfOutOfGas(token, gasBefore, 0);
+    }
+
+    function _lowerRecord(NativeRecord storage record, uint256 value) private {
+        record.balance = uint240(record.balance - value);
+    }
+
+    /// @dev Moves a release to `to`. A bridged copy is minted. A native token is transferred, within the reserve.
+    /// @return Whether `to` received the tokens.
+    function _tryRelease(bool bridged, address token, address to, uint256 value) private returns (bool) {
+        if (!bridged) return _transferWithinReserve(token, to, value);
+        uint256 gasBefore = gasleft();
+        try IBurnableMintableERC677Token(token).mint(to, value) returns (bool minted) {
+            return minted;
+        } catch {
+            _revertIfOutOfGas(token, gasBefore, 0);
+            return false;
+        }
+    }
+
+    /// @dev A transfer that cannot take the gas that the release needs afterwards. The call gets the gas that is left,
+    /// less `TRANSFER_GAS_RESERVE_AMOUNT`, and fails when the token needs more. It reads the answer as `SafeERC20`
+    /// does: the token must return true, or return nothing and have code. It reads 32 bytes of the answer at most, so a
+    /// token cannot spend the reserve on a large answer. A gas left that is not above the reserve, and a failed call
+    /// that used up its gas, revert the delivery with `ReleaseOutOfGas`.
+    function _transferWithinReserve(address token, address to, uint256 value) private returns (bool success) {
+        uint256 available = gasleft();
+        if (available <= TRANSFER_GAS_RESERVE_AMOUNT) revert ReleaseOutOfGas(token);
+        uint256 gasCap = available - TRANSFER_GAS_RESERVE_AMOUNT;
+        bytes4 selector = IERC20.transfer.selector;
+        assembly ("memory-safe") {
+            let freePointer := mload(0x40)
+            mstore(0x00, selector)
+            mstore(0x04, and(to, shr(96, not(0))))
+            mstore(0x24, value)
+            success := call(gasCap, token, 0, 0x00, 0x44, 0x00, 0x20)
+            if iszero(and(success, eq(mload(0x00), 1))) {
+                success := and(success, and(iszero(returndatasize()), gt(extcodesize(token), 0)))
+            }
+            mstore(0x40, freePointer)
+        }
+        if (!success) _revertIfOutOfGas(token, available, TRANSFER_GAS_RESERVE_AMOUNT);
+    }
+
+    /// @dev Tells a lack of gas from a refusal, after a call that failed. A call that runs out of gas leaves the caller
+    /// one 64th of the gas before the call, or the part that the caller held back (`reserve`), whichever is larger.
+    /// A call that refused with gas to spare leaves more. So a gas left at or below `gasBefore / 64 + reserve` reverts
+    /// with `ReleaseOutOfGas`: the callee used up what it got, and more gas may change the outcome.
+    function _revertIfOutOfGas(address token, uint256 gasBefore, uint256 reserve) private view {
+        if (gasleft() <= gasBefore / 64 + reserve) revert ReleaseOutOfGas(token);
+    }
+
+    /// @dev Calls `onTokenBridged` on the account that received the tokens, as OmniBridge does: only a contract is
+    /// called. The call gets exactly the gas of the message (`ExactGasCall`): not enough gas reverts the delivery, and
+    /// a callback that fails with its gas emits `CallbackFailed` and changes nothing else.
+    function _callback(address token, Release memory request) private {
+        address receiver = request.recipient;
+        if (receiver.code.length == 0) return;
+        bytes memory callData =
+            abi.encodeWithSelector(IERC20Receiver.onTokenBridged.selector, token, request.value, request.data);
+        if (!ExactGasCall.callWithExactGas(receiver, request.callbackGas, CALLBACK_GAS_RESERVE_AMOUNT, callData, 0)) {
+            emit CallbackFailed(token, receiver, request.messageId);
+        }
+    }
+
+    /// @notice What the current window may still release for a token, as `admit` would see it now. A bridged copy
+    /// with no supply returns the largest number: its window opens with the value of the release that opens it.
+    function allowanceRemaining(
+        mapping(address => TokenBound) storage bounds,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound
+    ) external view returns (uint256) {
+        TokenBound storage b = bounds[bound.token];
+        if (b.windowPlusOne == _windowPlusOne(bound)) return b.allowanceLeft;
+        return _allowanceOf(b, native, bound, type(uint256).max);
+    }
+
+    /// @dev The allowance left in the current window. Every caller writes `allowanceLeft` with what it counted, so this
+    /// function writes only the window. A new window takes a snapshot: `shareBps` of the matured base (`_base`),
+    /// rounded up. A copy that holds nothing allows `firstValue`, the release that opens the window.
+    function _openWindow(
+        TokenBound storage b,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        uint256 firstValue
+    ) private returns (uint256) {
+        uint64 current = _windowPlusOne(bound);
+        if (b.windowPlusOne == current) return b.allowanceLeft;
+        b.windowPlusOne = current;
+        return _allowanceOf(b, native, bound, firstValue);
+    }
+
+    /// @dev Counts the allowance of the current window against `wanted` (opening the window when it is new) and returns
+    /// what it counted, at most `wanted`. What a copy counts is an inflow of the copy (`_recordInflow`): minted now, or
+    /// counted against an entry with a call that mints when complete.
+    function _count(
+        TokenBound storage b,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        uint256 wanted
+    ) private returns (uint256 counted) {
+        uint256 left = _openWindow(b, native, bound, wanted);
+        counted = left < wanted ? left : wanted;
+        b.allowanceLeft = left - counted;
+        if (bound.bridged && counted != 0) _recordInflow(b, bound.windowSeconds, counted);
+    }
+
+    function _windowPlusOne(Bound memory bound) private view returns (uint64) {
+        return uint64(block.timestamp / bound.windowSeconds + 1);
+    }
+
+    /// @dev The base of the bound, less every inflow that is not yet a full window old (the buckets of the current
+    /// window and of the window before), at least zero. Native: the record (`mediatorBalance`). Copy: `totalSupply`
+    /// plus what the windows counted against the head entry and did not mint yet (an entry with a call mints only when
+    /// complete; it counts as if minted, so its allowance compounds as a plain entry's does). Outflows (releases, burns)
+    /// lower the base at once.
+    /// @return base The matured base.
+    /// @return empty The token holds nothing at all: no record, or no supply and nothing counted.
+    function _base(TokenBound storage b, mapping(address => NativeRecord) storage native, Bound memory bound)
+        private
+        view
+        returns (uint256 base, bool empty)
+    {
+        if (bound.bridged) {
+            base = IERC20(bound.token).totalSupply();
+            // A plain entry keeps `value == remaining`; only an entry with a call has counted and unminted value.
+            // With no queue the head index holds no entry and reads as zero.
+            QueuedRelease storage head = b.queue[b.head];
+            unchecked {
+                base += head.value - head.remaining;
+            }
+        } else {
+            base = native[bound.token].balance;
+        }
+        empty = base == 0;
+        uint256 current = block.timestamp / bound.windowSeconds;
+        uint256 young = _young(b.inflows[0], current) + _young(b.inflows[1], current);
+        base = base > young ? base - young : 0;
+    }
+
+    /// @dev The amount of an inflow bucket when it belongs to the current window or to the window before, else zero.
+    /// Windows are compared modulo 2**16: a stale bucket whose window is a multiple of 65,536 windows behind (or that
+    /// plus one) reads as young, which only lowers the base.
+    function _young(uint256 bucket, uint256 current) private pure returns (uint256) {
+        unchecked {
+            return uint16(current) - uint16(bucket) < 2 ? bucket >> 16 : 0;
+        }
+    }
+
+    /// @dev Adds `amount` to the inflow of the current window. A window keeps its bucket by parity (`inflows[window % 2]`),
+    /// so the bucket of the window before is never touched and a bucket that holds an older window is overwritten. One
+    /// word is written. A bucket stops at `type(uint240).max`, the width of a native record: a bucket that full is at
+    /// least any record, and at least the supply of a copy (the copies outstanding never pass the record on the other
+    /// chain), so the base is zero then.
+    function _recordInflow(TokenBound storage b, uint256 windowSeconds, uint256 amount) private {
+        uint256 current = block.timestamp / windowSeconds;
+        uint256 bucket = b.inflows[current & 1];
+        uint256 sum = (uint16(bucket) == uint16(current) ? bucket >> 16 : 0) + amount;
+        if (sum > type(uint240).max) sum = type(uint240).max;
+        b.inflows[current & 1] = sum << 16 | uint16(current);
+    }
+
+    /// @dev `shareBps` of the matured base (`_base`), rounded up, so a base above zero always allows at least 1. A
+    /// copy that holds nothing (no supply, nothing counted) allows `firstValue`, so a new copy can start; a copy whose
+    /// supply is all younger than a full window allows nothing until it matures. A native token with a matured base
+    /// of zero allows nothing.
+    function _allowanceOf(
+        TokenBound storage b,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        uint256 firstValue
+    ) private view returns (uint256) {
+        (uint256 base, bool empty) = _base(b, native, bound);
+        if (base == 0) return bound.bridged && empty ? firstValue : 0;
+        uint256 rest = base % BPS * bound.shareBps;
+        return base / BPS * bound.shareBps + (rest + BPS - 1) / BPS;
     }
 
     /// @dev The name, the symbol and the decimals of a native token for its first message. A token with neither a name

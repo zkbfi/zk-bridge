@@ -16,6 +16,8 @@ values and shows that every fixed value passes the script's checks (clocks, root
 deployer                                   OWNER_DECISION_E1   a fresh mainnet deployer key, used for nothing else (readiness plan E1)
 chainA/chainB deliveryRouter.rewardAddress          OWNER_DECISION_D12  who holds it (readiness plan D12)
 chainA/chainB deliveryRouter.failedDeliveryAddress  OWNER_DECISION_D12  who holds it, and the return policy (D12)
+chainA/chainB boundShareBps               OWNER_DECISION_BOUND_SHARE   the forgery bound: share per window in basis points (proposed 1000; spec 2026-11-25-forgery-bound-design.md, not built on main)
+chainA/chainB boundWindowSeconds          OWNER_DECISION_BOUND_WINDOW  the forgery bound: window in seconds (proposed 86400)
 ```
 
 Never the testnet deployer `0xF71c...5eAc` or the testnet reward address `0xE73c...2DB4`.
@@ -66,7 +68,6 @@ chainB.remoteChainName                 Ethereum                                 
 rpcAlias                               ethereum, pulsechain                                                names for FOUNDRY_RPC_ENDPOINTS; never a URL with a key in the file
 verifierCodeHash (both)                0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b  docs/sp1-version-policy.md "Code hash for verifierCodeHash"; cast codehash of the verifier the dry run created on both forks
 depositCutoffTimestamp (both)          0                                                                   no cutoff: readiness plan D2 ("no to the trial route")
-flowLimiter (both)                     0x0000000000000000000000000000000000000000                          no flow limiter: known issue 1.3, readiness plan D2
 chainA.wrappedNative (WETH)            0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2                          given by the owner; on chain: name "Wrapped Ether", symbol WETH, 18 decimals, 3,124 bytes of code with deposit() and withdraw(uint256), totalSupply equals its ETH balance
 chainB.wrappedNative (WPLS)            0xA1077a294dDE1B09bB078844df40758a5D0f9a27                          on chain (rpc.pulsechain.com and pulsechain-rpc.publicnode.com agree): name "Wrapped Pulse", symbol WPLS, 18 decimals, 2,058 bytes of code with deposit() and withdraw(uint256), totalSupply equals its PLS balance
 deployDeliveryRouter (both)            true                                                                readiness plan goal 2 (one router per chain)

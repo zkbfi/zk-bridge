@@ -47,7 +47,10 @@ contract DeliveryRouterBatchingTest is WorldSupport {
         );
         // The first message of a token deploys its copy and costs more. Deliver it plainly, so the runs below are of the
         // common kind.
-        _deliverToB(_relay(alice, 1 ether));
+        // The first message also gives the copy a supply of 5,000, and the clock moves to a new window, so the default
+        // forgery bound of the test mediators (the whole supply per window, `MediatorBuild`) lets every batch through.
+        _deliverToB(_relay(alice, 5_000 ether));
+        vm.warp(block.timestamp + 1);
         copy = mediatorB.bridgedTokenAddress(address(nativeToken));
         assertGt(copy.code.length, 0, "the copy exists");
     }

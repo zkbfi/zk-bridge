@@ -106,6 +106,25 @@ contract RealBridgeHandler is WorldSupport {
         _actors.push(bob);
         _actors.push(carol);
         _actors.push(tipRecipient);
+        _seedCopy();
+    }
+
+    /// @dev The account that holds the seed of the copy. It is a holder and no actor, and it never moves.
+    address internal seedHolder = makeAddr("seed holder");
+
+    /// @dev Gives the copy a supply far above any amount of an action, so the default forgery bound of the test
+    /// mediators (the whole supply of a copy, or the whole record of a native token, per window; `MediatorBuild`) never
+    /// holds a delivery of this world back. The bound itself is tested in `TokenMediatorBound.t.sol` and
+    /// `ForgeryBoundInvariant.t.sol`.
+    function _seedCopy() private {
+        vm.chainId(CHAIN_A);
+        nativeToken.mint(seedHolder, 1e30);
+        vm.startPrank(seedHolder);
+        nativeToken.approve(address(mediatorA), type(uint256).max);
+        vm.recordLogs();
+        mediatorA.relayTokens(address(nativeToken), seedHolder, 1e30);
+        vm.stopPrank();
+        _deliverToB(vm.getRecordedLogs());
     }
 
     // ------------------------------------------------------------------------------------------------------ views
@@ -141,7 +160,7 @@ contract RealBridgeHandler is WorldSupport {
 
     /// @notice Every account that can hold a token of this world, apart from the mediators.
     function holders() public view returns (address[] memory list) {
-        list = new address[](_actors.length + 6);
+        list = new address[](_actors.length + 7);
         for (uint256 i = 0; i < _actors.length; i++) {
             list[i] = _actors[i];
         }
@@ -151,6 +170,7 @@ contract RealBridgeHandler is WorldSupport {
         list[_actors.length + 3] = rewardB;
         list[_actors.length + 4] = caller;
         list[_actors.length + 5] = outsider;
+        list[_actors.length + 6] = seedHolder;
     }
 
     // ----------------------------------------------------------------------------------------------------- sending

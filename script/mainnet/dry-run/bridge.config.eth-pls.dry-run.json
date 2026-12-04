@@ -15,7 +15,8 @@
     "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
     "depositCutoffTimestamp": "0",
     "deployerNonce": "11716",
-    "flowLimiter": "0x0000000000000000000000000000000000000000",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
     "wrappedNative": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
     "deployDeliveryRouter": "true",
     "deliveryRouter": {
@@ -52,7 +53,8 @@
     "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
     "depositCutoffTimestamp": "0",
     "deployerNonce": "642",
-    "flowLimiter": "0x0000000000000000000000000000000000000000",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
     "wrappedNative": "0xA1077a294dDE1B09bB078844df40758a5D0f9a27",
     "deployDeliveryRouter": "true",
     "deliveryRouter": {

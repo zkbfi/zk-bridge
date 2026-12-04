@@ -4,20 +4,19 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {IFlowLimiter} from "../IFlowLimiter.sol";
 import {IAMB} from "../IAMB.sol";
 import {ITokenMediator} from "./ITokenMediator.sol";
 import {IBurnableMintableERC677Token} from "./IBurnableMintableERC677Token.sol";
-import {IERC20Receiver} from "./IERC20Receiver.sol";
 import {TokenFactory} from "./TokenFactory.sol";
 import {
     MediatorPayloads,
     IMediatorHandlers,
     COPY_NAME_CONNECTOR,
     COPY_SYMBOL_PREFIX,
-    CALLBACK_GAS_MAXIMUM
+    CALLBACK_GAS_MAXIMUM,
+    TRANSFER_GAS_RESERVE_AMOUNT,
+    CALLBACK_GAS_RESERVE_AMOUNT
 } from "./MediatorPayloads.sol";
-import {ExactGasCall} from "./ExactGasCall.sol";
 
 /// @title TokenMediator
 /// @notice Moves tokens across the message bridge, with the interface of the OmniBridge multi-token mediator
@@ -44,10 +43,10 @@ import {ExactGasCall} from "./ExactGasCall.sol";
 /// Delivery of a release. The message bridge delivers a message only when the handler succeeds: a handler that
 /// reverts leaves the message undelivered, and anyone can deliver it again. The rule at every call that the mediator
 /// makes during a release is the same: not enough gas reverts the whole delivery (it can run again with more gas); a
-/// callee that says no is recorded and the delivery completes. So a handler does not revert on a token or a limiter
+/// callee that says no is recorded and the delivery completes. So a handler does not revert on a token
 /// that refuses the recipient: it tries the recipient once, and when the recipient cannot take the tokens it emits
 /// `ReleaseFailed` and stops. That release is final: there is no claim, no retry and no payee but the recipient. A
-/// fallback payee belongs in a router, as an option. A token or a limiter that fails after it used up all the gas that
+/// fallback payee belongs in a router, as an option. A token that fails after it used up all the gas that
 /// it got is read as a lack of gas, not as a refusal, and the delivery reverts. A token that burns all the gas of
 /// every transfer therefore keeps its release undelivered until it stops doing that.
 ///
@@ -67,6 +66,23 @@ import {ExactGasCall} from "./ExactGasCall.sol";
 /// receiver contract: the mediator knows no router. A send refuses a callback gas above `MAX_CALLBACK_GAS`, the most
 /// that one transaction can give with the delivery around it, so every message that it sends can be delivered.
 ///
+/// The forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md). A false release, whatever caused it
+/// (a dishonest committee, a verifier or program bug, a bug in the message evidence or in this mediator), can take at
+/// most `boundShareBps` of a token per window of `boundWindowSeconds`. Per token, the allowance of a window is a
+/// snapshot taken at the first release of the window: `boundShareBps` of the matured base, rounded up. The base is
+/// `mediatorBalance` for a native token, and for a bridged copy `totalSupply` plus what the windows counted against
+/// the head entry and did not mint yet. Inflows (locks of a native token, counts of a copy) join the base only once
+/// they are a full window old: the base leaves out the inflow of the current window and of the window before.
+/// Outflows lower it at once. A copy that holds nothing (no supply, nothing counted) allows the release that opens the
+/// window; a base of zero otherwise allows nothing. Windows
+/// are fixed: `block.timestamp / boundWindowSeconds`, so two allowances can pass close together around a boundary. What
+/// a release asks above the allowance is never refused: it waits in a first-in-first-out queue of its token, and a new
+/// release waits behind any queue of its token. Anyone pays the queue with `releaseQueued`. A plain release pays the
+/// part within the allowance at once and its queued rest in pieces. A release with a call moves nothing until all of it
+/// is counted, window by window, and then moves its whole value and calls back once, in the payer's transaction, with
+/// exactly its callback gas. `mediatorBalance` keeps what the queue owes until it is paid. Both terms are immutable and
+/// nothing can change them. The bound does not cover messages to other targets than the mediator.
+///
 /// Divergences from OmniBridge. The handlers also check `messageSourceChainId`. `deploy` takes the native token.
 /// Tokens are not registered by an owner. There are no limits, no failed message fix and no claim of stray tokens.
 /// The mediator charges no fee. A relay with a call states the gas of the callback, so `relayTokensAndCall` takes a
@@ -80,15 +96,18 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @param remoteMediator The mediator on the other chain. It is the only account whose messages the mediator
     /// accepts. With deployment from the same account and the same nonce on both chains, it has the address of this
     /// mediator.
-    /// @param flowLimiter The flow limiter. Zero means no limiter from the start. Nothing can set one later.
+    /// @param boundShareBps The share of a token, in basis points (1 to 10,000), that may leave per window: see "The
+    /// forgery bound" above.
+    /// @param boundWindowSeconds The length of a window of the bound, in seconds, at least 1.
     /// @param tokenFactory The factory that deploys the bridged copies, deployed before the mediator with the predicted
     /// address of this mediator as its `mediator`. Its `homeChainName` is the name of the other chain, for example
     /// `Ethereum`, which a bridged copy takes in its name; it cannot be empty and it cannot change.
     struct MediatorTerms {
         address bridge;
         address remoteMediator;
-        address flowLimiter;
         address tokenFactory;
+        uint256 boundShareBps;
+        uint256 boundWindowSeconds;
     }
 
     /// @dev Whether the delivery calls `onTokenBridged` on the account that received the tokens.
@@ -116,12 +135,12 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// that is left, less this reserve. The reserve pays for what runs after the attempt: the check that tells a lack
     /// of gas from a refusal, and the event of a failed release. The figure comes from the gas report of
     /// `TokenMediatorHostileGas` and has a margin: see `docs/hardened-build-contract.md`.
-    uint256 public constant TRANSFER_GAS_RESERVE = 60_000;
+    uint256 public constant TRANSFER_GAS_RESERVE = TRANSFER_GAS_RESERVE_AMOUNT;
 
     /// @notice The gas that the mediator keeps for itself after the callback: the event of a failed callback and the
     /// return to the bridge. A delivery must have the gas of the callback, its 63/64 share, the gas of the call itself
     /// (`ExactGasCall.CALL_OVERHEAD`, 6,000) and this reserve.
-    uint256 public constant CALLBACK_GAS_RESERVE = 10_000;
+    uint256 public constant CALLBACK_GAS_RESERVE = CALLBACK_GAS_RESERVE_AMOUNT;
 
     /// @notice The largest callback gas that a relay with a call may state: 10,468,731. A send above it reverts with
     /// `CallbackGasTooHigh`, so that every message stays deliverable: a callback gas that no transaction can give would
@@ -165,11 +184,14 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     error CallbackGasTooHigh(uint256 callbackGas, uint256 maximum);
     /// @notice The ERC-677 data is longer than a receiver and shorter than a receiver and the callback gas.
     error MalformedTransferData(uint256 length);
-    /// @notice A token, the copy or the flow limiter failed after it used up the gas that it got during a release. The
-    /// delivery reverts, so it can run again with more gas.
+    /// @notice A token or the copy failed after it used up the gas that it got during a release. The delivery reverts,
+    /// so it can run again with more gas.
     error ReleaseOutOfGas(address token);
-    /// @notice Only the flow limiter may detach itself. After a detach nobody can.
-    error NotFlowLimiter(address caller);
+    /// @notice The terms of the bound are out of range: a share of zero or above 10,000, or a window of zero.
+    error InvalidBound(uint256 shareBps, uint256 windowSeconds);
+    /// @notice A handler or `releaseQueued` was called while a release runs (from the callback of a release, or from a
+    /// token during a payout).
+    error ReleaseInProgress();
     /// @notice The receiver on the other chain is the zero address, or the mediator on the other chain.
     error InvalidReceiver(address receiver);
     /// @notice The amount to bridge is zero.
@@ -182,7 +204,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     error NoTokenName(address token);
     /// @notice A release arrived while the mediator pulls tokens from a sender.
     error HandlerDuringTransfer();
-    /// @notice The record of a native token holds less than a release asks for.
+    /// @notice The record of a native token, less what its queue owes, holds less than a release asks for.
     error InsufficientMediatorBalance(address token, uint256 balance, uint256 value);
     /// @notice The other chain sent a short form message for a token whose copy does not exist here.
     error UnknownBridgedToken(address nativeToken);
@@ -199,14 +221,23 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     event TokensBridged(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId);
     /// @notice Emitted when the mediator deploys the bridged copy of a native token.
     event NewTokenRegistered(address indexed nativeToken, address indexed bridgedToken);
-    /// @notice Emitted when the recipient could not receive a release, or the flow limiter refused it. The release is
-    /// final: nothing was paid, and nothing can pay it later.
+    /// @notice Emitted when the recipient could not receive a release. The release is final: `value` was not paid, and
+    /// nothing can pay it later. For a release that queued, `value` is all that it still owed.
     event ReleaseFailed(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId);
     /// @notice Emitted when the `onTokenBridged` call on a recipient fails with the gas that the message gave it. The
     /// tokens stay with the recipient.
     event CallbackFailed(address indexed token, address indexed recipient, bytes32 indexed messageId);
-    /// @notice Emitted when the flow limiter detaches itself. The mediator never calls it again.
-    event FlowLimiterDetached(address indexed limiter);
+    /// @notice Emitted when a release, or the rest of a plain release, waits in the queue of its token. `value` is what
+    /// the entry owes; `queueIndex` is its place (see `queuedReleaseAt`).
+    event ReleaseQueued(
+        address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId, uint256 queueIndex
+    );
+    /// @notice Emitted when `releaseQueued` counts `value` of a window's allowance against the head of a queue.
+    /// `remaining` is what the entry still waits for. A plain entry is paid `value` at once (with `TokensBridged`); an
+    /// entry with a call moves its whole value (with `TokensBridged`) when `remaining` is zero.
+    event QueuedReleasePaid(
+        address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId, uint256 remaining
+    );
 
     /// @notice The message bridge on this chain.
     IAMB public immutable bridgeContract;
@@ -216,9 +247,10 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     uint256 public immutable remoteChainId;
     /// @notice The factory that deploys the bridged copies. It is deployed before the mediator and names it.
     TokenFactory public immutable tokenFactory;
-    /// @notice The flow limiter that every relay and release must pass. Zero means none. Only the limiter can detach
-    /// itself, and nothing can set it.
-    IFlowLimiter public flowLimiter;
+    /// @notice The share of a token, in basis points, that may leave per window of the bound.
+    uint256 public immutable boundShareBps;
+    /// @notice The length of a window of the bound, in seconds.
+    uint256 public immutable boundWindowSeconds;
 
     /// @notice The bridged copy of a native token of the other chain, or zero when it is not deployed.
     mapping(address nativeToken => address) public bridgedTokenAddress;
@@ -231,6 +263,14 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @dev True while `_pullAndBridge` pulls tokens. A token that calls `onTokenTransfer` during the pull gets true
     /// and no relay, and a release during the pull is refused (the pull measures a balance difference).
     bool private _pulling;
+    /// @dev `RELEASING` while a handler or `releaseQueued` runs, `NOT_RELEASING` at other times: one guard for both,
+    /// so a callback cannot nest a release. The slot is never zero after the constructor, so taking the guard costs no
+    /// fresh storage write.
+    uint256 private _releaseState;
+    uint256 private constant NOT_RELEASING = 1;
+    uint256 private constant RELEASING = 2;
+    /// @dev The bound of each token (`MediatorPayloads.TokenBound`): its window and its queue.
+    mapping(address token => MediatorPayloads.TokenBound) private _bound;
 
     /// @param terms The terms at deployment. See `MediatorTerms`. The identifier of the other chain is not a term: the
     /// constructor reads it once from `destinationChainId()` of the bridge, so the two cannot disagree.
@@ -244,18 +284,26 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         if (bytes(factory.homeChainName()).length == 0) revert ZeroValue("remoteChainName");
         uint256 remoteChainId_ = IAMB(terms.bridge).destinationChainId();
         if (remoteChainId_ == 0) revert ZeroValue("remoteChainId");
+        if (terms.boundShareBps == 0 || terms.boundShareBps > MediatorPayloads.BPS || terms.boundWindowSeconds == 0) {
+            revert InvalidBound(terms.boundShareBps, terms.boundWindowSeconds);
+        }
 
         bridgeContract = IAMB(terms.bridge);
         mediatorContractOnOtherSide = terms.remoteMediator;
         remoteChainId = remoteChainId_;
         tokenFactory = factory;
-        flowLimiter = IFlowLimiter(terms.flowLimiter);
+        boundShareBps = terms.boundShareBps;
+        boundWindowSeconds = terms.boundWindowSeconds;
+        _releaseState = NOT_RELEASING;
     }
 
-    /// @dev The caller must be the message bridge, passing a message from the mediator on the other chain.
+    /// @dev The caller must be the message bridge, passing a message from the mediator on the other chain. The handler
+    /// runs under the release guard.
     modifier onlyRemoteMediator() {
         _requireRemoteMediator();
+        _enterRelease();
         _;
+        _releaseState = NOT_RELEASING;
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -372,16 +420,21 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     }
 
     // ---------------------------------------------------------------------------------------------------------
-    // The flow limiter
+    // The queue of the bound
     // ---------------------------------------------------------------------------------------------------------
 
-    /// @notice Detaches the flow limiter for good. Only the limiter itself may call it, so its own rules decide when.
-    /// Nothing can attach a limiter again.
-    function detachFlowLimiter() external {
-        IFlowLimiter limiter = flowLimiter;
-        if (msg.sender != address(limiter)) revert NotFlowLimiter(msg.sender);
-        flowLimiter = IFlowLimiter(address(0));
-        emit FlowLimiterDetached(address(limiter));
+    /// @notice Pays the queue of `token` from the allowance of the current window, head first, for at most
+    /// `maxEntries` entries. Anyone may call it. It stops at an entry that the window cannot complete, after it counted
+    /// what the window allows (a plain entry is paid that part; an entry with a call waits whole). An entry with a call
+    /// that completes moves its whole value and calls back with exactly its callback gas, so the caller must bring that
+    /// gas: too little reverts. A token that refuses a payout ends the entry with `ReleaseFailed`.
+    /// @param token The native token, or the bridged copy, of the queue.
+    /// @param maxEntries The most entries that this call pays.
+    function releaseQueued(address token, uint256 maxEntries) external {
+        _enterRelease();
+        Side side = nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged;
+        MediatorPayloads.payQueue(_bound, _native, _boundOf(token, side), maxEntries);
+        _releaseState = NOT_RELEASING;
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -391,6 +444,47 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @notice The amount of a native token that the mediator owes to the other chain. It is not `balanceOf`.
     function mediatorBalance(address token) external view returns (uint256) {
         return _native[token].balance;
+    }
+
+    /// @notice What the current window may still release of `token` before a release queues, as a release now would
+    /// see it. A bridged copy with no supply returns the largest number. A release also queues whole while the queue of
+    /// its token is not empty (`queueLength`).
+    function allowanceRemaining(address token) external view returns (uint256) {
+        Side side = nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged;
+        return MediatorPayloads.allowanceRemaining(_bound, _native, _boundOf(token, side));
+    }
+
+    /// @notice The number of entries in the queue of `token`.
+    function queueLength(address token) external view returns (uint256) {
+        return _bound[token].tail - _bound[token].head;
+    }
+
+    /// @notice The index of the first entry in the queue of `token`. Entries keep the index of their `ReleaseQueued`.
+    function queueHead(address token) external view returns (uint256) {
+        return _bound[token].head;
+    }
+
+    /// @notice What the queue of `token` still owes. For a native token it is part of `mediatorBalance`.
+    function queuedTotal(address token) external view returns (uint256) {
+        return _bound[token].queuedTotal;
+    }
+
+    /// @notice The entry at `index` of the queue of `token` (all zero once it left the queue). `value` is what it
+    /// owes; `remaining` is the part that no window has counted yet.
+    function queuedReleaseAt(address token, uint256 index)
+        external
+        view
+        returns (
+            address recipient,
+            bool withCall,
+            uint256 value,
+            uint256 remaining,
+            bytes32 messageId,
+            uint256 callbackGas
+        )
+    {
+        MediatorPayloads.QueuedRelease storage entry = _bound[token].queue[index];
+        return (entry.recipient, entry.withCall, entry.value, entry.remaining, entry.messageId, entry.callbackGas);
     }
 
     /// @notice Whether the token was relayed as a native token, or is a bridged copy.
@@ -446,11 +540,20 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         _bridge(MediatorPayloads.readTransferData(token, from, data), from, value);
     }
 
-    /// @dev Asks the limiter, locks or burns, and sends the message (`MediatorPayloads.send`, in the storage of this
-    /// mediator). The message asks the bridge for no gas.
+    /// @dev Locks or burns, and sends the message (`MediatorPayloads.send`, in the storage of this mediator). The
+    /// message asks the bridge for no gas. A lock of a native token is an inflow of the bound: it counts toward the base
+    /// only once it is a full window old (`MediatorPayloads.send` records it).
     function _bridge(MediatorPayloads.Relay memory relay, address from, uint256 value) private {
         MediatorPayloads.send(
-            _native, nativeTokenAddress, bridgeContract, mediatorContractOnOtherSide, flowLimiter, relay, from, value
+            _native,
+            _bound[relay.token],
+            boundWindowSeconds,
+            nativeTokenAddress,
+            bridgeContract,
+            mediatorContractOnOtherSide,
+            relay,
+            from,
+            value
         );
     }
 
@@ -485,153 +588,59 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         _receive(Side.Bridged, copy, delivery);
     }
 
-    /// @dev The bridged copy of `nativeToken`. It deploys the copy when it does not exist
-    /// (`MediatorPayloads.copyOrDeploy`). A copy that exists keeps its name, so a later message with other metadata
-    /// changes nothing.
+    /// @dev The bridged copy of `nativeToken`, on the receiving side of a first message. It deploys the copy when it
+    /// does not exist (`TokenFactory`) and records it in the two mappings. A copy that exists keeps its name, so a later
+    /// message with other metadata changes nothing.
     function _copyOrDeploy(address nativeToken, string calldata name, string calldata symbol, uint8 decimals)
         private
-        returns (address)
+        returns (address copy)
     {
-        return MediatorPayloads.copyOrDeploy(
-            bridgedTokenAddress, nativeTokenAddress, tokenFactory, remoteChainId, nativeToken, name, symbol, decimals
+        copy = bridgedTokenAddress[nativeToken];
+        if (copy != address(0)) return copy;
+        if (bytes(name).length == 0 && bytes(symbol).length == 0) revert NoTokenName(nativeToken);
+        string memory baseName = bytes(name).length == 0 ? symbol : name;
+        string memory baseSymbol = bytes(symbol).length == 0 ? name : symbol;
+        TokenFactory factory = tokenFactory;
+        copy = factory.deploy(
+            string.concat(baseName, COPY_NAME_CONNECTOR, factory.homeChainName()),
+            string.concat(COPY_SYMBOL_PREFIX, baseSymbol),
+            decimals,
+            remoteChainId,
+            nativeToken
+        );
+        bridgedTokenAddress[nativeToken] = copy;
+        nativeTokenAddress[copy] = nativeToken;
+        emit NewTokenRegistered(nativeToken, copy);
+    }
+
+    /// @dev Admits a release under the bound and pays what fits (`MediatorPayloads.deliverRelease`: what fits pays now,
+    /// the rest queues; a refusal is recorded with `ReleaseFailed`, a lack of gas reverts).
+    function _receive(Side side, address token, Delivery memory delivery) private {
+        MediatorPayloads.deliverRelease(
+            _bound,
+            _native,
+            _boundOf(token, side),
+            MediatorPayloads.Release(
+                delivery.recipient,
+                delivery.value,
+                bridgeContract.messageId(),
+                delivery.mode == CallMode.WithCall,
+                delivery.callbackGas,
+                delivery.data
+            )
         );
     }
 
-    /// @dev Pays a delivery and calls the account that received the tokens, when the message asks for a call.
-    function _receive(Side side, address token, Delivery memory delivery) private {
+    /// @dev The terms of the bound for one token.
+    function _boundOf(address token, Side side) private view returns (MediatorPayloads.Bound memory) {
+        return MediatorPayloads.Bound(boundShareBps, boundWindowSeconds, token, side == Side.Bridged);
+    }
+
+    /// @dev Takes the release guard. A release is refused while the mediator pulls tokens from a sender (the pull
+    /// measures a balance difference) and while another release runs.
+    function _enterRelease() private {
         if (_pulling) revert HandlerDuringTransfer();
-        bytes32 messageId = bridgeContract.messageId();
-        if (side == Side.Native) {
-            uint256 held = _native[token].balance;
-            if (held < delivery.value) revert InsufficientMediatorBalance(token, held, delivery.value);
-            // The record falls by every release, paid or failed: the other chain burned the copies already.
-            _native[token].balance = uint240(held - delivery.value);
-        }
-        // A callback reports what arrived, not what the message names (HB-07): a native token may take a cut on the way.
-        bool measure = side == Side.Native && delivery.mode == CallMode.WithCall && delivery.recipient.code.length != 0;
-        (bool known, uint256 balanceBefore) = measure ? _balanceOf(token, delivery.recipient) : (false, 0);
-        if (!_pay(side, token, delivery, messageId)) return;
-        emit TokensBridged(token, delivery.recipient, delivery.value, messageId);
-        if (delivery.mode != CallMode.WithCall) return;
-        if (measure) delivery.value = _arrived(token, delivery.recipient, known, balanceBefore, delivery.value);
-        _callback(delivery.recipient, token, delivery, messageId);
-    }
-
-    /// @dev What a native release added to the balance of `recipient`, at most `value`. A copy is minted by its own
-    /// `BridgedToken`, so it arrives whole and is not measured. A balance that the token does not report (a revert, or
-    /// an answer shorter than 32 bytes) counts as nothing arrived: the callback then reports 0 and the tokens stay with
-    /// the recipient. It never reports more than arrived, so a recipient that pays from its balance (`DeliveryRouter`)
-    /// cannot pay this delivery from tokens that other deliveries left there.
-    function _arrived(address token, address recipient, bool knownBefore, uint256 balanceBefore, uint256 value)
-        private
-        view
-        returns (uint256)
-    {
-        (bool knownAfter, uint256 balanceAfter) = _balanceOf(token, recipient);
-        if (!knownBefore || !knownAfter || balanceAfter <= balanceBefore) return 0;
-        uint256 arrived = balanceAfter - balanceBefore;
-        return arrived < value ? arrived : value;
-    }
-
-    /// @dev `balanceOf(account)` of a token, read without copying more than 32 bytes of the answer. A failed read that
-    /// used up its gas reverts with `ReleaseOutOfGas`, so an executor cannot turn a lack of gas into a report of 0.
-    /// @return known Whether the token answered with at least 32 bytes.
-    function _balanceOf(address token, address account) private view returns (bool known, uint256 amount) {
-        uint256 gasBefore = gasleft();
-        bytes4 selector = IERC20.balanceOf.selector;
-        assembly ("memory-safe") {
-            mstore(0x00, selector)
-            mstore(0x04, and(account, shr(96, not(0))))
-            // Two statements on purpose: Yul evaluates arguments right to left, so `returndatasize()` written beside
-            // the `staticcall` would read the return data of the call before it.
-            let ok := staticcall(gas(), token, 0x00, 0x24, 0x00, 0x20)
-            known := and(ok, gt(returndatasize(), 31))
-            amount := mload(0x00)
-        }
-        if (!known) _revertIfOutOfGas(token, gasBefore, 0);
-    }
-
-    /// @dev Tries the recipient once. When the recipient cannot take the release, or the flow limiter refuses it, it
-    /// emits `ReleaseFailed` and stops. It never reverts on a refusal, so a refusal cannot hold the message back. It
-    /// reverts on a lack of gas, so an executor cannot turn a lack of gas into a refusal. The mediator pays no account
-    /// but the recipient.
-    /// @return paid Whether the recipient received the tokens.
-    function _pay(Side side, address token, Delivery memory delivery, bytes32 messageId) private returns (bool paid) {
-        bool allowed = _limiterAllows(token, delivery.recipient, delivery.value, messageId);
-        if (allowed && _tryRelease(side, token, delivery.recipient, delivery.value)) return true;
-        emit ReleaseFailed(token, delivery.recipient, delivery.value, messageId);
-        return false;
-    }
-
-    /// @dev Asks the flow limiter about a release. A revert answers false. A failure that used up the gas reverts the
-    /// delivery with `ReleaseOutOfGas`.
-    function _limiterAllows(address token, address recipient, uint256 value, bytes32 messageId) private returns (bool) {
-        IFlowLimiter limiter = flowLimiter;
-        if (address(limiter) == address(0)) return true;
-        uint256 gasBefore = gasleft();
-        try limiter.checkWithdrawal(token, recipient, value, messageId) {
-            return true;
-        } catch {
-            _revertIfOutOfGas(token, gasBefore, 0);
-            return false;
-        }
-    }
-
-    /// @dev Moves a release to `to`. A bridged copy is minted. A native token is transferred, within the reserve. The
-    /// record of a native token already fell in `_receive`.
-    /// @return Whether `to` received the tokens.
-    function _tryRelease(Side side, address token, address to, uint256 value) private returns (bool) {
-        if (side == Side.Native) return _transferWithinReserve(IERC20(token), to, value);
-        uint256 gasBefore = gasleft();
-        try IBurnableMintableERC677Token(token).mint(to, value) returns (bool minted) {
-            return minted;
-        } catch {
-            _revertIfOutOfGas(token, gasBefore, 0);
-            return false;
-        }
-    }
-
-    /// @dev A transfer that cannot take the gas that the handler needs afterwards. The call gets the gas that is left,
-    /// less `TRANSFER_GAS_RESERVE`, and fails when the token needs more. It reads the answer as `SafeERC20` does: the
-    /// token must return true, or return nothing and have code. It reads 32 bytes of the answer at most, so a token
-    /// cannot spend the reserve on a large answer. A gas left that is not above the reserve, and a failed call that
-    /// used up its gas, revert the delivery with `ReleaseOutOfGas`.
-    function _transferWithinReserve(IERC20 token, address to, uint256 value) private returns (bool success) {
-        uint256 available = gasleft();
-        if (available <= TRANSFER_GAS_RESERVE) revert ReleaseOutOfGas(address(token));
-        uint256 gasCap = available - TRANSFER_GAS_RESERVE;
-        bytes4 selector = IERC20.transfer.selector;
-        assembly ("memory-safe") {
-            let freePointer := mload(0x40)
-            mstore(0x00, selector)
-            mstore(0x04, and(to, shr(96, not(0))))
-            mstore(0x24, value)
-            success := call(gasCap, token, 0, 0x00, 0x44, 0x00, 0x20)
-            if iszero(and(success, eq(mload(0x00), 1))) {
-                success := and(success, and(iszero(returndatasize()), gt(extcodesize(token), 0)))
-            }
-            mstore(0x40, freePointer)
-        }
-        if (!success) _revertIfOutOfGas(address(token), available, TRANSFER_GAS_RESERVE);
-    }
-
-    /// @dev Tells a lack of gas from a refusal, after a call that failed. A call that runs out of gas leaves the caller
-    /// one 64th of the gas before the call, or the part that the caller held back (`reserve`), whichever is larger.
-    /// A call that refused with gas to spare leaves more. So a gas left at or below `gasBefore / 64 + reserve` reverts
-    /// with `ReleaseOutOfGas`: the callee used up what it got, and more gas may change the outcome.
-    function _revertIfOutOfGas(address token, uint256 gasBefore, uint256 reserve) private view {
-        if (gasleft() <= gasBefore / 64 + reserve) revert ReleaseOutOfGas(token);
-    }
-
-    /// @dev Calls `onTokenBridged` on the account that received the tokens, as OmniBridge does: only a contract is
-    /// called. The call gets exactly the gas of the message (`ExactGasCall`): not enough gas reverts the delivery, and a
-    /// callback that fails with its gas emits `CallbackFailed` and changes nothing else.
-    function _callback(address receiver, address token, Delivery memory delivery, bytes32 messageId) private {
-        if (receiver.code.length == 0) return;
-        bytes memory callData =
-            abi.encodeWithSelector(IERC20Receiver.onTokenBridged.selector, token, delivery.value, delivery.data);
-        if (!ExactGasCall.callWithExactGas(receiver, delivery.callbackGas, CALLBACK_GAS_RESERVE, callData, 0)) {
-            emit CallbackFailed(token, receiver, messageId);
-        }
+        if (_releaseState == RELEASING) revert ReleaseInProgress();
+        _releaseState = RELEASING;
     }
 }

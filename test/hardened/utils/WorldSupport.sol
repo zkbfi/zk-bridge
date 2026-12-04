@@ -137,9 +137,15 @@ abstract contract WorldSupport is GateSupport, DynamicProofs {
     /// cost of a transaction (21000 and the calldata).
     function _execute(MessageBridge destination, Transit memory transit) internal {
         vm.chainId(destination.localChainId());
+        // A new window of the default forgery bound of the test mediators (`MediatorBuild`, one second) at each delivery,
+        // two seconds on, so what was locked or minted before the delivery is a full window old and counts toward the base.
+        vm.warp(block.timestamp + 2);
         uint256 before = gasleft();
         destination.executeMessage(transit.proof);
         transit.gasUsed = before - gasleft();
+        // And after it, so a delivery that the test then runs by another path (a router) starts a new window too, in
+        // which what this delivery minted is a full window old.
+        vm.warp(block.timestamp + 2);
     }
 
     /// @notice The message of the first `UserRequestForAffirmation` log that `emitter` emitted in `recorded`, decoded.

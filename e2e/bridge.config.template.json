@@ -8,7 +8,8 @@
     "verifierCodeHash": "@@VERIFIER_CODE_HASH_A@@",
     "depositCutoffTimestamp": "0",
     "deployerNonce": "@@NONCE_A@@",
-    "flowLimiter": "0x0000000000000000000000000000000000000000",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
     "wrappedNative": "@@WRAPPED_A@@",
     "deployDeliveryRouter": "true",
     "deliveryRouter": {
@@ -45,7 +46,8 @@
     "verifierCodeHash": "@@VERIFIER_CODE_HASH_B@@",
     "depositCutoffTimestamp": "0",
     "deployerNonce": "@@NONCE_B@@",
-    "flowLimiter": "0x0000000000000000000000000000000000000000",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
     "wrappedNative": "@@WRAPPED_B@@",
     "deployDeliveryRouter": "true",
     "deliveryRouter": {

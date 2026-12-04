@@ -53,7 +53,7 @@ import {ForkRegistry} from "../../src/hardened/ForkRegistry.sol";
 ///
 /// Every value that the new contracts share with the old ones is read from the old contracts on chain, not from a
 /// file: the light client, the remote light client, the gate, the Capella era and the send cutoff of the bridge (a new
-/// bridge takes no Gloas slot: each message proves the fork of its source state); the flow limiter and the home chain name of the mediator; the wrapped native token, the reward address
+/// bridge takes no Gloas slot: each message proves the fork of its source state); the forgery bound and the home chain name of the mediator; the wrapped native token, the reward address
 /// and the failed delivery address of the router (in the `layers-and-gate` mode the gate is new, and only its registry
 /// is read from the old gate). Before anything is sent, the layer modes require that the kept send cutoff is zero or
 /// still ahead (`requireSendsOpen`). After deployment the script reads every value back from the new
@@ -80,7 +80,8 @@ contract RedeployLayers is LinkedCode {
         address gate;
         uint64 capellaEra;
         uint64 cutoffTimestamp;
-        address flowLimiter;
+        uint256 boundShareBps;
+        uint256 boundWindowSeconds;
         string remoteChainName;
         address wrappedNative;
         address rewardAddress;
@@ -118,6 +119,8 @@ contract RedeployLayers is LinkedCode {
     address public constant BEACON_ROOTS = 0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02;
 
     error PlaceholderValue(string key);
+    /// @notice The running mediator has no forgery bound (it was built before the bound), so there is no bound to keep.
+    error PreviousMediatorHasNoBound(address mediator);
     error ChainIdMismatch(uint64 configured, uint256 actual);
     error DeployerNonceMismatch(uint64 chainId, uint256 configured, uint256 actual);
     error DeployerMismatch(address configured, address actual);
@@ -381,7 +384,13 @@ contract RedeployLayers is LinkedCode {
         kept.capellaEra = bridge.capellaEra();
         kept.cutoffTimestamp = bridge.sendCutoffTimestamp();
         TokenMediator mediator = TokenMediator(chain.previousMediator);
-        kept.flowLimiter = address(mediator.flowLimiter());
+        // The forgery bound is kept from the running mediator. A mediator built before the bound has none, and the script
+        // refuses it: choosing a bound for a new route is the owner's decision, not a default of this script.
+        (bool hasBound, bytes memory share) =
+            address(mediator).staticcall(abi.encodeWithSignature("boundShareBps()"));
+        if (!hasBound || share.length != 32) revert PreviousMediatorHasNoBound(address(mediator));
+        kept.boundShareBps = abi.decode(share, (uint256));
+        kept.boundWindowSeconds = mediator.boundWindowSeconds();
         kept.remoteChainName = mediator.tokenFactory().homeChainName();
         DeliveryRouter router = DeliveryRouter(payable(chain.previousRouter));
         // The kept router values are read from the router of the running mediator, never from a router of an older pair.
@@ -458,8 +467,9 @@ contract RedeployLayers is LinkedCode {
                 TokenMediator.MediatorTerms({
                     bridge: bridge,
                     remoteMediator: remote.mediator,
-                    flowLimiter: kept.flowLimiter,
-                    tokenFactory: address(factory)
+                    tokenFactory: address(factory),
+                    boundShareBps: kept.boundShareBps,
+                    boundWindowSeconds: kept.boundWindowSeconds
                 })
             )
         );
@@ -569,7 +579,10 @@ contract RedeployLayers is LinkedCode {
             revert DeploymentMismatch("mediator.mediatorContractOnOtherSide");
         }
         if (mediator.remoteChainId() != remoteChainId) revert DeploymentMismatch("mediator.remoteChainId");
-        if (address(mediator.flowLimiter()) != kept.flowLimiter) revert DeploymentMismatch("mediator.flowLimiter");
+        if (mediator.boundShareBps() != kept.boundShareBps) revert DeploymentMismatch("mediator.boundShareBps");
+        if (mediator.boundWindowSeconds() != kept.boundWindowSeconds) {
+            revert DeploymentMismatch("mediator.boundWindowSeconds");
+        }
         TokenFactory factory = mediator.tokenFactory();
         if (factory.mediator() != address(mediator)) revert DeploymentMismatch("factory.mediator");
         if (keccak256(bytes(factory.homeChainName())) != keccak256(bytes(kept.remoteChainName))) {

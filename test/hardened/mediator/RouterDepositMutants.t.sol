@@ -205,7 +205,6 @@ contract RouterDepositMutantsTest is MediatorFixture {
             MutantTokenMediator.MediatorTerms({
                 bridge: address(bridgeA),
                 remoteMediator: predictedB,
-                flowLimiter: address(0),
                 tokenFactory: address(factoryA)
             }),
             mutation
@@ -214,8 +213,9 @@ contract RouterDepositMutantsTest is MediatorFixture {
             TokenMediator.MediatorTerms({
                 bridge: address(bridgeB),
                 remoteMediator: predictedA,
-                flowLimiter: address(0),
-                tokenFactory: address(0)
+                tokenFactory: address(0),
+                boundShareBps: 0,
+                boundWindowSeconds: 0
             }),
             "Chain A"
         );
@@ -301,8 +301,10 @@ contract RouterDepositMutantsTest is MediatorFixture {
         TokenMediator(onA).relayTokens(address(cut), carol, 100 ether);
         TokenMediator(onA).relayTokens(address(cut), attacker, 1_000 ether);
         vm.stopPrank();
-        bridgeB.deliver(bridgeA, bridgeA.sentCount() - 2);
+        // The larger relay first: the copy has no supply until then, and the forgery bound of the test mediators lets a
+        // copy with no supply mint only the release that opens the window (`MediatorBuild`).
         bridgeB.deliver(bridgeA, bridgeA.sentCount() - 1);
+        bridgeB.deliver(bridgeA, bridgeA.sentCount() - 2);
         address cutCopy = onB.bridgedTokenAddress(address(cut));
         cut.setCut(onA, 1_000);
         cutRouter = new DeliveryRouter(ITokenMediator(onA), IWETH(address(weth)), reward, failedDelivery);

@@ -136,7 +136,7 @@ The bridge is split across three external libraries so that each contract creati
 | `src/hardened/mediator/BridgedToken.sol` | 78 | The bridged copy. Mint and burn only by the mediator. Its own EIP-2612 `permit` and ERC-677 `transferAndCall`. |
 | `src/hardened/mediator/TokenFactory.sol` | 54 | `CREATE2` deployment of copies at an address computed from the home chain and the native token. |
 | `src/hardened/mediator/TokenReader.sol` | 42 | Reads name, symbol and decimals of any token. |
-| `src/hardened/mediator/I*.sol` (7 files), `src/hardened/IFlowLimiter.sol` | 43, 5 | Interfaces. No flow limiter is attached; the hook is empty. |
+| `src/hardened/mediator/I*.sol` (7 files) | 43 | Interfaces. On the forgery-bound branch `IFlowLimiter.sol` is removed (known-issues 1.3); on `main` it is an empty hook. |
 
 **The two SP1 programs (Rust, 2,455 code lines plus 926 inline test lines; unchanged since the last count)**
 
@@ -230,7 +230,7 @@ These are the four assumptions in [`README.md`](../../README.md), "Trust assumpt
 1. **Two thirds of the source chain's sync committee are honest.** A forged finalized header lets an attacker forge a message. Sync committee signatures carry no slashing. On PulseChain about 18 withdrawal credentials hold 342 of the 512 seats (measured 2026-10-21, `docs/zk-bridge-comparison.md`).
 2. **The SP1 release is sound.** The verifier and the program keys are fixed at deployment (`docs/sp1-version-policy.md`).
 3. **The deployment checkpoint is correct.** Each light client starts from one checkpoint that people must check. Every later proof starts from the stored state.
-4. **The flow limiter, if one is attached.** None is attached; the hook is empty by user decision.
+4. **The flow limiter, if one is attached.** None is attached; the hook is empty by user decision. On the forgery-bound branch (built 2026-11-25, not audited, not deployed) the hook is gone and the mediator bounds every release itself (known-issues 1.3, invariants D7 to D9); the branch adds `MediatorPayloads` release-path code to the scope.
 
 The layout rules add assumptions that sit under 1 and 2. `docs/light-client-layout/test-plan.md` A.2 names them S1 to S8: hash functions resist preimages and collisions (S2); the compiled genesis validators root of each chain is right (S5); plain forks only append state fields (S6); only the protocol writes the beacon roots contract (S7); at least one honest prover is online, for liveness only (S8).
 
