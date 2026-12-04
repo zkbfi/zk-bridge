@@ -620,6 +620,7 @@ mod tests {
     use crate::light_client::{guest_input_bytes, ChainKind, UpdateInput};
     use lc_testkit::synthetic::{build_update, UpdateRecipe};
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc;
 
     const LIGHT_CLIENT_KEY: B256 = B256::repeat_byte(0x11);
     const OBSERVATION_KEY: B256 = B256::repeat_byte(0x22);
@@ -661,6 +662,8 @@ mod tests {
         outcome: Outcome,
         running: AtomicUsize,
         most_running: AtomicUsize,
+        /// For the first proof only: tells the test the proof has started, then waits until the test lets it end.
+        gate: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
     }
 
     impl StubProver {
@@ -669,7 +672,18 @@ mod tests {
                 outcome,
                 running: AtomicUsize::new(0),
                 most_running: AtomicUsize::new(0),
+                gate: Mutex::new(None),
             }
+        }
+
+        /// A stub whose first proof holds the prover until the returned sender is used (or dropped). The returned
+        /// receiver gets a message when that first proof has started.
+        fn gated(outcome: Outcome) -> (Self, mpsc::Receiver<()>, mpsc::Sender<()>) {
+            let (entered_tx, entered_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel();
+            let stub = Self::new(outcome);
+            *stub.gate.lock().unwrap() = Some((entered_tx, release_rx));
+            (stub, entered_rx, release_tx)
         }
     }
 
@@ -698,7 +712,14 @@ mod tests {
         fn prove_guest(&self, _program_key: B256, job: &GuestJob) -> Result<Proof> {
             let now_running = self.running.fetch_add(1, Ordering::SeqCst) + 1;
             self.most_running.fetch_max(now_running, Ordering::SeqCst);
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            let gate = self.gate.lock().unwrap().take();
+            if let Some((entered, release)) = gate {
+                entered.send(()).unwrap();
+                // A dropped sender also ends the wait, so a failing test does not hang.
+                let _ = release.recv();
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+            }
             self.running.fetch_sub(1, Ordering::SeqCst);
             match self.outcome {
                 Outcome::Proof | Outcome::Staged => Ok(Proof {
@@ -712,7 +733,11 @@ mod tests {
     }
 
     fn ready_worker(outcome: Outcome) -> (Worker, Arc<StubProver>) {
-        let stub = Arc::new(StubProver::new(outcome));
+        ready_worker_with(StubProver::new(outcome))
+    }
+
+    fn ready_worker_with(stub: StubProver) -> (Worker, Arc<StubProver>) {
+        let stub = Arc::new(stub);
         let worker = Worker::new(Logger::in_memory().0);
         worker.set_ready(Box::new(Arc::clone(&stub)));
         (worker, stub)
@@ -972,34 +997,55 @@ mod tests {
     /// Why it matters: the wait for a GPU must not be counted as proving.
     #[test]
     fn a_waiting_request_reports_its_queue_time() {
-        let (worker, _) = ready_worker(Outcome::Proof);
+        use std::time::{Duration, Instant};
+        let (stub, first_started, release) = StubProver::gated(Outcome::Proof);
+        let (worker, _) = ready_worker_with(stub);
         let worker = Arc::new(worker);
         let input = light_client_input(400);
-        let bodies: Vec<Vec<u8>> = (0..2)
-            .map(|_| request_body(LIGHT_CLIENT_KEY, "lightClient", &input))
-            .collect();
-        let handles: Vec<_> = bodies
-            .into_iter()
-            .map(|body| {
-                let worker = Arc::clone(&worker);
-                std::thread::spawn(move || worker.handle("POST", "/prove", &body))
+        let body = request_body(LIGHT_CLIENT_KEY, "lightClient", &input);
+        let queue_of = |answer: Answer| -> u64 {
+            let body: ProveResponseBody = serde_json::from_slice(&answer.body).unwrap();
+            WorkerTimings::from_value(&body.timings.unwrap())
+                .unwrap()
+                .queue_ms
+        };
+
+        // The first request takes the prover and holds it until the test lets go.
+        let first_sent = Instant::now();
+        let first = {
+            let (worker, body) = (Arc::clone(&worker), body.clone());
+            std::thread::spawn(move || worker.handle("POST", "/prove", &body))
+        };
+        first_started.recv().unwrap();
+        let first_wait_bound_ms = first_sent.elapsed().as_millis() as u64;
+
+        // The second request is sent while the prover is held. The test lets go only after a long hold.
+        let (second_sending_tx, second_sending) = mpsc::channel();
+        let second = {
+            let (worker, body) = (Arc::clone(&worker), body.clone());
+            std::thread::spawn(move || {
+                second_sending_tx.send(()).unwrap();
+                worker.handle("POST", "/prove", &body)
             })
-            .collect();
-        let mut queues: Vec<u64> = handles
-            .into_iter()
-            .map(|handle| {
-                let answer = handle.join().unwrap();
-                let body: ProveResponseBody = serde_json::from_slice(&answer.body).unwrap();
-                WorkerTimings::from_value(&body.timings.unwrap())
-                    .unwrap()
-                    .queue_ms
-            })
-            .collect();
-        queues.sort_unstable();
-        assert!(queues[0] < 20, "the first request did not wait: {queues:?}");
+        };
+        second_sending.recv().unwrap();
+        let hold = Duration::from_millis(400);
+        std::thread::sleep(hold);
+        release.send(()).unwrap();
+
+        let first_queue = queue_of(first.join().unwrap());
+        let second_queue = queue_of(second.join().unwrap());
+        // The first request found the prover free, so its wait is at most the time the test saw until it started.
         assert!(
-            queues[1] >= 20,
-            "the second waited for the first: {queues:?}"
+            first_queue <= first_wait_bound_ms,
+            "the first request did not wait: {first_queue} ms, bound {first_wait_bound_ms} ms"
+        );
+        // The second waited while the first was held. 100 ms of the 400 ms hold is left as room for the second thread
+        // to reach the queue after it announced itself.
+        assert!(
+            second_queue >= 300,
+            "the second waited for the first: {second_queue} ms after a {} ms hold",
+            hold.as_millis()
         );
     }
 
