@@ -1,4 +1,4 @@
-# Findings in the hardened design (HB-01 to HB-07)
+# Findings in the hardened design (HB-01 to HB-08)
 
 These are findings of our red team against the hardened design, the design that zkb.fi deploys (`src/hardened/`, `light-client/`, `prover/`). They were found after the red team had finished with proposal v0, the specification this project started from, and they were held to the same standard. Each finding says what the hole was, the right question behind it, and what changed.
 
@@ -13,6 +13,7 @@ The table below gives the status of each one. `known-issues.md` lists what is st
 | HB-05 | High | Fixed (`2119d5d`) | The receipt logs walker has no 32-item limit, so a deposit in a busy transaction can still be withdrawn |
 | HB-06 | Medium | Fixed (`2119d5d`) | Each deposit names its destination vault, so a second vault for the same source cannot pay it again |
 | HB-07 | Low | Fixed (2026-11-25) | A native release with a call reports to `onTokenBridged` the amount that arrived at the recipient, not the amount the message names, so the delivery router cannot pay one delivery from tokens another left in it |
+| HB-08 | High (a), Medium (b) | Fixed on the forgery-bound branch (2026-12-04); not audited, not deployed | (a) A copy's base counts what was counted against an entry with a call and not yet minted, so such an entry no longer holds the queue for thousands of windows; (b) an inflow counts toward the base only once it is a full window old, so capital locked right before a forgery does not raise its allowance |
 
 ## HB-01 — An unbound next committee could sign a forged head
 
@@ -109,3 +110,22 @@ Sequence (the test): a token native on chain A takes 10% of every transfer out o
 **Residual.** The router still pays its recipient and reward address with `transfer`. A token that charges the sender more than the amount sent (rather than cutting what the receiver gets) would take the extra from the router's balance, which may hold other deliveries' tokens. Such tokens are outside the supported set (known issues 1.17).
 
 - **Follow-up (2026-11-25).** The first version of the fix read `returndatasize()` in the same Yul expression as its `staticcall`. Yul evaluates arguments right to left, so the size read came from the transfer before it. For a token whose `transfer` returns nothing (USDT-shaped) the balance read counted as unknown, the router was told 0 arrived, paid the recipient nothing and left the tokens for `sweep`. Found by the forgery-bound work before any deployment; fixed by splitting the call and the size read into two statements. Test: `RouterAttacks.t.sol` `test_regression_aNoReturnTokenDeliveryReportsWhatArrived` (fails on the first version, passes now).
+
+## HB-08 — The forgery bound: an entry with a call held a copy's queue, and a deposit right before a forgery raised its allowance
+
+Found by a review of the forgery bound (branch `worktree-agent-a10c0a929d763bdf5`, not deployed) on 2026-12-04. Both are in the bound's base, the amount whose share a window may release (`docs/superpowers/specs/2026-11-25-forgery-bound-design.md` rules 2 and 3).
+
+**(a) Before (high).** On a bridged copy the base was `totalSupply`. An entry with a call mints nothing until it is complete (rule 6), so while it waits the supply does not grow, and each window counts only the share of the same supply against it. Every delivery through `DeliveryRouter` is such an entry, so honest users met this. Sequence (the test): a copy has a supply of 1, the share is 10% per window; someone delivers 1,000 with a call, and Carol's plain mint of 1 queues behind it. Each window counts 0.1 against the head. After 100 windows the head still waits for 989.9 and Carol has nothing; the head would take about 10,000 windows.
+
+**(b) Before (medium).** The native base was `mediatorBalance` at the window's first release, and only deposits after that snapshot were left out. An attacker who locks `X` of their own right before a forged release that opens the window raises its allowance to `s × (P + X)`; `X = P(1 - s) / s` empties an honest pool `P` in one window. Sequence (the test): a pool of 1,000; the attacker locks 9,000; a forged release of 1,000 to the attacker is paid in full and nothing queues. The copy side had the same shape: an honest mint right before a forged one raised the forged one's allowance.
+
+**The right questions.** (a) "**What has this window already promised?**" A counted part of an entry with a call is as good as minted: it will be minted when the entry completes. (b) "**Which part of the base could the attacker have put there for this window?**" Anything that arrived in the current window or the one before.
+
+**After.**
+- **Copy base.** `totalSupply` plus `value - remaining` of the head entry (what was counted and not minted; a plain entry keeps the two equal). An entry with a call now compounds as a plain one does. In the test Carol is paid after 78 windows (the head completes in the same window).
+- **Maturity.** Per token, two inflow buckets keyed by window parity, each one storage word (`TokenBound.inflows`). Native inflows are locks (the amount that arrived, recorded in `MediatorPayloads.send`); copy inflows are counts of the allowance (`_count`), whether minted at once or counted against an entry with a call. The base leaves out the buckets of the current window and the one before, at least zero. Releases and burns lower the base at once, as before. In the test the forged release is paid 100 (10% of the old pool) and 900 queues.
+- **Zero rule.** A copy mints its opening release whole only when it holds nothing at all (no supply, nothing counted). A copy whose base is zero only because its supply is younger than a window allows nothing. So the lag cannot reopen the zero-supply rule on a live copy by timing, and a fresh copy or native token starts one to two windows after its first inflow.
+- **Tests.** `TokenMediatorBound.t.sol` `test_review_aCopyEntryWithACallCompoundsLikeAPlainOne`, `test_review_aDepositRightBeforeAForgeryDoesNotRaiseItsAllowance`, `test_review_aDepositAtTheEndOfAWindowDoesNotRaiseTheNext`, `test_review_aMintRightBeforeAForgedMintDoesNotRaiseItsAllowance`, `test_review_aFreshNativeTokenStartsOnceItsDepositsMature`, `test_review_aFreshCopyStartsAndAYoungSupplyDoesNotReopenTheZeroRule`; all six fail on the code before. `invariant/ForgeryBoundInvariant.t.sol` now covers a bridged copy and checks each window against a model built from the handler's own books; it fails on the code before (native side), and on a copy without the maturity rule or with the old zero rule.
+- **Gas** (`--isolate`, before → after): a later lock 78,662 → 84,278; a token's first lock 130,013 → 152,729; an unlock 145,212 → 150,027; a copy mint 104,962 → 117,656; a mint with a callback 232,678 → 245,372. `MediatorPayloads` runtime 8,982 → 9,399 bytes, under the creation budget of 9,437.
+
+**Residual.** An attacker who locks `X` at least one full window ahead still raises that window's take by `s × X`; the lock is on chain for a full window first. Forged copy mints compound across windows. See `known-issues.md` 1.3.

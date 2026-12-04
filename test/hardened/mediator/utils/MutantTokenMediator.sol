@@ -232,6 +232,9 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     /// @dev The record of each native token (`MediatorPayloads.NativeRecord`: balance, registered, deploy acknowledged),
     /// in one storage slot each.
     mapping(address token => MediatorPayloads.NativeRecord) private _native;
+    /// @dev The inflow buckets that `MediatorPayloads.send` writes for the forgery bound. This mutant has no bound and
+    /// never reads them.
+    MediatorPayloads.TokenBound private _unusedBound;
     /// @dev True while `_pullAndBridge` pulls tokens. A token that calls `onTokenTransfer` during the pull gets true
     /// and no relay, and a release during the pull is refused (the pull measures a balance difference).
     bool private _pulling;
@@ -442,7 +445,15 @@ contract MutantTokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGua
     /// mediator). The message asks the bridge for no gas.
     function _bridge(MediatorPayloads.Relay memory relay, address from, uint256 value) private {
         MediatorPayloads.send(
-            _native, nativeTokenAddress, bridgeContract, mediatorContractOnOtherSide, relay, from, value
+            _native,
+            _unusedBound,
+            1,
+            nativeTokenAddress,
+            bridgeContract,
+            mediatorContractOnOtherSide,
+            relay,
+            from,
+            value
         );
     }
 

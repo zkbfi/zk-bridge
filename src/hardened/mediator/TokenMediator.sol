@@ -69,8 +69,12 @@ import {
 /// The forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md). A false release, whatever caused it
 /// (a dishonest committee, a verifier or program bug, a bug in the message evidence or in this mediator), can take at
 /// most `boundShareBps` of a token per window of `boundWindowSeconds`. Per token, the allowance of a window is a
-/// snapshot taken at the first release of the window: `boundShareBps` of `mediatorBalance` for a native token, of
-/// `totalSupply` for a bridged copy, rounded up; a copy with no supply allows the release that opens the window. Windows
+/// snapshot taken at the first release of the window: `boundShareBps` of the matured base, rounded up. The base is
+/// `mediatorBalance` for a native token, and for a bridged copy `totalSupply` plus what the windows counted against
+/// the head entry and did not mint yet. Inflows (locks of a native token, counts of a copy) join the base only once
+/// they are a full window old: the base leaves out the inflow of the current window and of the window before.
+/// Outflows lower it at once. A copy that holds nothing (no supply, nothing counted) allows the release that opens the
+/// window; a base of zero otherwise allows nothing. Windows
 /// are fixed: `block.timestamp / boundWindowSeconds`, so two allowances can pass close together around a boundary. What
 /// a release asks above the allowance is never refused: it waits in a first-in-first-out queue of its token, and a new
 /// release waits behind any queue of its token. Anyone pays the queue with `releaseQueued`. A plain release pays the
@@ -537,9 +541,20 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     }
 
     /// @dev Locks or burns, and sends the message (`MediatorPayloads.send`, in the storage of this mediator). The
-    /// message asks the bridge for no gas.
+    /// message asks the bridge for no gas. A lock of a native token is an inflow of the bound: it counts toward the base
+    /// only once it is a full window old (`MediatorPayloads.send` records it).
     function _bridge(MediatorPayloads.Relay memory relay, address from, uint256 value) private {
-        MediatorPayloads.send(_native, nativeTokenAddress, bridgeContract, mediatorContractOnOtherSide, relay, from, value);
+        MediatorPayloads.send(
+            _native,
+            _bound[relay.token],
+            boundWindowSeconds,
+            nativeTokenAddress,
+            bridgeContract,
+            mediatorContractOnOtherSide,
+            relay,
+            from,
+            value
+        );
     }
 
     // ---------------------------------------------------------------------------------------------------------

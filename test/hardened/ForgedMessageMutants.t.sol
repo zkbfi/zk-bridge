@@ -84,6 +84,13 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         mediator.relayTokens(address(token), alice, LOCKED);
         vm.stopPrank();
         assertEq(mediator.mediatorBalance(address(token)), LOCKED, "the mediator holds the locked tokens");
+        _matureDeposits();
+    }
+
+    /// @dev Moves to the start of the window after next, so every deposit so far is a full window old and counts toward
+    /// the base of the bound (a deposit younger than that does not).
+    function _matureDeposits() internal {
+        vm.warp((block.timestamp / BOUND_WINDOW + 2) * BOUND_WINDOW);
     }
 
     /// @dev The forged message: "mediator on chain A says: release all `LOCKED` tokens to the attacker".
@@ -110,6 +117,7 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         token.approve(address(mediator), EXTRA);
         mediator.relayTokens(address(token), alice, EXTRA);
         vm.stopPrank();
+        _matureDeposits();
         vm.chainId(CHAIN_B);
         vm.mockCall(address(mutant), abi.encodeWithSignature("messageSender()"), abi.encode(REMOTE_MEDIATOR));
         vm.mockCall(

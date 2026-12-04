@@ -127,12 +127,18 @@ library MediatorPayloads {
     /// @param tail The index after the last entry of the queue.
     /// @param allowanceLeft What the current window may still release.
     /// @param queuedTotal What the queue still owes: for a native token, part of `mediatorBalance`.
+    /// @param inflows What came in during the latest even and the latest odd window (deposits of a native token, counted
+    /// mints of a copy), one bucket per window, each in one word: the amount above the low 16 bits, and the window
+    /// (`block.timestamp / boundWindowSeconds`) modulo 2**16 in the low 16 bits. An inflow counts toward the base of
+    /// the bound only once it is at least one full window old: the base leaves out the buckets of the current window
+    /// and of the window before (`_young`).
     struct TokenBound {
         uint64 windowPlusOne;
         uint64 head;
         uint64 tail;
         uint256 allowanceLeft;
         uint256 queuedTotal;
+        uint256[2] inflows;
         mapping(uint256 index => QueuedRelease) queue;
     }
 
@@ -212,6 +218,8 @@ library MediatorPayloads {
     /// bridged copies are `storage` arguments. The mediator passes its bridge and its twin.
     function send(
         mapping(address => NativeRecord) storage native,
+        TokenBound storage tokenBound,
+        uint256 windowSeconds,
         mapping(address => address) storage nativeTokenAddress,
         IAMB bridge,
         address remoteMediator,
@@ -229,16 +237,21 @@ library MediatorPayloads {
         }
 
         address nativeToken = nativeTokenAddress[relay.token];
-        bytes memory payload = nativeToken == address(0)
-            ? _lockAndEncode(native, relay, value)
-            : _burnAndEncode(relay, nativeToken, value);
+        bytes memory payload;
+        if (nativeToken == address(0)) {
+            payload = _lockAndEncode(native, relay, value);
+            _recordInflow(tokenBound, windowSeconds, value);
+        } else {
+            payload = _burnAndEncode(relay, nativeToken, value);
+        }
         bytes32 messageId = bridge.requireToPassMessage(remoteMediator, payload, 0);
         emit TokensBridgingInitiated(relay.token, from, value, messageId);
     }
 
     /// @dev A native token: records the lock and builds the message that mints, or unlocks, on the other chain. Until
     /// the other chain proves that the copy exists, it is the first message form, which carries the name, the symbol and
-    /// the decimals; then the short form, which without a call is the OmniBridge payload, byte for byte.
+    /// the decimals; then the short form, which without a call is the OmniBridge payload, byte for byte. `send` then
+    /// records the deposit as an inflow of the bound (`_recordInflow`).
     function _lockAndEncode(mapping(address => NativeRecord) storage native, Relay memory relay, uint256 value)
         private
         returns (bytes memory)
@@ -366,9 +379,7 @@ library MediatorPayloads {
         }
         uint256 counted;
         if (b.head == b.tail) {
-            uint256 left = _openWindow(b, native, bound, value);
-            counted = left < value ? left : value;
-            b.allowanceLeft = left - counted;
+            counted = _count(b, native, bound, value);
             if (counted == value) return value;
             if (!release.withCall) payNow = counted;
         }
@@ -403,9 +414,7 @@ library MediatorPayloads {
         if (head == b.tail) return (release, false);
         QueuedRelease storage entry = b.queue[head];
         uint256 remaining = entry.remaining;
-        uint256 left = _openWindow(b, native, bound, remaining);
-        uint256 counted = left < remaining ? left : remaining;
-        b.allowanceLeft = left - counted;
+        uint256 counted = _count(b, native, bound, remaining);
         if (counted == 0) return (release, false);
         remaining -= counted;
         entry.remaining = remaining;
@@ -582,13 +591,12 @@ library MediatorPayloads {
     ) external view returns (uint256) {
         TokenBound storage b = bounds[bound.token];
         if (b.windowPlusOne == _windowPlusOne(bound)) return b.allowanceLeft;
-        return _allowanceOf(_base(native, bound), bound, type(uint256).max);
+        return _allowanceOf(b, native, bound, type(uint256).max);
     }
 
     /// @dev The allowance left in the current window. Every caller writes `allowanceLeft` with what it counted, so this
-    /// function writes only the window. A new window takes a snapshot: `shareBps` of the record of a
-    /// native token, or of the supply of a bridged copy, rounded up. A copy with no supply allows `firstValue`, the
-    /// release that opens the window.
+    /// function writes only the window. A new window takes a snapshot: `shareBps` of the matured base (`_base`),
+    /// rounded up. A copy that holds nothing allows `firstValue`, the release that opens the window.
     function _openWindow(
         TokenBound storage b,
         mapping(address => NativeRecord) storage native,
@@ -598,27 +606,93 @@ library MediatorPayloads {
         uint64 current = _windowPlusOne(bound);
         if (b.windowPlusOne == current) return b.allowanceLeft;
         b.windowPlusOne = current;
-        return _allowanceOf(_base(native, bound), bound, firstValue);
+        return _allowanceOf(b, native, bound, firstValue);
+    }
+
+    /// @dev Counts the allowance of the current window against `wanted` (opening the window when it is new) and returns
+    /// what it counted, at most `wanted`. What a copy counts is an inflow of the copy (`_recordInflow`): minted now, or
+    /// counted against an entry with a call that mints when complete.
+    function _count(
+        TokenBound storage b,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        uint256 wanted
+    ) private returns (uint256 counted) {
+        uint256 left = _openWindow(b, native, bound, wanted);
+        counted = left < wanted ? left : wanted;
+        b.allowanceLeft = left - counted;
+        if (bound.bridged && counted != 0) _recordInflow(b, bound.windowSeconds, counted);
     }
 
     function _windowPlusOne(Bound memory bound) private view returns (uint64) {
         return uint64(block.timestamp / bound.windowSeconds + 1);
     }
 
-    function _base(mapping(address => NativeRecord) storage native, Bound memory bound)
+    /// @dev The base of the bound, less every inflow that is not yet a full window old (the buckets of the current
+    /// window and of the window before), at least zero. Native: the record (`mediatorBalance`). Copy: `totalSupply`
+    /// plus what the windows counted against the head entry and did not mint yet (an entry with a call mints only when
+    /// complete; it counts as if minted, so its allowance compounds as a plain entry's does). Outflows (releases, burns)
+    /// lower the base at once.
+    /// @return base The matured base.
+    /// @return empty The token holds nothing at all: no record, or no supply and nothing counted.
+    function _base(TokenBound storage b, mapping(address => NativeRecord) storage native, Bound memory bound)
         private
         view
-        returns (uint256)
+        returns (uint256 base, bool empty)
     {
-        return bound.bridged ? IERC20(bound.token).totalSupply() : native[bound.token].balance;
+        if (bound.bridged) {
+            base = IERC20(bound.token).totalSupply();
+            // A plain entry keeps `value == remaining`; only an entry with a call has counted and unminted value.
+            // With no queue the head index holds no entry and reads as zero.
+            QueuedRelease storage head = b.queue[b.head];
+            unchecked {
+                base += head.value - head.remaining;
+            }
+        } else {
+            base = native[bound.token].balance;
+        }
+        empty = base == 0;
+        uint256 current = block.timestamp / bound.windowSeconds;
+        uint256 young = _young(b.inflows[0], current) + _young(b.inflows[1], current);
+        base = base > young ? base - young : 0;
     }
 
-    /// @dev `shareBps` of `base`, rounded up, so a base above zero always allows at least 1. A copy with no supply
-    /// allows `firstValue`; a native token with no record allows nothing (no release can ask for anything then).
-    function _allowanceOf(uint256 base, Bound memory bound, uint256 firstValue) private pure returns (uint256) {
-        if (base == 0) return bound.bridged ? firstValue : 0;
+    /// @dev The amount of an inflow bucket when it belongs to the current window or to the window before, else zero.
+    /// Windows are compared modulo 2**16: a stale bucket whose window is a multiple of 65,536 windows behind (or that
+    /// plus one) reads as young, which only lowers the base.
+    function _young(uint256 bucket, uint256 current) private pure returns (uint256) {
+        unchecked {
+            return uint16(current) - uint16(bucket) < 2 ? bucket >> 16 : 0;
+        }
+    }
+
+    /// @dev Adds `amount` to the inflow of the current window. A window keeps its bucket by parity (`inflows[window % 2]`),
+    /// so the bucket of the window before is never touched and a bucket that holds an older window is overwritten. One
+    /// word is written. A bucket stops at `type(uint240).max`, the width of a native record: a bucket that full is at
+    /// least any record, and at least the supply of a copy (the copies outstanding never pass the record on the other
+    /// chain), so the base is zero then.
+    function _recordInflow(TokenBound storage b, uint256 windowSeconds, uint256 amount) private {
+        uint256 current = block.timestamp / windowSeconds;
+        uint256 bucket = b.inflows[current & 1];
+        uint256 sum = (uint16(bucket) == uint16(current) ? bucket >> 16 : 0) + amount;
+        if (sum > type(uint240).max) sum = type(uint240).max;
+        b.inflows[current & 1] = sum << 16 | uint16(current);
+    }
+
+    /// @dev `shareBps` of the matured base (`_base`), rounded up, so a base above zero always allows at least 1. A
+    /// copy that holds nothing (no supply, nothing counted) allows `firstValue`, so a new copy can start; a copy whose
+    /// supply is all younger than a full window allows nothing until it matures. A native token with a matured base
+    /// of zero allows nothing.
+    function _allowanceOf(
+        TokenBound storage b,
+        mapping(address => NativeRecord) storage native,
+        Bound memory bound,
+        uint256 firstValue
+    ) private view returns (uint256) {
+        (uint256 base, bool empty) = _base(b, native, bound);
+        if (base == 0) return bound.bridged && empty ? firstValue : 0;
         uint256 rest = base % BPS * bound.shareBps;
-        return base / BPS * bound.shareBps + rest / BPS + (rest % BPS == 0 ? 0 : 1);
+        return base / BPS * bound.shareBps + (rest + BPS - 1) / BPS;
     }
 
     /// @dev The name, the symbol and the decimals of a native token for its first message. A token with neither a name

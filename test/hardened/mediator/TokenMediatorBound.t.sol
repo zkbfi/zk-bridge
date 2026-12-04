@@ -76,8 +76,16 @@ contract TokenMediatorBoundTest is MediatorFixture {
 
     // ---------------------------------------------------------------- helpers
 
-    /// @dev Alice locks `value` of token A on chain A, so the record of mediator A grows. The message is not delivered.
+    /// @dev Alice locks `value` of token A on chain A, so the record of mediator A grows, and the clock moves on until
+    /// the deposit is a full window old, so it counts toward the base of the bound. The message is not delivered.
     function _lock(uint256 value) internal {
+        _lockNow(value);
+        _mature();
+    }
+
+    /// @dev Alice locks `value` of token A on chain A, and the clock stays: the deposit does not count toward the base
+    /// of the bound in this window or the next.
+    function _lockNow(uint256 value) internal {
         vm.prank(alice);
         mediatorA.relayTokens(address(tokenA), alice, value);
     }
@@ -137,6 +145,24 @@ contract TokenMediatorBoundTest is MediatorFixture {
         _bubble(ok, returned);
     }
 
+    /// @dev A message of mediator A that mints `value` of the copy of `native` to `recipient` on chain B with a call,
+    /// deploying the copy when it does not exist.
+    function _mintWithCall(address native, address recipient, uint256 value) internal returns (bytes32 id) {
+        id = _nextId();
+        (bool ok, bytes memory returned) = ambB.execute(
+            address(mediatorB),
+            abi.encodeCall(
+                TokenMediator.deployAndHandleBridgedTokensAndCall,
+                (native, "Token A", "TKA", 18, recipient, value, "", TEST_CALLBACK_GAS)
+            ),
+            address(mediatorA),
+            bytes32(CHAIN_A),
+            id,
+            gasleft()
+        );
+        _bubble(ok, returned);
+    }
+
     function _bubble(bool ok, bytes memory returned) private pure {
         if (!ok) {
             assembly {
@@ -147,6 +173,20 @@ contract TokenMediatorBoundTest is MediatorFixture {
 
     function _nextWindow() internal {
         vm.warp((block.timestamp / WINDOW + 1) * WINDOW);
+    }
+
+    /// @dev Moves to the start of the window after next, so every deposit and mint so far is at least a full window old
+    /// and counts toward the base of the bound.
+    function _mature() internal {
+        vm.warp((block.timestamp / WINDOW + 2) * WINDOW);
+    }
+
+    function _lockFrom(address from, uint256 value) internal {
+        tokenA.mint(from, value);
+        vm.startPrank(from);
+        tokenA.approve(address(mediatorA), type(uint256).max);
+        mediatorA.relayTokens(address(tokenA), from, value);
+        vm.stopPrank();
     }
 
     function _token() internal view returns (address) {
@@ -160,6 +200,7 @@ contract TokenMediatorBoundTest is MediatorFixture {
         deny.approve(address(mediatorA), type(uint256).max);
         mediatorA.relayTokens(address(deny), alice, locked);
         vm.stopPrank();
+        _mature();
     }
 
     function releaseExternal(address token, address recipient, uint256 value) external {
@@ -219,7 +260,7 @@ contract TokenMediatorBoundTest is MediatorFixture {
     function test_native_depositsDuringTheWindowDoNotRaiseTheAllowance() public {
         _lock(1_000 ether);
         _release(_token(), bob, 50 ether);
-        _lock(1_000 ether);
+        _lockNow(1_000 ether);
         assertEq(mediatorA.allowanceRemaining(_token()), 50 ether);
         bytes32 id = _nextIdPeek();
         vm.expectEmit(address(mediatorA));
@@ -368,9 +409,10 @@ contract TokenMediatorBoundTest is MediatorFixture {
     // ---------------------------------------------------------------- bridged copies
 
     /// Claim: a copy with no supply mints the whole of the release that opens the window; later mints of that window
-    /// and of later windows are bounded by the supply. Shows: the first mint of 1,000 is whole; 500 more in the same
-    /// window queues whole; the next window mints 100 (10% of 1,000) and the one after 110 (10% of 1,100).
-    /// Matters: rule 3, and its residual (a forged first mint is not bounded).
+    /// and of later windows are bounded by the supply once it is a full window old. Shows: the first mint of 1,000 is
+    /// whole; 500 more in the same window queues whole; the next window mints nothing (the supply is younger than a
+    /// window), the one after 100 (10% of 1,000), and the one after that 100 again (10% of 1,100 less the 100 minted
+    /// in the window before). Matters: rule 3, and its residual (a forged first mint is not bounded).
     function test_copy_aZeroSupplyCopyMintsTheFirstReleaseWholeThenTheSupplyBoundsIt() public {
         _mint(_token(), bob, 1_000 ether);
         address copy = mediatorB.bridgedTokenAddress(_token());
@@ -379,12 +421,23 @@ contract TokenMediatorBoundTest is MediatorFixture {
         assertEq(MockERC20(copy).balanceOf(carol), 0);
         assertEq(mediatorB.queuedTotal(copy), 500 ether);
         _nextWindow();
+        assertEq(mediatorB.allowanceRemaining(copy), 0, "the supply is younger than a window");
+        mediatorB.releaseQueued(copy, 10);
+        assertEq(MockERC20(copy).balanceOf(carol), 0);
+        _nextWindow();
         assertEq(mediatorB.allowanceRemaining(copy), 100 ether);
         mediatorB.releaseQueued(copy, 10);
         assertEq(MockERC20(copy).balanceOf(carol), 100 ether);
         _nextWindow();
         mediatorB.releaseQueued(copy, 10);
-        assertEq(MockERC20(copy).balanceOf(carol), 210 ether);
+        assertEq(MockERC20(copy).balanceOf(carol), 200 ether, "the 100 of the window before is not yet a window old");
+        _nextWindow();
+        mediatorB.releaseQueued(copy, 10);
+        assertEq(
+            MockERC20(copy).balanceOf(carol),
+            310 ether,
+            "10% of 1,100: the supply of 1,200 less the 100 of the window before"
+        );
     }
 
     /// Claim: the allowance view of a copy with no supply is the largest number, since its window opens with the value
@@ -589,6 +642,118 @@ contract TokenMediatorBoundTest is MediatorFixture {
         assertEq(mediatorA.queueHead(_token()), 2);
         assertEq(mediatorA.queueLength(_token()), 0);
         assertEq(tokenA.balanceOf(carol), 20 ether);
+    }
+
+    // ---------------------------------------------------------------- review of 2026-12-04 (HB-08)
+
+    /// Claim: an entry with a call at the head of a copy's queue counts toward the base as if minted, so the allowance
+    /// compounds while it waits, as it does for a plain entry. Shows: a matured copy supply of 1 at 10% per window; a
+    /// delivery of 1,000 with a call to a receiver, and carol's plain 1 behind it. The head completes and carol is paid
+    /// within 80 windows (with the one-window maturity lag the base grows by r = (1 + sqrt(1 + 4 * 0.1)) / 2, about
+    /// 1.0916, per window, and ln(1,001) / ln(r) is about 78.8). Before the fix the supply never grew while the head
+    /// waited, so each window counted 0.1 against it and after 100 windows carol had nothing. Matters: every
+    /// `DeliveryRouter` delivery is an entry with a call.
+    function test_review_aCopyEntryWithACallCompoundsLikeAPlainOne() public {
+        _mint(_token(), bob, 1 ether);
+        address copy = mediatorB.bridgedTokenAddress(_token());
+        _mature();
+        RecordingReceiver receiver = new RecordingReceiver();
+        _mintWithCall(_token(), address(receiver), 1_000 ether);
+        _mint(_token(), carol, 1 ether);
+        assertEq(MockERC20(copy).balanceOf(carol), 0, "carol waits behind the head");
+        uint256 windows;
+        while (MockERC20(copy).balanceOf(carol) < 1 ether && windows < 120) {
+            _nextWindow();
+            windows++;
+            mediatorB.releaseQueued(copy, 10);
+        }
+        emit log_named_uint("windows until carol is paid", windows);
+        assertEq(MockERC20(copy).balanceOf(carol), 1 ether, "carol is paid");
+        assertLe(windows, 80, "within about ln(1,001) / ln(1.0916) windows");
+        assertEq(MockERC20(copy).balanceOf(address(receiver)), 1_000 ether, "the head moved whole");
+        assertEq(receiver.calls(), 1, "and called back once");
+    }
+
+    /// Claim: a deposit made right before a forged release does not raise the allowance that the release opens. Shows:
+    /// a pool of 1,000 that is a window old; mallory locks 9,000 of her own, then a forged release of 1,000 to her opens
+    /// the window: it is paid 100 (10% of the old pool) and 900 queues. Before the fix the snapshot counted her 9,000
+    /// and paid the whole 1,000 (X = P(1 - s) / s empties a pool P in one window). Matters: the bound must not grow
+    /// with capital that the attacker brings in the same window.
+    function test_review_aDepositRightBeforeAForgeryDoesNotRaiseItsAllowance() public {
+        _lock(1_000 ether);
+        address mallory = makeAddr("mallory");
+        tokenA.mint(mallory, 9_000 ether);
+        vm.startPrank(mallory);
+        tokenA.approve(address(mediatorA), type(uint256).max);
+        mediatorA.relayTokens(address(tokenA), mallory, 9_000 ether);
+        vm.stopPrank();
+        _release(_token(), mallory, 1_000 ether);
+        assertEq(tokenA.balanceOf(mallory), 100 ether, "the forged take is 10% of the old pool");
+        assertEq(mediatorA.queuedTotal(_token()), 900 ether, "the rest queues");
+    }
+
+    /// Claim: a deposit counts only once it is a full window old, so locking at the end of one window does not raise
+    /// the allowance of the next. Shows: mallory locks 9,000 in the last second of a window; a forged release of 1,000
+    /// in the first second of the next is paid 100. Two windows later her deposit counts. Matters: the lag is at least
+    /// one full window, whenever the deposit falls in its window.
+    function test_review_aDepositAtTheEndOfAWindowDoesNotRaiseTheNext() public {
+        _lock(1_000 ether);
+        vm.warp((block.timestamp / WINDOW + 1) * WINDOW - 1);
+        _lockFrom(makeAddr("mallory"), 9_000 ether);
+        _nextWindow();
+        assertEq(mediatorA.allowanceRemaining(_token()), 100 ether, "the deposit is not yet a window old");
+        _release(_token(), makeAddr("mallory"), 1_000 ether);
+        assertEq(tokenA.balanceOf(makeAddr("mallory")), 100 ether);
+        _nextWindow();
+        assertEq(mediatorA.allowanceRemaining(_token()), 990 ether, "10% of 9,900 once it matured");
+    }
+
+    /// Claim: a copy's mints count toward its base only once they are a full window old. Shows: a matured copy supply
+    /// of 1,000; in one window mallory's honest mint of 100 is paid (supply 1,100); a forged mint of 1,000 that opens
+    /// the next window is paid 100 (10% of the matured 1,000), not 110, and the rest queues. Matters: bridging in
+    /// honestly right before a forged mint does not inflate its allowance.
+    function test_review_aMintRightBeforeAForgedMintDoesNotRaiseItsAllowance() public {
+        _mint(_token(), bob, 1_000 ether);
+        address copy = mediatorB.bridgedTokenAddress(_token());
+        _mature();
+        address mallory = makeAddr("mallory");
+        _mint(_token(), mallory, 100 ether);
+        assertEq(MockERC20(copy).totalSupply(), 1_100 ether);
+        _nextWindow();
+        _mint(_token(), mallory, 1_000 ether);
+        assertEq(MockERC20(copy).balanceOf(mallory), 200 ether, "100 honest, then 10% of the matured 1,000");
+        assertEq(mediatorB.queuedTotal(copy), 900 ether);
+    }
+
+    /// Claim: a fresh native token still starts: a release waits until the deposits behind it are a full window old,
+    /// then the bound applies to them. Shows: 1,000 locked and a release of 100 in the same window queues whole; the
+    /// next window pays nothing; the window after pays it. Matters: the lag delays a fresh token, it never freezes it.
+    function test_review_aFreshNativeTokenStartsOnceItsDepositsMature() public {
+        _lockNow(1_000 ether);
+        _release(_token(), bob, 100 ether);
+        assertEq(tokenA.balanceOf(bob), 0, "nothing is a window old yet");
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(bob), 0, "still younger than a full window");
+        _nextWindow();
+        mediatorA.releaseQueued(_token(), 10);
+        assertEq(tokenA.balanceOf(bob), 100 ether, "10% of the matured 1,000");
+    }
+
+    /// Claim: a fresh copy still starts: its first mint is whole (no supply, nothing counted), a later mint waits until
+    /// that supply is a full window old, and a supply that exists but is all younger than a window allows nothing (it
+    /// does not reopen the zero-supply rule). Shows: 1,000 minted whole; 100 in the next window queues; one window later
+    /// it is paid. Matters: "base 0" lets through only the opening release of a copy that holds nothing.
+    function test_review_aFreshCopyStartsAndAYoungSupplyDoesNotReopenTheZeroRule() public {
+        _mint(_token(), bob, 1_000 ether);
+        address copy = mediatorB.bridgedTokenAddress(_token());
+        _nextWindow();
+        assertEq(mediatorB.allowanceRemaining(copy), 0, "a young supply allows nothing");
+        _mint(_token(), carol, 100 ether);
+        assertEq(MockERC20(copy).balanceOf(carol), 0);
+        _nextWindow();
+        mediatorB.releaseQueued(copy, 10);
+        assertEq(MockERC20(copy).balanceOf(carol), 100 ether);
     }
 
     // ---------------------------------------------------------------- gas

@@ -99,12 +99,13 @@ contract MockAMB is IAMB {
         returns (bool ok, bytes memory returned)
     {
         Sent memory message = source.messageAt(index);
-        // A new window of the default forgery bound of the test mediators (`MediatorBuild`) at each delivery, before it
-        // and after it (so a test that then calls `execute` itself starts a new window too).
+        // A new window of the default forgery bound of the test mediators (`MediatorBuild`, one second) at each delivery,
+        // before it and after it (so a test that then calls `execute` itself starts a new window too). Two seconds each
+        // time, so what was locked or minted before is a full window old and counts toward the base.
         Vm cheats = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
-        cheats.warp(block.timestamp + 1);
+        cheats.warp(block.timestamp + 2);
         (ok, returned) = execute(message.target, message.data, message.sender, bytes32(source.chainId()), message.id, gas);
-        cheats.warp(block.timestamp + 1);
+        cheats.warp(block.timestamp + 2);
     }
 
     /// @notice The entry that the delivery router calls. The mock reads no proof: it takes the source bridge and the message
