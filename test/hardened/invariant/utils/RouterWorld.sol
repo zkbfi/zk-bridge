@@ -69,12 +69,45 @@ abstract contract RouterWorld is MediatorFixture {
     address[] internal copies;
     uint256[] internal homes;
 
+    /// @dev The account that holds the seed of every copy (`_seedCopies`). It is no actor and no holder, and it never moves.
+    address internal seedHolder = makeAddr("seed holder");
+    /// @dev The coin that the seed of the wrapped native tokens created.
+    uint256 internal seededCoin;
+    /// @dev The seed of each copy: far above any amount of an action, so the default forgery bound of the test mediators
+    /// (the whole supply of a copy, or the whole record of a native token, per window; `MediatorBuild`) never holds a
+    /// delivery of this world back. The bound itself is tested in `TokenMediatorBound.t.sol` and
+    /// `ForgeryBoundInvariant.t.sol`.
+    uint256 internal constant SEED = 1e30;
+
     constructor() {
         _deployMediators(_noTerms(), _noTerms());
         _deployTokens();
         _deployRouters();
         _listAccounts();
         _listCopies();
+        _seedCopies();
+    }
+
+    /// @dev Relays `SEED` of each native token to `seedHolder` on the other chain and delivers it.
+    function _seedCopies() private {
+        for (uint256 i = 0; i < natives.length; i++) {
+            uint256 home = homes[i];
+            address native = natives[i];
+            if (native == address(wrapped[0]) || native == address(wrapped[1])) {
+                vm.deal(seedHolder, SEED);
+                seededCoin += SEED;
+                vm.prank(seedHolder);
+                MockWrappedNative(native).deposit{value: SEED}();
+            } else {
+                IMintableSeed(native).mint(seedHolder, SEED);
+            }
+            vm.startPrank(seedHolder);
+            IERC20(native).approve(address(mediatorOf(home)), SEED);
+            mediatorOf(home).relayTokens(native, seedHolder, SEED);
+            vm.stopPrank();
+            MockAMB source = bridgeOf(home);
+            bridgeOf(1 - home).deliver(source, source.sentCount() - 1);
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------- views
@@ -269,4 +302,8 @@ abstract contract RouterWorld is MediatorFixture {
         natives.push(token);
         homes.push(home);
     }
+}
+
+interface IMintableSeed {
+    function mint(address to, uint256 amount) external;
 }

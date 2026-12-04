@@ -311,6 +311,106 @@ contract DeployBridgeTest is Test {
         script.parseConfig(json);
     }
 
+    /// Claim: the mainnet configuration cannot run until the owner decides and the deploy-time values are fetched.
+    /// Shows: the shipped file stops at `.deployer` (`OWNER_DECISION_E1`); with a deployer it stops at the verifier
+    /// address, which exists only after the deployer creates the vendored verifier. Matters: the mainnet file must never
+    /// deploy with a value nobody chose.
+    function test_mainnetConfigurationIsRefusedUntilTheOwnerDecides() public {
+        string memory json = vm.readFile("script/mainnet/bridge.config.eth-pls.json");
+        vm.expectRevert(abi.encodeWithSelector(DeployBridge.PlaceholderValue.selector, ".deployer"));
+        script.parseConfig(json);
+
+        json = vm.replace(json, '"OWNER_DECISION_E1"', '"0x1111111111111111111111111111111111111111"');
+        vm.expectRevert(abi.encodeWithSelector(DeployBridge.PlaceholderValue.selector, ".chainA.verifier"));
+        script.parseConfig(json);
+    }
+
+    /// Claim: a value that starts with `OWNER_DECISION` is a placeholder. Shows: the reward address and the failed
+    /// delivery address written as `OWNER_DECISION_D12` are refused by name. Matters: without the rule the script would
+    /// stop on an address parse error instead of naming the key that waits for the owner.
+    function test_parseConfig_refusesAnOwnerDecisionPlaceholder() public {
+        string memory json = _validJson();
+        vm.expectRevert(
+            abi.encodeWithSelector(DeployBridge.PlaceholderValue.selector, ".chainA.deliveryRouter.rewardAddress")
+        );
+        script.parseConfig(vm.replace(json, vm.toString(feeReward), "OWNER_DECISION_D12"));
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                DeployBridge.PlaceholderValue.selector, ".chainA.deliveryRouter.failedDeliveryAddress"
+            )
+        );
+        script.parseConfig(vm.replace(json, vm.toString(feeFailedDelivery), "OWNER_DECISION_D12"));
+
+        vm.expectRevert(abi.encodeWithSelector(DeployBridge.PlaceholderValue.selector, ".deployer"));
+        script.parseConfig(_configJson("OWNER_DECISION_E1", "819264"));
+    }
+
+    /// Claim: the fixed values of the mainnet configuration pass every configuration check. Shows: with only the
+    /// deploy-time values filled (owner decisions, verifier, nonces, checkpoints), `parseConfig` accepts the file and
+    /// reads the chain identifiers, the gate modes, the clocks, the Capella eras, the program keys and the wrapped native
+    /// tokens as written. Matters: a wrong clock, root or era in the mainnet file fails here, not on the deployment day.
+    function test_mainnetConfigurationFixedValuesPassEveryConfigurationCheck() public view {
+        string memory json = vm.readFile("script/mainnet/bridge.config.eth-pls.json");
+        json = vm.replace(json, '"OWNER_DECISION_E1"', '"0x1111111111111111111111111111111111111111"');
+        json = vm.replace(json, '"OWNER_DECISION_D12"', '"0x2222222222222222222222222222222222222222"');
+        json = vm.replace(json, '"OWNER_DECISION_BOUND_SHARE"', '"1000"');
+        json = vm.replace(json, '"OWNER_DECISION_BOUND_WINDOW"', '"86400"');
+        json = vm.replace(
+            json,
+            '"REPLACE_AT_DEPLOY_WITH_THE_VENDORED_SP1_VERIFIER_ADDRESS_ON_ETHEREUM"',
+            '"0x3333333333333333333333333333333333333333"'
+        );
+        json = vm.replace(
+            json,
+            '"REPLACE_AT_DEPLOY_WITH_THE_VENDORED_SP1_VERIFIER_ADDRESS_ON_PULSECHAIN"',
+            '"0x3333333333333333333333333333333333333333"'
+        );
+        json = vm.replace(json, '"REPLACE_AT_DEPLOY_WITH_THE_DEPLOYER_NONCE_ON_ETHEREUM_AFTER_THE_VERIFIER"', '"1"');
+        json = vm.replace(json, '"REPLACE_AT_DEPLOY_WITH_THE_DEPLOYER_NONCE_ON_PULSECHAIN_AFTER_THE_VERIFIER"', '"1"');
+        string[2] memory chains = ["ETHEREUM", "PULSECHAIN"];
+        for (uint256 i = 0; i < chains.length; i++) {
+            string memory prefix = string.concat('"REPLACE_AT_DEPLOY_WITH_', chains[i], "_CHECKPOINT_");
+            json = vm.replace(json, string.concat(prefix, 'SLOT"'), '"8192"');
+            json = vm.replace(
+                json,
+                string.concat(prefix, 'HEADER_ROOT"'),
+                string.concat('"', vm.toString(bytes32(uint256(0xa1))), '"')
+            );
+            json = vm.replace(
+                json,
+                string.concat(prefix, 'COMMITTEE_HASH"'),
+                string.concat('"', vm.toString(bytes32(uint256(0xb2))), '"')
+            );
+            json = vm.replace(
+                json,
+                string.concat(prefix, 'NEXT_COMMITTEE_HASH"'),
+                string.concat('"', vm.toString(bytes32(uint256(0xc3))), '"')
+            );
+        }
+
+        DeployBridge.BridgeConfig memory config = script.parseConfig(json);
+        assertEq(config.chainA.chainId, 1, "chain A is Ethereum");
+        assertEq(config.chainB.chainId, 369, "chain B is PulseChain");
+        assertEq(uint8(config.chainA.gate.mode), uint8(BeaconForkGate.GateMode.SealOnly), "Ethereum gate");
+        assertEq(uint8(config.chainB.gate.mode), uint8(BeaconForkGate.GateMode.SealOnlyWithRegistry), "PulseChain gate");
+        assertEq(config.chainA.wrappedNative, 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2, "WETH");
+        assertEq(config.chainB.wrappedNative, 0xA1077a294dDE1B09bB078844df40758a5D0f9a27, "WPLS");
+        assertEq(config.chainA.lightClient.capellaEra, 0, "PulseChain Capella era");
+        assertEq(config.chainB.lightClient.capellaEra, 758, "Ethereum Capella era");
+        assertEq(config.chainA.lightClient.genesisTime, 1683785555, "PulseChain beacon genesis");
+        assertEq(config.chainB.lightClient.genesisTime, 1606824023, "Ethereum beacon genesis");
+        assertEq(
+            config.chainA.lightClient.programVKey,
+            config.chainB.lightClient.programVKey,
+            "one light-client program on both chains"
+        );
+        assertTrue(
+            config.chainB.observation.observationProgramVKey != config.chainB.lightClient.programVKey,
+            "observation key differs"
+        );
+    }
+
     /// Claim: the example file holds every key the script reads for both chains, and no key the script no longer reads.
     /// Shows: each key exists in the example file; the removed `slotsPerHistoricalRoot` key and the removed token pairs
     /// do not. Matters: an

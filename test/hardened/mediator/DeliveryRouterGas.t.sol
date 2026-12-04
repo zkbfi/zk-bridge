@@ -43,9 +43,11 @@ contract DeliveryRouterGasTest is MediatorFixture {
         tokenB.mint(alice, 1_000_000 ether);
         vm.startPrank(alice);
         tokenB.approve(address(mediatorB), type(uint256).max);
-        mediatorB.relayTokens(address(tokenB), alice, 1 ether);
+        mediatorB.relayTokens(address(tokenB), alice, 10_000 ether);
         vm.stopPrank();
-        // The first message of a token deploys its copy. The measures below are of later messages.
+        // The first message of a token deploys its copy. The measures below are of later messages. It also gives the
+        // copy a supply of 10,000, so the default forgery bound of the test mediators (the whole supply per window,
+        // `MediatorBuild`) never queues a measured delivery.
         _deliverBtoA(_lastIndexB());
     }
 

@@ -281,11 +281,12 @@ contract MediatorRouterInvariantTest is StdInvariant, Test {
         // The legacy form with a token that cannot unwrap pays the token to the receiver.
         handler.relay(4, 1, 4, 2, 9e18 + 1, 5, 0);
         assertGt(handler.legacyTokenPayouts(), 0, "the legacy form paid a token");
-        // A recipient whose payout hook delivers a second message to the same router: the router hands it off.
+        // A recipient whose payout hook tries to deliver a second message to the same router: since the forgery bound the
+        // mediator refuses the nested release (one release guard), so nothing is handed off as `Reentered`.
         handler.deliverReentrant(0, 5e18, 0, 1, 30);
         handler.deliverReentrant(1, 5e18, 4, 0, 30);
-        assertGt(handler.reentriesRun(), 0, "a payout hook delivered a second message");
-        assertGt(handler.reenteredHandOffs(), 0, "a reentrant callback was handed off");
+        assertGt(handler.reentriesRun(), 0, "a payout hook tried to deliver a second message");
+        assertEq(handler.reenteredHandOffs(), 0, "no reentrant callback reached the router");
         // The sweeps: refused while the token refuses the address, paid after, empty reverts.
         handler.sweepRouter(4, 0);
         assertGt(handler.sweepsRefused(), 0, "a sweep was refused while the token refused");

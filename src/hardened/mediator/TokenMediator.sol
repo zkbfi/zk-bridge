@@ -211,7 +211,9 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     event TokensBridgingInitiated(
         address indexed token, address indexed sender, uint256 value, bytes32 indexed messageId
     );
-    /// @notice Emitted when a delivery pays the recipient of the message.
+    /// @notice Emitted when a delivery pays the recipient of the message. `value` is the amount that the message
+    /// released, by which the record of a native token fell. A native token that takes a cut on transfer delivers less;
+    /// the `onTokenBridged` call of a delivery with a call reports the amount that arrived.
     event TokensBridged(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId);
     /// @notice Emitted when the mediator deploys the bridged copy of a native token.
     event NewTokenRegistered(address indexed nativeToken, address indexed bridgedToken);
@@ -257,8 +259,12 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @dev True while `_pullAndBridge` pulls tokens. A token that calls `onTokenTransfer` during the pull gets true
     /// and no relay, and a release during the pull is refused (the pull measures a balance difference).
     bool private _pulling;
-    /// @dev True while a handler or `releaseQueued` runs: one guard for both, so a callback cannot nest a release.
-    bool private _releasing;
+    /// @dev `RELEASING` while a handler or `releaseQueued` runs, `NOT_RELEASING` at other times: one guard for both,
+    /// so a callback cannot nest a release. The slot is never zero after the constructor, so taking the guard costs no
+    /// fresh storage write.
+    uint256 private _releaseState;
+    uint256 private constant NOT_RELEASING = 1;
+    uint256 private constant RELEASING = 2;
     /// @dev The bound of each token (`MediatorPayloads.TokenBound`): its window and its queue.
     mapping(address token => MediatorPayloads.TokenBound) private _bound;
 
@@ -284,6 +290,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         tokenFactory = factory;
         boundShareBps = terms.boundShareBps;
         boundWindowSeconds = terms.boundWindowSeconds;
+        _releaseState = NOT_RELEASING;
     }
 
     /// @dev The caller must be the message bridge, passing a message from the mediator on the other chain. The handler
@@ -292,7 +299,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         _requireRemoteMediator();
         _enterRelease();
         _;
-        _releasing = false;
+        _releaseState = NOT_RELEASING;
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -423,7 +430,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         _enterRelease();
         Side side = nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged;
         MediatorPayloads.payQueue(_bound, _native, _boundOf(token, side), maxEntries);
-        _releasing = false;
+        _releaseState = NOT_RELEASING;
     }
 
     // ---------------------------------------------------------------------------------------------------------
@@ -618,7 +625,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// measures a balance difference) and while another release runs.
     function _enterRelease() private {
         if (_pulling) revert HandlerDuringTransfer();
-        if (_releasing) revert ReleaseInProgress();
-        _releasing = true;
+        if (_releaseState == RELEASING) revert ReleaseInProgress();
+        _releaseState = RELEASING;
     }
 }

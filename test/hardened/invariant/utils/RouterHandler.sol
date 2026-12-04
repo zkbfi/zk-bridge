@@ -131,7 +131,9 @@ contract RouterHandler is RouterWorld {
     /// transfer if it was paid, and none otherwise.
     uint256 public exactTransferChecks;
 
-    constructor() RouterWorld() {}
+    constructor() RouterWorld() {
+        coinDealt = seededCoin;
+    }
 
     // ----------------------------------------------------------------------------------------------- views
 
@@ -490,6 +492,11 @@ contract RouterHandler is RouterWorld {
             _violate("the receiver of a reentrant message gained");
         }
         _finish(outer);
+        // The mediator refused the nested message, which stays pending; deliver it now, on its own, by the same path,
+        // so no message of the reentry shape is left for the general delivery actions.
+        vm.recordLogs();
+        _executeOuter(run.router, run.nestedId, run.pathSeed);
+        _readLogs(vm.getRecordedLogs(), 0);
         if (executions[_messages[run.nestedId].bridgeMessageId] == 1) _finish(nested);
     }
 
@@ -526,11 +533,13 @@ contract RouterHandler is RouterWorld {
         bool hookRan = denyToken.hooksRun() > hooksBefore;
         bool nestedRan = executions[_messages[nested.messageId].bridgeMessageId] == 1;
         if (executions[_messages[outer.messageId].bridgeMessageId] != 1) _violate("the first message did not execute once");
-        if (hookRan != nestedRan) _violate("the hook and the second execution disagree");
-        if (nestedRan) reentriesRun++;
-        if (nestedRan && reenteredHandOffs != handOffsBefore + 1) _violate("a reentrant callback was not handed off once");
-        if (!nestedRan && reenteredHandOffs != handOffsBefore) _violate("a hand-off of a reentry without a reentry");
-        _checkMoney(4, before, outer.reading.value + (nestedRan ? nested.reading.value : 0));
+        // Since the forgery bound (2026-11-25) the handlers and `releaseQueued` share one release guard, so the mediator
+        // refuses a message executed from a payout hook (`ReleaseInProgress`): the second message never runs inside the
+        // first, nothing is handed off as `Reentered`, and the message stays pending.
+        if (nestedRan) _violate("a second message executed inside a release");
+        if (hookRan) reentriesRun++;
+        if (reenteredHandOffs != handOffsBefore) _violate("a hand-off of a reentry");
+        _checkMoney(4, before, outer.reading.value);
     }
 
     // ------------------------------------------------------------------------------------------ sending, internal

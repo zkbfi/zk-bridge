@@ -7,6 +7,9 @@
 //! Two sources answer. The `light_client/bootstrap` route gives the header and the current committee, and the committee
 //! branch proves that the committee belongs to the header. A node that does not run the light-client server answers 404.
 //! Then the finalized state gives the same values, and the state root must equal the `state_root` of the header.
+//! When the node serves the bootstrap but no state (the public Ethereum endpoints refuse the debug route), the next
+//! committee comes from the node's `light_client/updates` entry for the period of the header, its branch checked against
+//! the state root of that update's attested header.
 //!
 //! A Gloas header is read like any other: the state is hashed with the Gloas layout (progressive containers) and compared with the header.
 
@@ -14,7 +17,8 @@ use crate::beacon::http::{bootstrap_unavailable, log_repaired_state};
 use crate::error::{Error, Result};
 use crate::light_client::{
     beacon_header_from_json, bootstrap_from_json, committee_hash, complete_frozen_state,
-    header_root, missing_summary_index, state_layout_at, BeaconHeader, ChainKind, StateView,
+    header_root, missing_summary_index, next_committee_from_update_json, state_layout_at,
+    BeaconHeader, ChainKind, StateView,
 };
 use crate::rpc::{HttpGet, HttpResponse};
 use alloy_primitives::B256;
@@ -211,7 +215,7 @@ fn read_state_from(
     let response = get(source, &path, "application/octet-stream")?;
     match response.status {
         200 => {}
-        404 => return Ok(None),
+        status if state_unserved(status) => return Ok(None),
         status => return Err(Error::Beacon(format!("GET {path}: status {status}"))),
     }
     let mut state = StateView::parse(&response.body, chain)?;
@@ -295,7 +299,7 @@ fn from_bootstrap(
             }
             Some(committee_hash(state.next_committee())?)
         }
-        None => None,
+        None => next_committee_from_updates(client, chain, header)?,
     };
     Ok(report(
         chain,
@@ -305,6 +309,49 @@ fn from_bootstrap(
         current,
         next,
     ))
+}
+
+/// The statuses with which a node says that it does not serve a state: 404, and 403, 405 and 501, with which the public
+/// Ethereum endpoints refuse the debug route (2026-11-25: `lodestar-mainnet.chainsafe.io` 403,
+/// `ethereum-beacon-api.publicnode.com` 501).
+fn state_unserved(status: u16) -> bool {
+    matches!(status, 403 | 404 | 405 | 501)
+}
+
+/// The hash of the next committee of the period of `header`, from the node's `light_client/updates` entry for that period,
+/// when the node serves no state. The update's attested header must lie in the same period as `header` (the next
+/// committee is fixed for the whole period), and its committee branch must verify against that header's state root.
+/// `None` when the node serves no update for the period.
+///
+/// Trust: the attested header is not tied to the checkpoint header by a proof here (its signature is not checked), so
+/// this value is only as good as the node. `script/mainnet/checkpoint.sh` therefore requires two independent nodes to
+/// agree on it.
+fn next_committee_from_updates(
+    client: &dyn HttpGet,
+    chain: ChainKind,
+    header: &BeaconHeader,
+) -> Result<Option<B256>> {
+    let spec = chain.spec();
+    let period = spec.period_at_slot(header.slot);
+    let path = format!("/eth/v1/beacon/light_client/updates?start_period={period}&count=1");
+    let response = get(client, &path, "application/json")?;
+    if response.status != 200 {
+        return Ok(None);
+    }
+    let answer: Value = serde_json::from_slice(&response.body)
+        .map_err(|error| Error::Malformed(format!("GET {path}: {error}")))?;
+    let Some(entry) = answer.as_array().and_then(|entries| entries.first()) else {
+        return Ok(None);
+    };
+    let view = next_committee_from_update_json(&entry["data"])?;
+    if spec.period_at_slot(view.attested.slot) != period {
+        return Err(Error::Beacon(format!(
+            "the update for period {period} has its attested header at slot {}, in period {}",
+            view.attested.slot,
+            spec.period_at_slot(view.attested.slot)
+        )));
+    }
+    view.verify_committee(chain).map(Some)
 }
 
 fn report(

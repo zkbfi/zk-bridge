@@ -1,0 +1,98 @@
+{
+  "_notes": [
+    "DRY RUN ONLY, local anvil forks, 2026-11-25. Never broadcast this file to a real network: its deployer is anvil's default account 0 (a public test key) and its router addresses are fake.",
+    "Made from script/mainnet/bridge.config.eth-pls.json by replacing only the deploy-time values: deployer = anvil account 0; rewardAddress = 0x1111...1111 and failedDeliveryAddress = 0x2222...2222 (fake, nobody holds them); verifier = the vendored SP1 verifier that the dry run created on each fork; deployerNonce = the nonce after that creation; checkpoints from zk-bridge-prover checkpoint.",
+    "Ethereum checkpoint (chainB.lightClient): agreed by ethereum-beacon-api.publicnode.com and lodestar-mainnet.chainsafe.io via script/mainnet/checkpoint.sh at 2026-11-25T17:20:31Z.",
+    "PulseChain checkpoint (chainA.lightClient, chainB.observation): ONE source only (pulsechain-beacon-api.publicnode.com), 2026-11-25; checkpoint.sh refuses it for mainnet because no second public PulseChain beacon API answered. See docs/mainnet-dry-run-2026-11.md.",
+    "rpcAlias ethereum and pulsechain resolve to the local anvil forks through FOUNDRY_RPC_ENDPOINTS."
+  ],
+  "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+  "chainA": {
+    "remoteChainName": "PulseChain",
+    "rpcAlias": "ethereum",
+    "chainId": "1",
+    "verifier": "0xe7ABEe48891db5Af83b15B1840D323eED4e437De",
+    "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
+    "depositCutoffTimestamp": "0",
+    "deployerNonce": "11716",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
+    "wrappedNative": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+    "deployDeliveryRouter": "true",
+    "deliveryRouter": {
+      "rewardAddress": "0x1111111111111111111111111111111111111111",
+      "failedDeliveryAddress": "0x2222222222222222222222222222222222222222"
+    },
+    "lightClient": {
+      "programVKey": "0x000854b9b72ab6bfca191c95cb131971a17a458c2faebdd216d9dbe874eb4730",
+      "genesisValidatorsRoot": "0x3357ba0018a2582aeabe4ae847aa17d50a3a99aaeb66293c01f80a83aecd0c90",
+      "slotsPerPeriod": "8192",
+      "genesisTime": "1683785555",
+      "secondsPerSlot": "10",
+      "slotsPerEpoch": "32",
+      "capellaForkEpoch": "3",
+      "capellaEra": "0",
+      "initialSlot": "11184096",
+      "initialHeaderRoot": "0x1d3bdbadf602c0484f7fec74518b4119974a9af49786ec1dae5e2289e954a673",
+      "initialSyncCommitteeHash": "0xadbde5bcb823f62b4faeeae448fcafc4154b1963156185ef28cdd352271e553f",
+      "initialNextSyncCommitteeHash": "0x41bee999b74e873b0bd74fd1a0ac3ea002ef80a815fb4fe1b5e04de281575c50"
+    },
+    "gate": {
+      "mode": "SealOnly",
+      "genesisTime": "1606824023",
+      "secondsPerSlot": "12",
+      "slotsPerEpoch": "32",
+      "genesisValidatorsRoot": "0x4b363db94e286120d76eb905340fdd4e54bfe9f06bf33ff6cf5ad27f511bfe95"
+    }
+  },
+  "chainB": {
+    "remoteChainName": "Ethereum",
+    "rpcAlias": "pulsechain",
+    "chainId": "369",
+    "verifier": "0x4f1F87d512650f32bf9949C4c5Ef37a3cc891C6D",
+    "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
+    "depositCutoffTimestamp": "0",
+    "deployerNonce": "642",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
+    "wrappedNative": "0xA1077a294dDE1B09bB078844df40758a5D0f9a27",
+    "deployDeliveryRouter": "true",
+    "deliveryRouter": {
+      "rewardAddress": "0x1111111111111111111111111111111111111111",
+      "failedDeliveryAddress": "0x2222222222222222222222222222222222222222"
+    },
+    "lightClient": {
+      "programVKey": "0x000854b9b72ab6bfca191c95cb131971a17a458c2faebdd216d9dbe874eb4730",
+      "genesisValidatorsRoot": "0x4b363db94e286120d76eb905340fdd4e54bfe9f06bf33ff6cf5ad27f511bfe95",
+      "slotsPerPeriod": "8192",
+      "genesisTime": "1606824023",
+      "secondsPerSlot": "12",
+      "slotsPerEpoch": "32",
+      "capellaForkEpoch": "194048",
+      "capellaEra": "758",
+      "initialSlot": "15733536",
+      "initialHeaderRoot": "0xd07c4f7833f22873da2b25d0becd15c64ea241df3036f732b31d1f0199c1da4f",
+      "initialSyncCommitteeHash": "0x614e5cf6a1533ebe8186b6d8f848bb25bdca38f43649f879e2db323c96c7ee67",
+      "initialNextSyncCommitteeHash": "0x0f91266be1cd1a0984fdffd2c9d6123ee6c58debcc1620af98cf467584048d3c"
+    },
+    "gate": {
+      "mode": "SealOnlyWithRegistry",
+      "genesisTime": "1683785555",
+      "secondsPerSlot": "10",
+      "slotsPerEpoch": "32",
+      "genesisValidatorsRoot": "0x3357ba0018a2582aeabe4ae847aa17d50a3a99aaeb66293c01f80a83aecd0c90"
+    },
+    "observation": {
+      "lightClientProgramVKey": "0x000854b9b72ab6bfca191c95cb131971a17a458c2faebdd216d9dbe874eb4730",
+      "observationProgramVKey": "0x00cc01bed0a69f5f40b56834cb19c6507238301ebb816806c90fd038ba42edf0",
+      "genesisValidatorsRoot": "0x3357ba0018a2582aeabe4ae847aa17d50a3a99aaeb66293c01f80a83aecd0c90",
+      "slotsPerPeriod": "8192",
+      "genesisTime": "1683785555",
+      "secondsPerSlot": "10",
+      "initialSlot": "11184096",
+      "initialHeaderRoot": "0x1d3bdbadf602c0484f7fec74518b4119974a9af49786ec1dae5e2289e954a673",
+      "initialSyncCommitteeHash": "0xadbde5bcb823f62b4faeeae448fcafc4154b1963156185ef28cdd352271e553f",
+      "initialNextSyncCommitteeHash": "0x41bee999b74e873b0bd74fd1a0ac3ea002ef80a815fb4fe1b5e04de281575c50"
+    }
+  }
+}

@@ -120,6 +120,27 @@ contract MediatorHandler is Test {
         return ACTOR_COUNT;
     }
 
+    /// @notice Gives each copy a supply far above any amount of an action, so the default forgery bound of the test
+    /// mediators (the whole supply of a copy, or the whole record of a native token, per window; `MediatorBuild`) never
+    /// holds a delivery of this world back. The bound itself is tested in `TokenMediatorBound.t.sol` and
+    /// `ForgeryBoundInvariant.t.sol`. The seed holder is no actor and never moves.
+    function seed() external {
+        address holder = address(0x5EED);
+        for (uint256 i = 0; i < _natives.length; i++) {
+            address token = _natives[i];
+            IMintable(token).mint(holder, 1e30);
+            TokenMediator mediator = homeMediator(i);
+            vm.startPrank(holder);
+            IERC20(token).approve(address(mediator), type(uint256).max);
+            mediator.relayTokens(token, holder, 1e30);
+            vm.stopPrank();
+            (MockAMB source, MockAMB destination) =
+                _homeDirection[i] == Direction.AtoB ? (ambA, ambB) : (ambB, ambA);
+            (bool ok,) = destination.deliver(source, source.sentCount() - 1);
+            require(ok, "seed delivery failed");
+        }
+    }
+
     // -------------------------------------------------------------------------------------------------- actions
 
     function relayNativeAndDeliver(uint8 tokenSeed, uint8 actorSeed, uint96 amountSeed, uint8 receiverSeed) external {
@@ -433,6 +454,7 @@ contract TokenMediatorInvariantTest is StdInvariant, MediatorFixture {
     function setUp() public override {
         _deployMediators(_noTerms(), _noTerms());
         handler = new MediatorHandler(ambA, ambB, mediatorA, mediatorB);
+        handler.seed();
         targetContract(address(handler));
         bytes4[] memory selectors = new bytes4[](10);
         selectors[0] = MediatorHandler.relayNativeAndDeliver.selector;
@@ -529,7 +551,7 @@ contract TokenMediatorInvariantTest is StdInvariant, MediatorFixture {
         assertEq(handler.failedDeliveries(), 0);
         assertEq(handler.relayValueMismatches(), 0);
         assertEq(handler.inFlight(0), 0, "nothing is in flight at rest");
-        assertEq(mediatorA.mediatorBalance(handler.nativeAt(0)), 250 ether, "the release left the record");
+        assertEq(mediatorA.mediatorBalance(handler.nativeAt(0)), 1e30 + 250 ether, "the release left the record (and the seed)");
 
         // The token that charges a fee on transfer and the token on chain B.
         handler.relayNativeAndDeliver(1, 2, 70 ether, 0);

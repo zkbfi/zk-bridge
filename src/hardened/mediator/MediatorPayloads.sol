@@ -72,14 +72,15 @@ interface IMediatorHandlers {
 }
 
 /// @title MediatorPayloads
-/// @notice The messages that `TokenMediator` sends to the mediator on the other chain, and the reading of the ERC-677
-/// data of a transfer. It reads the name, the symbol and the decimals of a native token for its first message
-/// (`TokenReader`).
+/// @notice The messages that `TokenMediator` sends to the mediator on the other chain, the reading of the ERC-677
+/// data of a transfer (an internal function, compiled into the mediator), and the receiving side under the forgery
+/// bound: the admission of a release, the queue and every payout (`deliverRelease`, `payQueue`). It reads the name, the
+/// symbol and the decimals of a native token for its first message (`TokenReader`).
 /// @dev An external library, linked into `TokenMediator`, so that the creation of the mediator stays under the
 /// per-transaction gas cap of EIP-7825 (16,777,216). It has no owner and no storage, and its address is fixed in the
 /// bytecode of the mediator, so the mediator stays immutable. On the sending side it builds every message; on the
-/// receiving side only the first message of a token calls it, to deploy the copy (`copyOrDeploy`). A relay with a call
-/// always carries `callbackGas` after `data`.
+/// receiving side every release runs through it, in the storage of the mediator (the bound and the queue are `storage`
+/// arguments). A relay with a call always carries `callbackGas` after `data`.
 library MediatorPayloads {
     /// @notice The record of a native token in `TokenMediator`, in one storage slot.
     /// @param balance What the mediator owes to the other chain in this token.
@@ -404,8 +405,8 @@ library MediatorPayloads {
         uint256 remaining = entry.remaining;
         uint256 left = _openWindow(b, native, bound, remaining);
         uint256 counted = left < remaining ? left : remaining;
-        if (counted == 0) return (release, false);
         b.allowanceLeft = left - counted;
+        if (counted == 0) return (release, false);
         remaining -= counted;
         entry.remaining = remaining;
         release.recipient = entry.recipient;
@@ -455,9 +456,16 @@ library MediatorPayloads {
         address token = bound.token;
         uint256 value = request.value;
         if (!bound.bridged) _lowerRecord(native[token], value);
+        // A callback reports what arrived, not what the message names (HB-07): a native token may take a cut on the way.
+        bool measure = !bound.bridged && request.withCall && request.recipient.code.length != 0;
+        bool known;
+        uint256 balanceBefore;
+        if (measure) (known, balanceBefore) = _balanceOf(token, request.recipient);
         if (_tryRelease(bound.bridged, token, request.recipient, value)) {
             emit TokensBridged(token, request.recipient, value, request.messageId);
-            if (request.withCall) _callback(token, request);
+            if (!request.withCall) return;
+            if (measure) request.value = _arrived(token, request.recipient, known, balanceBefore, value);
+            _callback(token, request);
             return;
         }
         if (queuedRest) {
@@ -466,6 +474,41 @@ library MediatorPayloads {
             value += rest;
         }
         emit ReleaseFailed(token, request.recipient, value, request.messageId);
+    }
+
+    /// @dev What a native release added to the balance of `recipient`, at most `value`. A copy is minted by its own
+    /// `BridgedToken`, so it arrives whole and is not measured. A balance that the token does not report (a revert, or
+    /// an answer shorter than 32 bytes) counts as nothing arrived: the callback then reports 0 and the tokens stay with
+    /// the recipient. It never reports more than arrived, so a recipient that pays from its balance (`DeliveryRouter`)
+    /// cannot pay this delivery from tokens that other deliveries left there. For a queued release with a call the
+    /// measure is taken around the one transfer of its whole value, when the entry is complete.
+    function _arrived(address token, address recipient, bool knownBefore, uint256 balanceBefore, uint256 value)
+        private
+        view
+        returns (uint256)
+    {
+        (bool knownAfter, uint256 balanceAfter) = _balanceOf(token, recipient);
+        if (!knownBefore || !knownAfter || balanceAfter <= balanceBefore) return 0;
+        uint256 arrived = balanceAfter - balanceBefore;
+        return arrived < value ? arrived : value;
+    }
+
+    /// @dev `balanceOf(account)` of a token, read without copying more than 32 bytes of the answer. A failed read that
+    /// used up its gas reverts with `ReleaseOutOfGas`, so an executor cannot turn a lack of gas into a report of 0.
+    /// @return known Whether the token answered with at least 32 bytes.
+    function _balanceOf(address token, address account) private view returns (bool known, uint256 amount) {
+        uint256 gasBefore = gasleft();
+        bytes4 selector = IERC20.balanceOf.selector;
+        assembly ("memory-safe") {
+            mstore(0x00, selector)
+            mstore(0x04, and(account, shr(96, not(0))))
+            // The call runs first: Yul evaluates the arguments of `and` from right to left, so a `returndatasize()` in
+            // the same expression would read the answer of the call before this one.
+            let answered := staticcall(gas(), token, 0x00, 0x24, 0x00, 0x20)
+            known := and(answered, gt(returndatasize(), 31))
+            amount := mload(0x00)
+        }
+        if (!known) _revertIfOutOfGas(token, gasBefore, 0);
     }
 
     function _lowerRecord(NativeRecord storage record, uint256 value) private {
@@ -542,7 +585,8 @@ library MediatorPayloads {
         return _allowanceOf(_base(native, bound), bound, type(uint256).max);
     }
 
-    /// @dev The allowance left in the current window. A new window takes a snapshot: `shareBps` of the record of a
+    /// @dev The allowance left in the current window. Every caller writes `allowanceLeft` with what it counted, so this
+    /// function writes only the window. A new window takes a snapshot: `shareBps` of the record of a
     /// native token, or of the supply of a bridged copy, rounded up. A copy with no supply allows `firstValue`, the
     /// release that opens the window.
     function _openWindow(
@@ -553,10 +597,8 @@ library MediatorPayloads {
     ) private returns (uint256) {
         uint64 current = _windowPlusOne(bound);
         if (b.windowPlusOne == current) return b.allowanceLeft;
-        uint256 allowance = _allowanceOf(_base(native, bound), bound, firstValue);
         b.windowPlusOne = current;
-        b.allowanceLeft = allowance;
-        return allowance;
+        return _allowanceOf(_base(native, bound), bound, firstValue);
     }
 
     function _windowPlusOne(Bound memory bound) private view returns (uint64) {

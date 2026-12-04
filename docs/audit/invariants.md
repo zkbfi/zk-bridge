@@ -204,11 +204,11 @@ For each native token: balance = record + failed releases + plain transfers. For
 
 ### D4. A release that lacked gas reverts and waits; a release refused with gas to spare is final
 
-A token transfer gets the gas left minus `TRANSFER_GAS_RESERVE` (60,000) and at most 32 bytes of return data. The mint and the flow limiter get all the gas. A call that fails after it used up its gas reverts the delivery with `ReleaseOutOfGas`, so the message stays `NotDelivered` (C6) and runs again with more gas. A call that fails with gas to spare is a refusal: `ReleaseFailed`, final, nothing paid and nothing payable later.
+A token transfer gets the gas left minus `TRANSFER_GAS_RESERVE` (60,000) and at most 32 bytes of return data. The mint gets all the gas. A call that fails after it used up its gas reverts the delivery with `ReleaseOutOfGas`, so the message stays `NotDelivered` (C6) and runs again with more gas. A call that fails with gas to spare is a refusal: `ReleaseFailed`, final, nothing paid and nothing payable later.
 
 | Enforced | Tests |
 |---|---|
-| `TokenMediator.sol` (`TRANSFER_GAS_RESERVE` at line 119, `ReleaseOutOfGas`, release path) | `mediator/TokenMediatorInvariant.t.sol` `invariant_noDeliveryFails`; `mediator/TokenMediatorHostileGas.t.sol` `test_aTokenThatBurnsAllItsGasKeepsItsReleaseWaiting`, `test_aHeavyTokenIsPaidWhenTheExecutorBringsTheGas`, `test_aTokenThatRevertsOnEveryTransferEndsWithAFailedRelease`, `test_aBlockedRecipientEndsWithAFailedRelease`; `mediator/TokenMediatorStarvation.t.sol` `test_aStarvedTransferAlwaysRevertsTheDelivery`, `test_aStarvedMintAlwaysRevertsTheDelivery`, `test_aStarvedLimiterAlwaysRevertsTheDelivery`; `mediator/TokenMediatorDeployGas.t.sol` `test_aNineThousandByteNameRelaysAndDeploys`, `test_aFiveThousandByteNameDeploysThroughTheRealBridge` |
+| `TokenMediator.sol` (`TRANSFER_GAS_RESERVE` at line 119, `ReleaseOutOfGas`, release path) | `mediator/TokenMediatorInvariant.t.sol` `invariant_noDeliveryFails`; `mediator/TokenMediatorHostileGas.t.sol` `test_aTokenThatBurnsAllItsGasKeepsItsReleaseWaiting`, `test_aHeavyTokenIsPaidWhenTheExecutorBringsTheGas`, `test_aTokenThatRevertsOnEveryTransferEndsWithAFailedRelease`, `test_aBlockedRecipientEndsWithAFailedRelease`; `mediator/TokenMediatorStarvation.t.sol` `test_aStarvedTransferAlwaysRevertsTheDelivery`, `test_aStarvedMintAlwaysRevertsTheDelivery`; `mediator/TokenMediatorDeployGas.t.sol` `test_aNineThousandByteNameRelaysAndDeploys`, `test_aFiveThousandByteNameDeploysThroughTheRealBridge` |
 
 ### D4a. A callback gets exactly the callback gas that its sender stated, or the delivery reverts; every stated callback gas is deliverable
 
@@ -229,6 +229,30 @@ The mediator's one gas number is the callback gas of a relay with a call (`relay
 | Enforced | Tests |
 |---|---|
 | `BridgedToken.sol` `permit` | `mediator/BridgedToken.t.sol` `test_aPermitCannotBeReplayed`, `test_anExpiredPermitIsRefused`, `test_aPermitSignedByAnotherKeyIsRefused`, `test_aPermitWithTheMalleableTwinOfASignatureIsRefused`, `test_aPermitFromAnOwnerWithTheZeroAddressSignerIsRefused`, `test_theDomainSeparatorFollowsTheStandard` |
+
+### D7. A window never counts more than its allowance (forgery bound) — built on branch, not audited, not deployed
+
+Per token, what a window pays at once or counts against a queued entry is at most `boundShareBps` of the record (native) or of the supply (copy) at the window's first release, rounded up; a copy with no supply allows the release that opens the window. A new release waits behind any queue. A release with a call moves its whole value once, when complete.
+
+| Enforced | Tests |
+|---|---|
+| `MediatorPayloads.sol` `deliverRelease`, `payQueue`, `_admit`, `_takeHead`, `_openWindow`, `_allowanceOf`; `TokenMediator.sol` `releaseQueued`, the constructor (`InvalidBound`) | `invariant/ForgeryBoundInvariant.t.sol` `invariant_aWindowNeverCountsMoreThanItsAllowance`; `mediator/TokenMediatorBound.t.sol` (all 21); `ForgedMessageMutants.t.sol` `test_B1_withoutTheEmitterCheck_aLookalikeLogIsBoundedBehindAnHonestRelease`, `test_B1b_withoutTheEmitterCheck_withNoQueueTheForgeryTakesOneAllowance`, `test_B2_withoutTheTrieHashLink_anInventedReceiptIsBoundedBehindAnHonestRelease`, `test_B3_withoutTheBlockHashPositionRule_graffitiIsBoundedBehindAnHonestRelease` (a forgery through a mutant bridge takes at most one allowance in the first window, behind honest entries) |
+
+### D8. The queue is backed: sum of queue <= mediatorBalance — built on branch, not audited, not deployed
+
+`mediatorBalance` keeps what the queue owes until it is paid; a new native release is checked against `mediatorBalance - queuedTotal`.
+
+| Enforced | Tests |
+|---|---|
+| `MediatorPayloads.sol` `_admit` (`InsufficientMediatorBalance`), `_pay`, `_dropHead` | `invariant/ForgeryBoundInvariant.t.sol` `invariant_theQueueIsBackedByTheRecord`; `mediator/TokenMediatorBound.t.sol` `test_native_aReleaseCannotTakeWhatTheQueueOwes` |
+
+### D9. No queued entry is paid twice, and releases cannot nest — built on branch, not audited, not deployed
+
+An entry leaves the queue before it is paid; handlers and `releaseQueued` share one release guard (`ReleaseInProgress`), and `releaseQueued` is refused during a pull (`HandlerDuringTransfer`).
+
+| Enforced | Tests |
+|---|---|
+| `MediatorPayloads.sol` `_takeHead`; `TokenMediator.sol` `_enterRelease` | `invariant/ForgeryBoundInvariant.t.sol` `invariant_noReleaseIsPaidTwice`; `mediator/TokenMediatorBound.t.sol` `test_guard_aCallbackThatExecutesAMessageGetsCallbackFailedAndTheMessageStaysDeliverable`, `test_guard_aHandlerCallbackCannotPayTheQueue`, `test_guard_releaseQueuedIsRefusedDuringAPull`; `mediator/DeliveryRouterReentry.t.sol` |
 
 ## E. Delivery router
 

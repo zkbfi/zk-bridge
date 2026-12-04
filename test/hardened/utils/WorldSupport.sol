@@ -142,6 +142,8 @@ abstract contract WorldSupport is GateSupport, DynamicProofs {
         uint256 before = gasleft();
         destination.executeMessage(transit.proof);
         transit.gasUsed = before - gasleft();
+        // And after it, so a delivery that the test then runs by another path (a router) starts a new window too.
+        vm.warp(block.timestamp + 1);
     }
 
     /// @notice The message of the first `UserRequestForAffirmation` log that `emitter` emitted in `recorded`, decoded.
