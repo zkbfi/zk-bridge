@@ -513,10 +513,19 @@ contract BridgeWorldTest is WorldSupport {
         assertEq(BridgedToken(copy).balanceOf(recipient), value, "plain execution pays no fee");
     }
 
+    /// @dev Moves the clock one second, so the delivery that follows counts its mint into a word of the copy's inflow
+    /// ring (`MediatorPayloads.TokenBound.inflows`, 8 words, one per one-second window of the test bound) that no mint
+    /// wrote before: the deliveries before it all fell 8 or 16 seconds apart, on one word. The first write of a word
+    /// is from zero, about 17,100 gas dearer than a later one, and a real token meets it in each of its first 8 windows
+    /// with a mint, so the gas figures take this, the worst case.
+    function _ontoAFreshInflowWord() internal {
+        vm.warp(block.timestamp + 1);
+    }
+
     /// @dev The default delivery gas of the explorer indexer (`EXPLORER_DEFAULT_DELIVERY_GAS`,
     /// `explorer/data/src/delivery-cost-settings.ts`). It is the figure that a fee suggestion uses while no delivery
     /// has been measured, so while the first deliveries run.
-    uint256 internal constant EXPLORER_DEFAULT_DELIVERY_GAS = 600_000;
+    uint256 internal constant EXPLORER_DEFAULT_DELIVERY_GAS = 650_000;
 
     /// Claim: the default delivery gas of the explorer covers the first delivery transaction through the delivery
     /// router, the costliest delivery of the common kind. Shows: the gas that the receipt of that transaction would
@@ -546,6 +555,7 @@ contract BridgeWorldTest is WorldSupport {
             alice, address(router), 100 ether, _directorData(makeAddr("fresh recipient"), 0, 10 ether, 1 ether)
         );
         Transit memory transit = _proveForB(recorded);
+        _ontoAFreshInflowWord();
         vm.chainId(CHAIN_B);
         vm.prank(bob, bob);
         router.executeMessage(transit.proof);
@@ -662,6 +672,7 @@ contract BridgeWorldTest is WorldSupport {
         vm.txGasPrice(1 gwei);
         (Vm.Log[] memory recorded,) = _relayFromA(alice, makeAddr("fresh plain recipient"), 100 ether);
         Transit memory transit = _proveForB(recorded);
+        _ontoAFreshInflowWord();
         vm.chainId(CHAIN_B);
         vm.prank(bob, bob);
         bridgeB.executeMessage(transit.proof);

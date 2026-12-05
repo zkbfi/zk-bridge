@@ -30,7 +30,7 @@ contract DeliveryRouterGasTest is MediatorFixture {
     /// 35,020 gas at 4 gas a zero byte and 16 gas any other byte.
     uint256 internal constant PROOF_CALLDATA_GAS = 35_020;
     /// @dev The default delivery gas of the explorer indexer (`EXPLORER_DEFAULT_DELIVERY_GAS`).
-    uint256 internal constant EXPLORER_DEFAULT_DELIVERY_GAS = 600_000;
+    uint256 internal constant EXPLORER_DEFAULT_DELIVERY_GAS = 650_000;
 
     MockERC20 internal tokenB;
     DeliveryRouter internal router;

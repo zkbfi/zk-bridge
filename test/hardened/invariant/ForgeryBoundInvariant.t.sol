@@ -180,6 +180,12 @@ contract ForgeryBoundHandler is Test {
         vm.warp(block.timestamp + bound(secondsAhead, 1, 3 days));
     }
 
+    /// @notice Moves on by 1 to 9 whole windows, so inflows land exactly 7, 8 or 9 windows apart (the edges of the
+    /// ring of inflow words) more often than random seconds would put them.
+    function waitWindows(uint256 windows) external sampled {
+        vm.warp(block.timestamp + bound(windows, 1, MATURITY_WINDOWS + 2) * WINDOW);
+    }
+
     // ---------------------------------------------------------------- reads
 
     /// @notice The sum of what no window has counted yet, over the queue of `which`.
@@ -288,7 +294,7 @@ contract ForgeryBoundInvariantTest is StdInvariant, Test {
     function setUp() public {
         handler = new ForgeryBoundHandler();
         targetContract(address(handler));
-        bytes4[] memory selectors = new bytes4[](10);
+        bytes4[] memory selectors = new bytes4[](11);
         selectors[0] = ForgeryBoundHandler.lock.selector;
         selectors[1] = ForgeryBoundHandler.lock.selector;
         selectors[2] = ForgeryBoundHandler.release.selector;
@@ -299,6 +305,7 @@ contract ForgeryBoundInvariantTest is StdInvariant, Test {
         selectors[7] = ForgeryBoundHandler.payQueue.selector;
         selectors[8] = ForgeryBoundHandler.burnCopy.selector;
         selectors[9] = ForgeryBoundHandler.wait.selector;
+        selectors[10] = ForgeryBoundHandler.waitWindows.selector;
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
     }
 

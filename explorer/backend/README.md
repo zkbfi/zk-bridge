@@ -501,12 +501,12 @@ was in a previous hour"):
   the frontend's automatic maximum, 1% of the amount**, and such a message makes its batch pay, so the batch proves at
   its finality (owner, 2026-11-09: "yes, deliver straight away"); a smaller tip counts nothing. Its **cost** is the proof
   (`PROOF_COST_USD`, $0.025) plus the delivery gas of each message on the destination (`deliveryGasUsd` at the newest
-  base fee, the chain's minimum tip and the **delivery gas**), times `profitMargin`. The delivery gas is **520,000** (the
-  start figure of `deploy/gas-defaults.json`; forge measures a plain token delivery to a new recipient that opens a
-  window of the forgery bound at 506,383 gas, 2026-12-05) until the destination chain's recent
+  base fee, the chain's minimum tip and the **delivery gas**), times `profitMargin`. The delivery gas is **540,000** (the
+  start figure of `deploy/gas-defaults.json`; forge measures a plain token delivery to a new recipient in the worst
+  case of the forgery bound at 523,483 gas, 2026-12-05) until the destination chain's recent
   deliveries are known: from **10 recorded deliveries through the delivery router** on, it is their **90th percentile**
   (the newest 200 receipts, read from the chain indexer's `GET /api/delivery-cost?chainId=`, kind `token_callback`),
-  above or below 520,000. The log line `watch_delivery_gas` names the source (`start` or `measured`), the figure and the
+  above or below 540,000. The log line `watch_delivery_gas` names the source (`start` or `measured`), the figure and the
   sample count whenever they change; an unreadable indexer gives the start figure and a `watch_delivery_gas_unreadable`
   warning. The
   runner that delivers is not paid by us: "pays" means the fee address's take covers our costs. Dollars are integers
@@ -909,7 +909,7 @@ Each step: `situation` (`since`, `behindSeconds`, `waitingTransfers`, `blocks` (
 stranding deadline of a light client, or 64 periods after the registry light client's head), `layoutRows`,
 `activeVersion`, `recordedVersion`), `constraints` (`finality` `{ finalizedSlot, nextAt }`; `gpu` `{ warmMs, coldMs,
 workerWarm, budgetUsd, spentUsd, leftUsd }`; `job` to join; `proofReady`; `posting` `{ gas, gasSource, gasPriceWei,
-costWei }` with the gas simulated when a proof is ready, else the runner's fallback: 337,000 for an update, 600,000 for a
+costWei }` with the gas simulated when a proof is ready, else the runner's fallback: 337,000 for an update, 650,000 for a
 delivery; `after`) and `fallback` `{ by, at }`. A worker is warm while a warm-up session is ready, or for the endpoint's
 idle timeout after the last proof. Reads count toward the 60 reads a minute of the pipeline reads (their own counter).
 

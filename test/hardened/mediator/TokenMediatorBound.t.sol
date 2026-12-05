@@ -921,6 +921,47 @@ contract TokenMediatorBoundTest is MediatorFixture {
         assertEq(mediatorA.allowanceRemaining(_token()), 180 ether, "M + 16: all of it counts");
     }
 
+    /// Claim: the ring holds 8 distinct words, so an inflow of window m is still young in window m + 7 even when window
+    /// m + 7 records an inflow of its own. Shows: a matured pool of 1,000; 500 locked in window m and 300 in window
+    /// m + 7: in m + 7 the allowance is 100 (both young), in m + 8 it is 150 (the 500 counts, the 300 is young). A ring
+    /// of 7 words would let the 300 overwrite the 500 in m + 7 and allow 150 there. Matters: the length of the ring is
+    /// K + 1; one word less over-allows.
+    function test_minBase_theRingHoldsEightWindowsSoWindowMPlusSevenKeepsWindowM() public {
+        _lock(1_000 ether);
+        uint256 m = block.timestamp / WINDOW;
+        _lockNow(500 ether);
+        vm.warp((m + 7) * WINDOW);
+        _lockNow(300 ether);
+        assertEq(mediatorA.allowanceRemaining(_token()), 100 ether, "m + 7: the 500 and the 300 are young");
+        vm.warp((m + 8) * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(_token()), 150 ether, "m + 8: the 500 counts");
+    }
+
+    /// Claim: young inflow is gross, not net, so a round trip (lock, then the same amount released back) keeps its
+    /// amount young for 8 windows after it left; an attacker who cycles the whole allowance every window holds the base
+    /// down, and never raises it. Shows: a matured pool of 1,000 that nobody else touches; for 40 windows mallory takes
+    /// the whole allowance of the window (a release to her) and locks it straight back. Every window's allowance stays
+    /// at most 10% of the 1,000 the pool really holds, and it settles at 10% of 1,000 / (1 + 7 x 0.1), about 58.8 (the
+    /// locks of the 7 windows before are young when a window opens). Matters: the cycling throttles honest throughput;
+    /// it never over-allows.
+    function test_minBase_aRoundTripStaysYoungAndNeverRaisesTheAllowance() public {
+        _lock(1_000 ether);
+        address mallory = makeAddr("mallory");
+        vm.prank(mallory);
+        tokenA.approve(address(mediatorA), type(uint256).max);
+        uint256 allowance;
+        for (uint256 w = 0; w < 40; w++) {
+            _nextWindow();
+            allowance = mediatorA.allowanceRemaining(_token());
+            assertLe(allowance, _share(1_000 ether), "never above the share of what the pool really holds");
+            assertEq(mediatorA.mediatorBalance(_token()), 1_000 ether, "the round trips leave the pool as it was");
+            _release(_token(), mallory, allowance);
+            vm.prank(mallory);
+            mediatorA.relayTokens(address(tokenA), mallory, allowance);
+        }
+        assertApproxEqAbs(allowance, 58.82 ether, 0.1 ether, "10% of 1,000 / 1.7");
+    }
+
     /// Claim: a slot left stale for a multiple of 65,536 windows may read as young, which only lowers the base. Shows:
     /// 1,000 locked in window L, nothing until window L + 65,536: the allowance is 0 there (the word reads as young)
     /// and 100 in the window after next 7 more. Matters: the 16-bit window tag errs on the safe side.

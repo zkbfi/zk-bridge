@@ -9,8 +9,8 @@
  * cannot be valued: its tip pays when it is at least the frontend's automatic maximum (1% of the amount), and such a
  * message makes its batch pay (owner, 2026-11-09: "yes, deliver straight away"). A smaller tip counts nothing.
  *
- * The gas of one delivery is `dependencies.deliveryGas` (`delivery-gas.ts`): 520,000 (`deploy/gas-defaults.json`; forge
- * measures 506,383 for a plain token delivery to a new recipient that opens a window of the forgery bound, 2026-12-05) until the indexer has 10 recorded deliveries through the router on the destination chain, then
+ * The gas of one delivery is `dependencies.deliveryGas` (`delivery-gas.ts`): 540,000 (`deploy/gas-defaults.json`; forge
+ * measures 523,483 for a plain token delivery to a new recipient in the worst case of the forgery bound, 2026-12-05) until the indexer has 10 recorded deliveries through the router on the destination chain, then
  * their 90th percentile.
  *
  * The runner that delivers is not paid by the backend: "pays" means the fee address's take covers our costs.
@@ -62,7 +62,7 @@ export type EconomicsDependencies = {
   readonly destinationBaseFee: () => Promise<bigint>;
   /**
    * The gas one delivery is counted at (`delivery-gas.ts`): the measured 90th percentile of recent deliveries on the
-   * destination chain, or the 520,000 start figure of `deploy/gas-defaults.json` until there are enough of them.
+   * destination chain, or the 540,000 start figure of `deploy/gas-defaults.json` until there are enough of them.
    * A message has no gas limit of its own, so the cost of its delivery is this estimate.
    */
   readonly deliveryGas: () => Promise<bigint>;
