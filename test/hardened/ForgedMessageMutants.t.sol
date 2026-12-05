@@ -6,6 +6,7 @@ import {BeaconProofVerifier} from "../../src/hardened/BeaconProofVerifier.sol";
 import {MessageBridge} from "../../src/hardened/MessageBridge.sol";
 import {SSZ} from "../../src/hardened/SSZ.sol";
 import {TokenMediator} from "../../src/hardened/mediator/TokenMediator.sol";
+import {MATURITY_WINDOWS} from "../../src/hardened/mediator/MediatorPayloads.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
 import {MessageFixtures} from "./utils/MessageFixtures.sol";
 import {ReceiptBuilder} from "./utils/ReceiptBuilder.sol";
@@ -87,10 +88,10 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         _matureDeposits();
     }
 
-    /// @dev Moves to the start of the window after next, so every deposit so far is a full window old and counts toward
-    /// the base of the bound (a deposit younger than that does not).
+    /// @dev Moves to the start of the 8th window from now, so every deposit so far is 7 full windows old and counts
+    /// toward the base of the bound (a deposit younger than that does not).
     function _matureDeposits() internal {
-        vm.warp((block.timestamp / BOUND_WINDOW + 2) * BOUND_WINDOW);
+        vm.warp((block.timestamp / BOUND_WINDOW + MATURITY_WINDOWS + 1) * BOUND_WINDOW);
     }
 
     /// @dev The forged message: "mediator on chain A says: release all `LOCKED` tokens to the attacker".

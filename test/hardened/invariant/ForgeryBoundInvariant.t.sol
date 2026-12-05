@@ -14,8 +14,12 @@ import {MockAMB} from "../mediator/utils/MediatorSupport.sol";
 /// @dev The model of the allowance is the handler's own, kept from its own books, not read from the mediator: what was
 /// locked and paid out of the native token, what was counted and burned of the copy, and the inflow of each window (the
 /// locks of the native token, the counts of the copy). The matured base of a window is what the books hold less the
-/// inflow of that window and of the window before, at least zero. The only thing the handler reads from the mediator is
-/// what each action counted (the release value less what its queue entries still wait for), which is what it checks.
+/// inflow of that window and of the 7 windows before (K = 7, decision of 2026-12-04), at least zero. Beside it the
+/// handler checks the owner's words as written, "smallest matured base over the last 7 windows": before every action it
+/// samples the base with the earlier one-window lag (the books less the inflow of the window and the one before), and a
+/// window may count no more than the share of the smallest sample of that window (up to its opening) and of the 6
+/// windows before. The only thing the handler reads from the mediator is what each action counted (the release value
+/// less what its queue entries still wait for), which is what it checks.
 contract ForgeryBoundHandler is Test {
     uint256 public constant SHARE_BPS = 1_000;
     uint256 public constant WINDOW = 1 days;
@@ -23,9 +27,17 @@ contract ForgeryBoundHandler is Test {
     /// @dev The native token on the other chain whose copy the mediator mints.
     address public constant REMOTE_TOKEN = address(0xC0FFEE);
 
+    /// @dev K: an inflow counts toward the base once it is this many full windows old.
+    uint256 public constant MATURITY_WINDOWS = 7;
+
     /// @dev The books and the model of one token.
     struct Model {
         mapping(uint256 window => uint256) inflow;
+        /// @dev One plus the smallest one-window-lag base sampled in a window (zero: no sample).
+        mapping(uint256 window => uint256) sampleMinPlusOne;
+        uint256 literalMin;
+        bool literalKnown;
+        bool literalViolated;
         uint256 window;
         bool open;
         uint256 base;
@@ -80,9 +92,20 @@ contract ForgeryBoundHandler is Test {
         return (_nativeModel.violated, _copyModel.violated);
     }
 
+    function literalViolated() external view returns (bool nativeOver, bool copyOver) {
+        return (_nativeModel.literalViolated, _copyModel.literalViolated);
+    }
+
+    /// @dev Samples both tokens before every action (see the contract's notes).
+    modifier sampled() {
+        _sample(_nativeModel, _nativeBooks());
+        _sample(_copyModel, copyCounted - copyBurned);
+        _;
+    }
+
     // ---------------------------------------------------------------- actions
 
-    function lock(uint256 amount) external {
+    function lock(uint256 amount) external sampled {
         amount = bound(amount, 1, 1e24);
         token.mint(alice, amount);
         vm.prank(alice);
@@ -91,7 +114,7 @@ contract ForgeryBoundHandler is Test {
         _nativeModel.inflow[_now()] += amount;
     }
 
-    function release(uint256 seed, bool withCall) external {
+    function release(uint256 seed, bool withCall) external sampled {
         uint256 available = mediator.mediatorBalance(address(token)) - mediator.queuedTotal(address(token));
         if (available == 0) return;
         uint256 value = bound(seed, 1, available);
@@ -107,7 +130,7 @@ contract ForgeryBoundHandler is Test {
         _count(_nativeModel, books, value + before - uncounted(address(token)), false);
     }
 
-    function mintCopy(uint256 seed, bool withCall) external {
+    function mintCopy(uint256 seed, bool withCall) external sampled {
         uint256 value = bound(seed, 1, 1e24);
         address recipient = address(uint160(0x200000 + copyRecipients.length));
         copyRecipients.push(recipient);
@@ -127,7 +150,7 @@ contract ForgeryBoundHandler is Test {
         _count(_copyModel, books, value + before - uncounted(copy), true);
     }
 
-    function payQueue(uint256 maxEntries, bool ofCopy) external {
+    function payQueue(uint256 maxEntries, bool ofCopy) external sampled {
         maxEntries = bound(maxEntries, 1, 5);
         address which = ofCopy ? copy : address(token);
         if (which == address(0)) return;
@@ -139,7 +162,7 @@ contract ForgeryBoundHandler is Test {
     }
 
     /// @notice A holder of the copy bridges part of it back: the mediator burns it.
-    function burnCopy(uint256 who, uint256 amount) external {
+    function burnCopy(uint256 who, uint256 amount) external sampled {
         if (copyRecipients.length == 0) return;
         address holder = copyRecipients[bound(who, 0, copyRecipients.length - 1)];
         uint256 held = MockERC20(copy).balanceOf(holder);
@@ -153,7 +176,7 @@ contract ForgeryBoundHandler is Test {
         copyBurned += amount;
     }
 
-    function wait(uint256 secondsAhead) external {
+    function wait(uint256 secondsAhead) external sampled {
         vm.warp(block.timestamp + bound(secondsAhead, 1, 3 days));
     }
 
@@ -184,10 +207,30 @@ contract ForgeryBoundHandler is Test {
         return block.timestamp / WINDOW;
     }
 
+    /// @dev The base with the one-window lag of the amendment before this one, kept as the smallest per window.
+    function _sample(Model storage model, uint256 books) internal {
+        uint256 current = _now();
+        uint256 young = model.inflow[current] + (current == 0 ? 0 : model.inflow[current - 1]);
+        uint256 base = books > young ? books - young : 0;
+        uint256 stored = model.sampleMinPlusOne[current];
+        if (stored == 0 || base + 1 < stored) model.sampleMinPlusOne[current] = base + 1;
+    }
+
+    /// @dev The smallest sample of the current window and of the 6 windows before; `known` is false with no sample.
+    function _literalMin(Model storage model) internal view returns (uint256 smallest, bool known) {
+        uint256 current = _now();
+        for (uint256 i = 0; i < MATURITY_WINDOWS && i <= current; i++) {
+            uint256 stored = model.sampleMinPlusOne[current - i];
+            if (stored == 0) continue;
+            if (!known || stored - 1 < smallest) smallest = stored - 1;
+            known = true;
+        }
+    }
+
     /// @dev Adds what an action counted to its window and checks it. The base of a window is taken from the books as
     /// they stood right before the first action that counted anything in it: the books less the inflow of this window
-    /// and of the window before, at least zero. (Within a window the books only fall, less young inflow: a payout or a
-    /// burn lowers them, and a lock or a count is young. An action before that counted nothing had an allowance of
+    /// and of the 7 windows before, at least zero. (Within a window the books only fall, less young inflow: a payout or
+    /// a burn lowers them, and a lock or a count is young. An action before that counted nothing had an allowance of
     /// zero, after which the window counts nothing.) A window may count at most the share of that base, rounded up; a
     /// copy that held nothing then may count one action, of any size, and nothing else.
     function _count(Model storage model, uint256 booksBefore, uint256 counted, bool isCopy) internal {
@@ -196,8 +239,12 @@ contract ForgeryBoundHandler is Test {
         if (!model.open || model.window != current) {
             model.open = true;
             model.window = current;
-            uint256 young = model.inflow[current] + (current == 0 ? 0 : model.inflow[current - 1]);
+            uint256 young;
+            for (uint256 i = 0; i <= MATURITY_WINDOWS && i <= current; i++) {
+                young += model.inflow[current - i];
+            }
             model.base = booksBefore > young ? booksBefore - young : 0;
+            (model.literalMin, model.literalKnown) = _literalMin(model);
             model.empty = booksBefore == 0;
             model.counted = 0;
             model.countingActions = 0;
@@ -214,6 +261,10 @@ contract ForgeryBoundHandler is Test {
         }
         // The share of the base, plus one for the rounding up.
         if (model.counted > model.base * SHARE_BPS / 10_000 + 1) model.violated = true;
+        // The owner's words: the share of the smallest matured base over the last 7 windows.
+        if (model.literalKnown && model.counted > model.literalMin * SHARE_BPS / 10_000 + 1) {
+            model.literalViolated = true;
+        }
     }
 
     function _execute(bytes memory call, uint256 salt) internal {
@@ -254,12 +305,22 @@ contract ForgeryBoundInvariantTest is StdInvariant, Test {
     /// Claim: what a window counts for a token (paid at once, or counted against a queued entry) never passes the share
     /// of that window's matured base, plus 1 for the rounding up. The base comes from the handler's own books: the
     /// native token's locks less what reached its recipients, or the copy's counts less its burns, less the inflow of
-    /// this window and of the window before. A copy that held nothing counts one release whole and nothing else in that
-    /// window. Matters: the bound itself, with the maturity rule, checked against a model that is not the code.
+    /// this window and of the 7 windows before. A copy that held nothing counts one release whole and nothing else in
+    /// that window. Matters: the bound itself, with the maturity rule, checked against a model that is not the code.
     function invariant_aWindowNeverCountsMoreThanTheShareOfItsMaturedBase() public view {
         (bool nativeOver, bool copyOver) = handler.violated();
         assertFalse(nativeOver, "the native token counted more than the model allows");
         assertFalse(copyOver, "the copy counted more than the model allows");
+    }
+
+    /// Claim: what a window counts never passes the share of the smallest matured base over the last 7 windows, in the
+    /// owner's words of 2026-12-04: the smallest of the one-window-lag bases sampled before every action in the window
+    /// (up to the window's opening) and in the 6 windows before. A copy that held nothing is excepted as above.
+    /// Matters: the rule as built (inflows count once 7 full windows old) is never above the rule as the owner said it.
+    function invariant_aWindowNeverCountsMoreThanTheShareOfTheSmallestBaseOverSevenWindows() public view {
+        (bool nativeOver, bool copyOver) = handler.literalViolated();
+        assertFalse(nativeOver, "the native token counted more than the smallest base over 7 windows allows");
+        assertFalse(copyOver, "the copy counted more than the smallest base over 7 windows allows");
     }
 
     /// Claim: the queue owes no more than the record, and the mediator holds exactly the record. Matters: the queue is

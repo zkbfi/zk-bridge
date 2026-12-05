@@ -3,7 +3,7 @@ import { BACKEND_START_DELIVERY_GAS } from "@zk-bridge/shared";
 import { createLogger } from "../src/logger.ts";
 import { MEASURED_SAMPLES_MINIMUM, chooseDeliveryGas, createDeliveryGasReader, deliveryGasFromReport } from "../src/watch/delivery-gas.ts";
 
-const START = 500_000n;
+const START = 520_000n;
 const kind = (sampleCount: number, p90Gas: string | null) => ({ sampleCount, p90Gas, averageGas: p90Gas, defaultGas: "600000", isDefault: sampleCount === 0 });
 
 describe("chooseDeliveryGas", () => {
@@ -53,7 +53,7 @@ describe("createDeliveryGasReader", () => {
     expect(logged()).toEqual([{ time: "1970-01-01T00:00:00.000Z", level: "info", event: "watch_delivery_gas", chainId: 943, source: "measured", gas: "470000", sampleCount: 20 }]);
     answer = { status: 200, body: report(kind(3, "300000")) };
     expect(await read()).toBe(START);
-    expect(logged().at(-1)).toMatchObject({ event: "watch_delivery_gas", source: "start", gas: "500000", sampleCount: 3 });
+    expect(logged().at(-1)).toMatchObject({ event: "watch_delivery_gas", source: "start", gas: "520000", sampleCount: 3 });
   });
 
   it("falls back to the start figure, and says why, when the indexer answers badly or not at all", async () => {

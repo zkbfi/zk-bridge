@@ -26,6 +26,11 @@ uint256 constant TRANSFER_GAS_RESERVE_AMOUNT = 60_000;
 /// `TokenMediator` (`CALLBACK_GAS_RESERVE`).
 uint256 constant CALLBACK_GAS_RESERVE_AMOUNT = 10_000;
 
+/// @dev K of the forgery bound: an inflow counts toward the base only once it is this many full windows old (owner's
+/// decision of 2026-12-04, "smallest matured base over the last 7 windows"; see `MediatorPayloads._base`). One copy for
+/// this library and the public constant of `TokenMediator` (`BOUND_MATURITY_WINDOWS`).
+uint256 constant MATURITY_WINDOWS = 7;
+
 /// @title IMediatorHandlers
 /// @notice The handlers of `TokenMediator` that a message of the other mediator calls. `TokenMediator` implements this
 /// interface, so the selectors that `MediatorPayloads` encodes are checked against the mediator by the compiler.
@@ -127,18 +132,19 @@ library MediatorPayloads {
     /// @param tail The index after the last entry of the queue.
     /// @param allowanceLeft What the current window may still release.
     /// @param queuedTotal What the queue still owes: for a native token, part of `mediatorBalance`.
-    /// @param inflows What came in during the latest even and the latest odd window (deposits of a native token, counted
-    /// mints of a copy), one bucket per window, each in one word: the amount above the low 16 bits, and the window
-    /// (`block.timestamp / boundWindowSeconds`) modulo 2**16 in the low 16 bits. An inflow counts toward the base of
-    /// the bound only once it is at least one full window old: the base leaves out the buckets of the current window
-    /// and of the window before (`_young`).
+    /// @param inflows What came in during each of the latest `MATURITY_WINDOWS + 1` windows (deposits of a native
+    /// token, counted mints of a copy), a ring of one bucket per window (`inflows[window % (MATURITY_WINDOWS + 1)]`),
+    /// each in one word: the amount above the low 16 bits, and the window (`block.timestamp / boundWindowSeconds`)
+    /// modulo 2**16 in the low 16 bits. An inflow counts toward the base of the bound only once it is at least
+    /// `MATURITY_WINDOWS` full windows old: the base leaves out the buckets of the current window and of the
+    /// `MATURITY_WINDOWS` windows before (`_base`).
     struct TokenBound {
         uint64 windowPlusOne;
         uint64 head;
         uint64 tail;
         uint256 allowanceLeft;
         uint256 queuedTotal;
-        uint256[2] inflows;
+        uint256[MATURITY_WINDOWS + 1] inflows;
         mapping(uint256 index => QueuedRelease) queue;
     }
 
@@ -628,11 +634,14 @@ library MediatorPayloads {
         return uint64(block.timestamp / bound.windowSeconds + 1);
     }
 
-    /// @dev The base of the bound, less every inflow that is not yet a full window old (the buckets of the current
-    /// window and of the window before), at least zero. Native: the record (`mediatorBalance`). Copy: `totalSupply`
-    /// plus what the windows counted against the head entry and did not mint yet (an entry with a call mints only when
-    /// complete; it counts as if minted, so its allowance compounds as a plain entry's does). Outflows (releases, burns)
-    /// lower the base at once.
+    /// @dev The base of the bound, less every inflow that is not yet `MATURITY_WINDOWS` full windows old (the buckets
+    /// of the current window and of the `MATURITY_WINDOWS` windows before), at least zero. Native: the record
+    /// (`mediatorBalance`). Copy: `totalSupply` plus what the windows counted against the head entry and did not mint
+    /// yet (an entry with a call mints only when complete; it counts as if minted, so its allowance compounds as a
+    /// plain entry's does). Outflows (releases, burns) lower the base at once. This base is never above the smallest
+    /// base of the last `MATURITY_WINDOWS` windows (the current one and the 6 before) as the one-window rule of the
+    /// amendment before measured it at any moment of them: what came in since that moment is young here, and what went
+    /// out since lowers both.
     /// @return base The matured base.
     /// @return empty The token holds nothing at all: no record, or no supply and nothing counted.
     function _base(TokenBound storage b, mapping(address => NativeRecord) storage native, Bound memory bound)
@@ -653,36 +662,39 @@ library MediatorPayloads {
         }
         empty = base == 0;
         uint256 current = block.timestamp / bound.windowSeconds;
-        uint256 young = _young(b.inflows[0], current) + _young(b.inflows[1], current);
+        // A bucket is young when it belongs to the current window or to one of the `MATURITY_WINDOWS` windows before.
+        // Windows are compared modulo 2**16: a stale bucket whose window is a multiple of 65,536 windows behind (or
+        // that plus up to `MATURITY_WINDOWS`) reads as young, which only lowers the base. The sum cannot overflow:
+        // `MATURITY_WINDOWS + 1` buckets of at most `type(uint240).max` each.
+        uint256 young;
+        unchecked {
+            for (uint256 i; i <= MATURITY_WINDOWS; ++i) {
+                uint256 bucket = b.inflows[i];
+                if (uint16(current) - uint16(bucket) <= MATURITY_WINDOWS) young += bucket >> 16;
+            }
+        }
         base = base > young ? base - young : 0;
     }
 
-    /// @dev The amount of an inflow bucket when it belongs to the current window or to the window before, else zero.
-    /// Windows are compared modulo 2**16: a stale bucket whose window is a multiple of 65,536 windows behind (or that
-    /// plus one) reads as young, which only lowers the base.
-    function _young(uint256 bucket, uint256 current) private pure returns (uint256) {
-        unchecked {
-            return uint16(current) - uint16(bucket) < 2 ? bucket >> 16 : 0;
-        }
-    }
-
-    /// @dev Adds `amount` to the inflow of the current window. A window keeps its bucket by parity (`inflows[window % 2]`),
-    /// so the bucket of the window before is never touched and a bucket that holds an older window is overwritten. One
-    /// word is written. A bucket stops at `type(uint240).max`, the width of a native record: a bucket that full is at
-    /// least any record, and at least the supply of a copy (the copies outstanding never pass the record on the other
-    /// chain), so the base is zero then.
+    /// @dev Adds `amount` to the inflow of the current window. A window keeps its bucket in a ring
+    /// (`inflows[window % (MATURITY_WINDOWS + 1)]`), so the buckets of the `MATURITY_WINDOWS` windows before are never
+    /// touched and a bucket that holds an older window (matured by then) is overwritten. One word is written. A bucket
+    /// stops at `type(uint240).max`, the width of a native record: a bucket that full is at least any record, and at
+    /// least the supply of a copy (the copies outstanding never pass the record on the other chain), so the base is
+    /// zero then.
     function _recordInflow(TokenBound storage b, uint256 windowSeconds, uint256 amount) private {
         uint256 current = block.timestamp / windowSeconds;
-        uint256 bucket = b.inflows[current & 1];
+        uint256 slot = current % (MATURITY_WINDOWS + 1);
+        uint256 bucket = b.inflows[slot];
         uint256 sum = (uint16(bucket) == uint16(current) ? bucket >> 16 : 0) + amount;
         if (sum > type(uint240).max) sum = type(uint240).max;
-        b.inflows[current & 1] = sum << 16 | uint16(current);
+        b.inflows[slot] = sum << 16 | uint16(current);
     }
 
     /// @dev `shareBps` of the matured base (`_base`), rounded up, so a base above zero always allows at least 1. A
     /// copy that holds nothing (no supply, nothing counted) allows `firstValue`, so a new copy can start; a copy whose
-    /// supply is all younger than a full window allows nothing until it matures. A native token with a matured base
-    /// of zero allows nothing.
+    /// supply is all younger than `MATURITY_WINDOWS` full windows allows nothing until it matures. A native token with
+    /// a matured base of zero allows nothing.
     function _allowanceOf(
         TokenBound storage b,
         mapping(address => NativeRecord) storage native,
