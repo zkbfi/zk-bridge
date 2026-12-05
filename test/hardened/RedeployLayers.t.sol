@@ -327,6 +327,42 @@ contract RedeployLayersTest is WorldSupport {
         script.readKept(chainA);
     }
 
+    /// Claim: the configuration of the redeploy of 2026-12-05 names the contracts of 2026-11-21 and carries the bound the
+    /// owner decided on 2026-12-04. Shows: nonce 54 on both chains, the bridge, mediator and router of the live record
+    /// (written out here, because the live record moves with the run; the run archives the record of 2026-11-21 and this
+    /// test can then read it), a bound of 1,000 basis points over 86,400 seconds on both chains, one plan of eight
+    /// addresses for both, and a placeholder bound refused by name. Matters: the running mediators have no bound, so a
+    /// configuration without one would stop the run, and a wrong one would set the bound of the route for good.
+    function test_theLayersConfigurationOf5DecemberCarriesTheOwnersBound() public {
+        string memory json = vm.readFile("script/testnet/redeploy-2026-12-05.config.testnet.json");
+        RedeployLayers.ChainConfig memory chainA = script.readChain(json, ".chainA");
+        RedeployLayers.ChainConfig memory chainB = script.readChain(json, ".chainB");
+        address configDeployer = vm.parseJsonAddress(json, ".deployer");
+        assertEq(configDeployer, 0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc);
+        assertEq(chainA.chainId, 11155111);
+        assertEq(chainB.chainId, 943);
+        assertEq(chainA.deployerNonce, 54);
+        assertEq(chainB.deployerNonce, 54);
+        assertEq(chainA.previousBridge, 0x071da4D1B038787C16DAe145A8B8C1eDB2470F51);
+        assertEq(chainA.previousMediator, 0x1D04a3B144fB7C0392F1d5459134AF87063513EA);
+        assertEq(chainA.previousRouter, 0xDd78014C06b49D3056FFD5F15B41F8bAd8BF047c);
+        assertEq(chainB.previousBridge, chainA.previousBridge);
+        assertEq(chainB.previousMediator, chainA.previousMediator);
+        assertEq(chainB.previousRouter, chainA.previousRouter);
+        assertEq(chainA.boundShareBps, 1000);
+        assertEq(chainA.boundWindowSeconds, 86_400);
+        assertEq(chainB.boundShareBps, 1000);
+        assertEq(chainB.boundWindowSeconds, 86_400);
+        assertEq(
+            keccak256(abi.encode(script.plan(configDeployer, chainA.deployerNonce))),
+            keccak256(abi.encode(script.plan(configDeployer, chainB.deployerNonce)))
+        );
+
+        string memory placeholder = vm.replace(json, '"boundShareBps": "1000"', '"boundShareBps": "OWNER_DECISION_BOUND_SHARE"');
+        vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainA.boundShareBps"));
+        script.readChain(placeholder, ".chainA");
+    }
+
     /// Claim: a configuration may carry the forgery bound, and the script treats it by what the running mediator has.
     /// Shows: a running mediator with a bound keeps it when the configuration omits the bound or repeats it exactly, and
     /// the script refuses a different bound by name (`BoundDiffersFromRunning`); a running mediator built before the

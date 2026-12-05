@@ -684,7 +684,11 @@ contract RedeployLayers is LinkedCode {
 
     function _readUint(string memory json, string memory key) private pure returns (uint256) {
         string memory text = vm.parseJsonString(json, key);
-        if (bytes(text).length >= 7 && keccak256(bytes(_prefix(text, 7))) == keccak256("REPLACE")) {
+        // A value that starts with REPLACE (to fill) or OWNER_DECISION (waits for the owner) is a placeholder.
+        if (
+            (bytes(text).length >= 7 && keccak256(bytes(_prefix(text, 7))) == keccak256("REPLACE"))
+                || (bytes(text).length >= 14 && keccak256(bytes(_prefix(text, 14))) == keccak256("OWNER_DECISION"))
+        ) {
             revert PlaceholderValue(key);
         }
         return vm.parseUint(text);
