@@ -1,0 +1,146 @@
+/**
+ * The words of the queue surfaces. The forgery bound lets a token leave a mediator by a fixed share of its base per window
+ * (docs/superpowers/specs/2026-11-25-forgery-bound-design.md); a release that is larger than the window allows waits in a
+ * queue and is paid as the windows pass. Everything here is information: it describes what will happen and never decides
+ * whether a user may send, deliver or pay. (Owner, 2026-11-10: "no caps in the uis".)
+ */
+import { approximateDuration, estimateQueueWait, type QueueWait } from "@zk-bridge/shared";
+import { amountText } from "../bridge/bridge-model";
+import type { QueueReading } from "./queue-port";
+
+/** A token as the sentences name it. */
+export type QueueToken = { readonly symbol: string; readonly decimals: number };
+
+/** How long a window is, in the words of a reader: "day", "6 hours", "45 minutes". */
+export const windowName = (seconds: bigint): string => {
+  const count = Number(seconds);
+  if (count % 86_400 === 0) return count === 86_400 ? "day" : `${count / 86_400} days`;
+  if (count % 3_600 === 0) return count === 3_600 ? "hour" : `${count / 3_600} hours`;
+  if (count % 60 === 0) return count === 60 ? "minute" : `${count / 60} minutes`;
+  return `${count} seconds`;
+};
+
+/** The share of a window as a percentage text: 1000 basis points are "10%". */
+export const shareText = (shareBps: bigint): string => `${Number(shareBps) / 100}%`;
+
+const amountOf = (value: bigint, token: QueueToken): string => `${amountText(value, token.decimals)} ${token.symbol}`;
+
+/**
+ * When `owed` is expected to be paid on a queue as read now.
+ *
+ * @param reading The queue of the token.
+ * @param owed What is owed up to and including the release asked about.
+ * @param now Unix seconds now.
+ */
+export const waitOf = (reading: QueueReading, owed: bigint, now: number): QueueWait =>
+  estimateQueueWait({ owed, allowanceNow: reading.allowanceNow, base: reading.base, shareBps: reading.shareBps, windowSeconds: reading.windowSeconds, now: BigInt(now), shrinking: !reading.isCopy });
+
+/**
+ * The expected wait as one phrase, or null when it cannot be given: "paid as soon as someone releases it", "expected in
+ * about 3 days (up to about 5 days if recent deposits are still counting in)".
+ *
+ * @param wait The estimate.
+ */
+export const waitPhrase = (wait: QueueWait): string => {
+  if (wait.kind === "now") return "the current window allows it now, and anyone can release it";
+  if (wait.kind === "unknown") return "the bound allows nothing right now, so no time can be given";
+  const usual = approximateDuration(wait.seconds);
+  const latest = approximateDuration(wait.latestSeconds);
+  return usual === latest ? `expected in ${usual}` : `expected in ${usual} (up to ${latest} if recent deposits are still counting in)`;
+};
+
+/** What the bound is, in a sentence that a reader can follow. */
+export const boundSentence = (reading: Pick<QueueReading, "shareBps" | "windowSeconds">): string =>
+  `The bridge lets out at most ${shareText(reading.shareBps)} of a token per ${windowName(reading.windowSeconds)}. A release that is larger waits in a queue and is paid as each window passes. Nothing is lost, and anyone can pay the queue.`;
+
+/** The facts of the message page's line. */
+export type QueuedLineFacts = {
+  /** What the entry owed when it queued, and what it still waits for now (the live read, else the indexer's). */
+  readonly value: bigint;
+  readonly remaining: bigint;
+  readonly token: QueueToken;
+  /** True for a release with a call (a delivery router): its tokens arrive together when the last part is counted. */
+  readonly withCall: boolean;
+  /** The expected wait for what is owed up to and including this entry, or null while it is being read. */
+  readonly wait: QueueWait | null;
+  /** True when the entries ahead could only be bounded by the queue's total. */
+  readonly bounded: boolean;
+};
+
+/**
+ * The line on the message page: "Queued: 40 of 100 USDT paid, expected in about 3 days".
+ *
+ * @param facts The entry and its expected wait.
+ */
+export const queuedLine = (facts: QueuedLineFacts): string => {
+  const paid = facts.value - facts.remaining;
+  const head = facts.withCall ? `Queued: ${amountOf(paid, facts.token)} of ${amountOf(facts.value, facts.token)} counted` : `Queued: ${amountOf(paid, facts.token)} of ${amountOf(facts.value, facts.token)} paid`;
+  const wait = facts.wait;
+  // A queue too long to add up entry by entry gives an upper bound, and the line says so.
+  const tail =
+    wait === null
+      ? ""
+      : facts.bounded && wait.kind === "later"
+        ? `, expected within ${approximateDuration(wait.seconds)} (the queue is too long to add up entry by entry, so this is an upper bound)`
+        : `, ${waitPhrase(wait)}`;
+  return `${head}${tail}.`;
+};
+
+/** What a release with a call does while queued, as a sentence. */
+export const CALL_NOTE = "This transfer carries a call, so its tokens are sent together, with the call, when the last part is counted.";
+
+/** What a finished entry says. */
+export const queuedDoneLine = (value: bigint, token: QueueToken): string => `Queued, then paid in full: ${amountOf(value, token)}.`;
+
+/** What an entry that the token refused says. */
+export const queuedFailedLine = "Queued, then the token refused the payout. The release is final, and the tokens stay in the mediator.";
+
+/** What the button does and why it is there. */
+export const RELEASE_NOTE = "Anyone can pay the queue, and a relayer earns no tip for it, so pressing this finishes the delivery. It pays what the current window allows, first in line first.";
+
+/**
+ * The notice before a send: whether the transfer would queue on the destination, and for how long. Null when it would be
+ * paid at once. It never says the send cannot be made.
+ *
+ * @param input.amount The amount sent, in base units of the token on the destination (the same number of base units).
+ * @param input.reading The queue of the destination token now.
+ * @param input.token The token's symbol and decimals.
+ * @param input.destination The destination chain's name.
+ * @param input.now Unix seconds now.
+ */
+export const sendNotice = (input: { readonly amount: bigint; readonly reading: QueueReading; readonly token: QueueToken; readonly destination: string; readonly now: number }): string | null => {
+  const { amount, reading, token, destination } = input;
+  const behind = reading.length > 0n;
+  if (!behind && amount <= reading.allowanceNow) return null;
+  const owed = reading.total + amount;
+  const phrase = waitPhrase(waitOf(reading, owed, input.now));
+  const why = behind
+    ? `${reading.length.toString()} ${reading.length === 1n ? "release is" : "releases are"} already waiting on ${destination} (${amountOf(reading.total, token)} in total), and yours would queue behind ${reading.length === 1n ? "it" : "them"}.`
+    : `${destination} lets out at most ${amountOf(reading.allowanceNow, token)} right now, and this transfer is larger.`;
+  return `${why} The part above the limit waits in a queue on ${destination}; ${phrase}. ${boundSentence(reading)} You can still send.`;
+};
+
+/** The rows of a token's queue view. */
+export type QueueView = {
+  readonly entries: string;
+  readonly total: string;
+  readonly head: string;
+  readonly allowance: string;
+  readonly clearance: string;
+};
+
+/**
+ * The per-token view of Explore: how many entries wait, what they owe, where the first one is, what the window still
+ * allows, and when the whole queue is expected to be clear.
+ *
+ * @param reading The queue of the token.
+ * @param token Its symbol and decimals.
+ * @param now Unix seconds now.
+ */
+export const queueView = (reading: QueueReading, token: QueueToken, now: number): QueueView => ({
+  entries: reading.length.toString(),
+  total: amountOf(reading.total, token),
+  head: reading.length === 0n ? "—" : `place ${reading.head.toString()}`,
+  allowance: amountOf(reading.allowanceNow, token),
+  clearance: reading.length === 0n ? "nothing waits" : waitPhrase(waitOf(reading, reading.total, now)),
+});

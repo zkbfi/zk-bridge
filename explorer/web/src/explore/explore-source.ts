@@ -144,6 +144,8 @@ export interface ExploreSource {
   delivered(): Promise<readonly DeliveredCounts[]>;
   /** The tracked beacon chains' clocks, from the light clients' stored heads (`GET /api/heads`). */
   beaconClocks(): Promise<readonly BeaconClock[]>;
+  /** The releases that still wait in a queue of the forgery bound, first in line first; one token's when `token` is given (`GET /api/queued-releases`). */
+  queuedReleases(token?: Address): Promise<readonly QueuedReleaseRow[]>;
   /** The all-time counts and the paged, filtered, sorted lists (`GET /api/counts`, `GET /api/browse/*`). */
   readonly browse: BrowseClient;
 }
@@ -246,6 +248,44 @@ export const parseHistory = (body: unknown): readonly HistoryRow[] =>
     };
   });
 
+/** One release that the forgery bound queued on a destination mediator (`GET /api/queued-releases`). Amounts are base units. */
+export type QueuedReleaseRow = {
+  readonly messageId: Hex;
+  readonly chainId: number;
+  readonly token: Address;
+  /** The token's symbol and decimals when the indexer knows them. */
+  readonly symbol: string | null;
+  readonly decimals: number | null;
+  readonly recipient: Address;
+  /** What the entry owed when it queued. */
+  readonly value: bigint;
+  /** What it still waited for at the indexer's last event. */
+  readonly remaining: bigint;
+  readonly queueIndex: bigint;
+  readonly state: string;
+  readonly queuedAt: number;
+};
+
+/** Parses `/api/queued-releases`. */
+export const parseQueuedReleases = (body: unknown): readonly QueuedReleaseRow[] =>
+  array(record(body, "queued releases").items, "queued releases").map((item) => {
+    const row = record(item, "queued release");
+    const token = record(row.token, "queued release token");
+    return {
+      messageId: hex(row.messageId, "messageId"),
+      chainId: int(row.chainId, "chainId"),
+      token: address(token.address, "token.address"),
+      symbol: typeof token.symbol === "string" ? token.symbol : null,
+      decimals: typeof token.decimals === "number" ? token.decimals : null,
+      recipient: address(row.recipient, "recipient"),
+      value: big(row.value, "value"),
+      remaining: big(row.remaining, "remaining"),
+      queueIndex: big(row.queueIndex, "queueIndex"),
+      state: typeof row.state === "string" ? row.state : "open",
+      queuedAt: int(row.queuedAt, "queuedAt"),
+    };
+  });
+
 /** Gets JSON from the indexer. A test passes a fake. */
 export type ExploreRequester = (url: string) => Promise<unknown>;
 
@@ -291,6 +331,7 @@ export const createIndexerExploreSource = (baseUrl: () => string | null, request
     history: async (limit) => parseHistory(await get(`/api/history?limit=${limit}`)),
     delivered: async () => parseDelivered(await get("/api/delivered")),
     beaconClocks: async () => parseBeaconClocks(await get("/api/heads")),
+    queuedReleases: async (token) => parseQueuedReleases(await get(token === undefined ? "/api/queued-releases?limit=500" : `/api/queued-releases?limit=500&token=${token.toLowerCase()}`)),
     counts: async () => {
       const [escrow, undelivered, releases] = await Promise.all([get("/api/escrow"), get("/api/undelivered"), get("/api/release-events")]);
       return {

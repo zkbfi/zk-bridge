@@ -80,6 +80,7 @@ const detailOf = (item: FeedItem, pair: PairConfig): MessageDetail => {
           },
     data: payloadOf(item),
     costs: sampleCosts(item, from.chainId, to.chainId, !(item.status === "sent" || item.status === "waiting_for_finality")),
+    queued: null,
   };
 };
 

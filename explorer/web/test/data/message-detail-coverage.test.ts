@@ -38,6 +38,7 @@ describe("parseMessageDetail, the optional parts", () => {
       destinationTransactionHash: null,
       deliveredBlockNumber: null,
       costs: null,
+      queued: null,
       executedBy: null,
       callbackFailed: false,
       releaseFailed: false,

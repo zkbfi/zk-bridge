@@ -9,7 +9,7 @@ import { getAddress, isAddress, type Address, type Hex } from "viem";
 import { formatHistoryQuery, historyFiltersFromQuery } from "../views/history-model";
 
 /** The kinds of Explore page. `browse` lists one kind (its id names it). */
-export const EXPLORE_KINDS = ["tx", "address", "proof", "block", "slot", "token", "contract", "gate", "release", "costs", "browse"] as const;
+export const EXPLORE_KINDS = ["tx", "address", "proof", "block", "slot", "token", "contract", "gate", "release", "costs", "queue", "browse"] as const;
 
 /**
  * One Explore page. `chainId` is set for what lives on one chain (a transaction, a proof, a block, a contract, a gate);
@@ -29,7 +29,7 @@ const explorePageOf = (parts: readonly string[]): ExplorePage | null => {
   const [kind, first, second] = parts;
   if (!(EXPLORE_KINDS as readonly string[]).includes(kind ?? "")) return null;
   const known = kind as ExplorePage["kind"];
-  if (known === "costs") return first === undefined ? { kind: known, id: "" } : null;
+  if (known === "costs" || known === "queue") return first === undefined ? { kind: known, id: "" } : null;
   if (known === "gate") return first !== undefined && /^\d+$/.test(first) ? { kind: known, chainId: Number(first), id: first } : null;
   if (ON_CHAIN.has(known)) {
     if (first === undefined || second === undefined || !/^\d+$/.test(first)) return null;
@@ -50,7 +50,7 @@ const formatExplore = (route: Extract<Route, { name: "explore" }>): string => {
     return route.q === undefined || route.q === "" ? "#/explore" : `#/explore?${new URLSearchParams({ q: route.q }).toString()}`;
   }
   const { kind, id, chainId } = route.page;
-  if (kind === "costs") return "#/explore/costs";
+  if (kind === "costs" || kind === "queue") return `#/explore/${kind}`;
   if (kind === "gate") return `#/explore/gate/${chainId ?? id}`;
   if (kind === "token") return `#/explore/token/${id.replace(":", "/")}`;
   if (chainId !== undefined && ON_CHAIN.has(kind)) return `#/explore/${kind}/${chainId}/${id}`;

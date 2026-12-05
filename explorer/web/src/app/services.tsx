@@ -21,6 +21,7 @@ import { NO_ENDPOINTS, realPanelTransport, type PanelEndpoints, type PanelTransp
 import { defaultRpcUrl } from "@terminal/config/default-rpc";
 import { createProber, fixtureProber, type Prober } from "./service-probe";
 import { createForkPort, fixtureForkPort, type ForkPort } from "../fork/fork-port";
+import { createQueuePort, fixtureQueuePort, type QueuePort } from "../queue/queue-port";
 
 /** Everything that a component reads from outside React. */
 export type Services = {
@@ -46,6 +47,8 @@ export type Services = {
   readonly probe: Prober;
   /** What the fork surfaces read: the cutover facts, the gate and registry state, the seal offer. */
   readonly forks: ForkPort;
+  /** What the queue surfaces read from the chain: the forgery bound's queue of a token on its mediator. */
+  readonly queue: QueuePort;
   /**
    * Where the fork cutover keeps the last fork schedule of each chain (`localStorage`), for when the beacon node does not
    * answer. Absent on the sample page, which reads no chain.
@@ -121,6 +124,7 @@ export const createServices = (configuration: WebConfiguration, pair: PairConfig
       },
       probe: fixtureProber,
       forks: fixtureForkPort,
+      queue: fixtureQueuePort,
       now: () => FIXTURE_NOW,
     };
   }
@@ -156,6 +160,7 @@ export const createServices = (configuration: WebConfiguration, pair: PairConfig
     readLightClientHead: (chainId) => readHeadSlot(connection, pair, chainId),
     probe: createProber(),
     forks: createForkPort({ pair, connection, scheduleStore: forkSchedules }),
+    queue: createQueuePort({ pair, connection }),
     forkSchedules,
     now: () => Math.floor(Date.now() / 1000),
   };
