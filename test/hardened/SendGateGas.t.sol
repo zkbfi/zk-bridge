@@ -8,6 +8,7 @@ import {ITokenMediator} from "../../src/hardened/mediator/ITokenMediator.sol";
 import {IWETH} from "../../src/hardened/mediator/IWETH.sol";
 import {MockERC20, MockWrappedNative} from "./mediator/utils/MediatorSupport.sol";
 import {WorldSupport} from "./utils/WorldSupport.sol";
+import {MATURITY_WINDOWS} from "../../src/hardened/mediator/MediatorPayloads.sol";
 
 /// @notice Receipt gas of a send through the router and through the mediator, over the real bridge and mediator, with an
 /// `Enforcing` gate (a confirmed epoch, and the confirm transaction of the first sender of an epoch) against a
@@ -64,10 +65,16 @@ contract SendGateGasTest is WorldSupport {
         return _receiptGas();
     }
 
-    /// @dev The first relay of each token registers it on the mediator, which is not the common kind of send.
+    /// @dev The first relay of each token registers it on the mediator, which is not the common kind of send. A lock
+    /// also writes the inflow bucket of its window of the forgery bound, a ring of `MATURITY_WINDOWS + 1` words per
+    /// token (one-second windows here, `MediatorBuild`); the first write of each word is dearer, so the warm-up locks
+    /// once in each of 8 windows, and every later send finds its word written, as on a token in use.
     function _warmUp() internal {
-        _wrapTx();
-        _mediatorTx();
+        for (uint256 i = 0; i <= MATURITY_WINDOWS; i++) {
+            vm.warp(block.timestamp + 1);
+            _wrapTx();
+            _mediatorTx();
+        }
     }
 
     /// Claim: with an `Enforcing` gate, a send in a confirmed epoch and the confirm of the first sender cost what is

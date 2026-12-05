@@ -181,7 +181,7 @@ describe("buildRouteSteps", () => {
     const steps = (await build()).steps;
     expect(steps).toHaveLength(COVERED_LIMIT);
     expect(steps[0]).toMatchObject({ id: `layout-rows:${MESSAGE}`, kind: "layout-rows", messageId: MESSAGE, chainId: 369, situation: { since: 200_000, waitingTransfers: 1, layoutRows: 2 }, constraints: { proofReady: true, posting: { gas: null, gasSource: null } } });
-    expect(steps[1]).toMatchObject({ kind: "deliver", situation: { since: null, layoutRows: null }, constraints: { proofReady: false, posting: { gas: "600000", gasSource: "fallback" } } });
+    expect(steps[1]).toMatchObject({ kind: "deliver", situation: { since: null, layoutRows: null }, constraints: { proofReady: false, posting: { gas: "650000", gasSource: "fallback" } } });
   });
 
   it("delivers without layout rows when the evidence lists none, and names unreadable parts", async () => {

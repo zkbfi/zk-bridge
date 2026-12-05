@@ -41,6 +41,19 @@ export const tokenMediatorAbi = [
   },
   {
     "type": "function",
+    "name": "BOUND_MATURITY_WINDOWS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "CALLBACK_GAS_RESERVE",
     "inputs": [],
     "outputs": [

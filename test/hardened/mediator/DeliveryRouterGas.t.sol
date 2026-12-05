@@ -30,7 +30,7 @@ contract DeliveryRouterGasTest is MediatorFixture {
     /// 35,020 gas at 4 gas a zero byte and 16 gas any other byte.
     uint256 internal constant PROOF_CALLDATA_GAS = 35_020;
     /// @dev The default delivery gas of the explorer indexer (`EXPLORER_DEFAULT_DELIVERY_GAS`).
-    uint256 internal constant EXPLORER_DEFAULT_DELIVERY_GAS = 600_000;
+    uint256 internal constant EXPLORER_DEFAULT_DELIVERY_GAS = 650_000;
 
     MockERC20 internal tokenB;
     DeliveryRouter internal router;
@@ -87,7 +87,9 @@ contract DeliveryRouterGasTest is MediatorFixture {
             EXPLORER_DEFAULT_DELIVERY_GAS,
             "the default of the explorer stays above a real delivery"
         );
-        assertLt(gasBased, 150_000, "a delivery stays below 150,000 gas of call gas");
+        // 150,679 measured on 2026-12-05: a delivery that opens a window of the bound reads the 8 inflow words of
+        // the 7-window maturity (it read 2 before).
+        assertLt(gasBased, 160_000, "a delivery stays below 160,000 gas of call gas");
         assertGe(gasBased, fixedFee, "measuring the gas costs a little more than a fixed tip");
         assertLt(gasBased - fixedFee, 5_000, "the gas based tip is paid in the callback, so it costs about the same as a fixed tip");
     }

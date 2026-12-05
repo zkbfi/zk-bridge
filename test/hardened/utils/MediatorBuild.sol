@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Vm} from "forge-std/Vm.sol";
 import {TokenMediator} from "../../../src/hardened/mediator/TokenMediator.sol";
 import {TokenFactory} from "../../../src/hardened/mediator/TokenFactory.sol";
+import {MATURITY_WINDOWS} from "../../../src/hardened/mediator/MediatorPayloads.sol";
 
 /// @notice Deploys a token mediator as the deploy scripts do: first its token factory, which names the mediator at the
 /// next nonce of the caller, then the mediator, which takes the factory as a term. Two creations from the caller.
@@ -18,6 +19,11 @@ library MediatorBuild {
     /// about the bound sees a new window at each delivery. A test of the bound itself names its own terms.
     uint256 internal constant DEFAULT_BOUND_SHARE_BPS = 10_000;
     uint256 internal constant DEFAULT_BOUND_WINDOW_SECONDS = 1;
+
+    /// @notice The seconds that the test bridges move the clock before and after each delivery: one more than the
+    /// windows an inflow takes to mature (`TokenMediator.BOUND_MATURITY_WINDOWS`), of the default window, so what was
+    /// locked or minted before a delivery counts toward the base of the default bound.
+    uint256 internal constant MATURE_SECONDS = (MATURITY_WINDOWS + 1) * DEFAULT_BOUND_WINDOW_SECONDS;
 
     /// @notice Deploys the factory and the mediator. `terms.tokenFactory` is overwritten with the new factory. Terms
     /// with no bound (both zero) get the default bound above.

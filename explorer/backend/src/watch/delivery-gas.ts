@@ -1,8 +1,7 @@
 /**
  * The gas one delivery is counted at in the watcher's profit rule. Until the destination chain has shown enough real
- * deliveries it is the start figure (`deploy/gas-defaults.json`, 500,000 gas: above the measured 469,247 of a plain
- * token delivery to a new recipient and 452,134 to an existing holder, below the 552,261 of the first delivery through
- * the delivery router). From then on it follows reality: the 90th percentile of the gas of the newest deliveries through
+ * deliveries it is the start figure (`deploy/gas-defaults.json`, 540,000 gas: above the measured 523,483 of a plain
+ * token delivery to a new recipient in the worst case of the forgery bound, measured 2026-12-05). From then on it follows reality: the 90th percentile of the gas of the newest deliveries through
  * the router that the indexer recorded (`GET /api/delivery-cost`, up to 200 receipts; a batch transaction has no row).
  * The percentile is not floored at the start figure (the point is to follow what deliveries really cost) and not
  * capped: a 90th percentile already holds a single outlier batch back.

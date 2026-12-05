@@ -15,7 +15,8 @@ import {
     COPY_SYMBOL_PREFIX,
     CALLBACK_GAS_MAXIMUM,
     TRANSFER_GAS_RESERVE_AMOUNT,
-    CALLBACK_GAS_RESERVE_AMOUNT
+    CALLBACK_GAS_RESERVE_AMOUNT,
+    MATURITY_WINDOWS
 } from "./MediatorPayloads.sol";
 
 /// @title TokenMediator
@@ -72,16 +73,17 @@ import {
 /// snapshot taken at the first release of the window: `boundShareBps` of the matured base, rounded up. The base is
 /// `mediatorBalance` for a native token, and for a bridged copy `totalSupply` plus what the windows counted against
 /// the head entry and did not mint yet. Inflows (locks of a native token, counts of a copy) join the base only once
-/// they are a full window old: the base leaves out the inflow of the current window and of the window before.
-/// Outflows lower it at once. A copy that holds nothing (no supply, nothing counted) allows the release that opens the
-/// window; a base of zero otherwise allows nothing. Windows
-/// are fixed: `block.timestamp / boundWindowSeconds`, so two allowances can pass close together around a boundary. What
-/// a release asks above the allowance is never refused: it waits in a first-in-first-out queue of its token, and a new
-/// release waits behind any queue of its token. Anyone pays the queue with `releaseQueued`. A plain release pays the
-/// part within the allowance at once and its queued rest in pieces. A release with a call moves nothing until all of it
-/// is counted, window by window, and then moves its whole value and calls back once, in the payer's transaction, with
-/// exactly its callback gas. `mediatorBalance` keeps what the queue owes until it is paid. Both terms are immutable and
-/// nothing can change them. The bound does not cover messages to other targets than the mediator.
+/// they are `BOUND_MATURITY_WINDOWS` (7) full windows old: the base leaves out the inflow of the current window and of
+/// the 7 windows before, so it is never above the smallest base of the last 7 windows. Outflows lower it at once. A
+/// copy that holds nothing (no supply, nothing counted) allows the release that opens the window; a base of zero
+/// otherwise allows nothing. Windows are fixed: `block.timestamp / boundWindowSeconds`, so two allowances can pass
+/// close together around a boundary. What a release asks above the allowance is never refused: it waits in a
+/// first-in-first-out queue of its token, and a new release waits behind any queue of its token. Anyone pays the queue
+/// with `releaseQueued`. A plain release pays the part within the allowance at once and its queued rest in pieces. A
+/// release with a call moves nothing until all of it is counted, window by window, and then moves its whole value and
+/// calls back once, in the payer's transaction, with exactly its callback gas. `mediatorBalance` keeps what the queue
+/// owes until it is paid. Both terms are immutable and nothing can change them. The bound does not cover messages to
+/// other targets than the mediator.
 ///
 /// Divergences from OmniBridge. The handlers also check `messageSourceChainId`. `deploy` takes the native token.
 /// Tokens are not registered by an owner. There are no limits, no failed message fix and no claim of stray tokens.
@@ -251,6 +253,10 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     uint256 public immutable boundShareBps;
     /// @notice The length of a window of the bound, in seconds.
     uint256 public immutable boundWindowSeconds;
+    /// @notice How many full windows old an inflow (a lock of a native token, a count of a copy) must be before it
+    /// counts toward the base of the bound: 7, the owner's decision of 2026-12-04 ("smallest matured base over the last
+    /// 7 windows"). A constant, the same on every mediator; nothing can change it.
+    uint256 public constant BOUND_MATURITY_WINDOWS = MATURITY_WINDOWS;
 
     /// @notice The bridged copy of a native token of the other chain, or zero when it is not deployed.
     mapping(address nativeToken => address) public bridgedTokenAddress;
@@ -542,7 +548,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
 
     /// @dev Locks or burns, and sends the message (`MediatorPayloads.send`, in the storage of this mediator). The
     /// message asks the bridge for no gas. A lock of a native token is an inflow of the bound: it counts toward the base
-    /// only once it is a full window old (`MediatorPayloads.send` records it).
+    /// only once it is `BOUND_MATURITY_WINDOWS` full windows old (`MediatorPayloads.send` records it).
     function _bridge(MediatorPayloads.Relay memory relay, address from, uint256 value) private {
         MediatorPayloads.send(
             _native,
