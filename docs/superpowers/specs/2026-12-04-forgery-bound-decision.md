@@ -1,6 +1,6 @@
 # Forgery bound: decision record
 
-Date: 2026-12-04. Status: **decided.** Owner, 2026-12-04: "go with 1 through 4, commit and push". Items 1 and 3 are in force (mainnet config set to 1000 / 86400); items 2 and 4 are to be built.
+Date: 2026-12-04. Status: **decided.** Owner, 2026-12-04: "go with 1 through 4, commit and push". Items 1 and 3 are in force (mainnet config set to 1000 / 86400); item 2 is built on a branch (2026-12-05, not merged, not audited; design spec "Amendment 2026-12-05"); item 4 is to be built.
 Code: built and merged into local `main` (`e3b2217e`, review fixes HB-08), not pushed, not audited, not deployed.
 
 ## The words this rests on
