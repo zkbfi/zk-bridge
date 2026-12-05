@@ -16,6 +16,7 @@ import {
   headUpdates,
   lightClientHeads,
   messages,
+  queuedReleases,
   registryObservations,
   releaseEvents,
   tokens,
@@ -33,6 +34,7 @@ const KEY_COLUMNS = new Map<object, readonly string[]>([
   [escrow, ["chainId", "token"]],
   [bridgedSupply, ["chainId", "token"]],
   [releaseEvents, ["id"]],
+  [queuedReleases, ["messageId"]],
   [headUpdates, ["chainId", "slot"]],
   [lightClientHeads, ["chainId"]],
   [chainTips, ["chainId"]],
@@ -146,6 +148,15 @@ export const createFakeDatabase = () => {
     handle: {
       find: async (table: object, key: Row): Promise<Row | null> => tableOf(table).get(keyOf(table, key)) ?? null,
       insert,
+      update: (table: object, key: Row) => ({
+        set: async (patch: Row): Promise<void> => {
+          const rows = tableOf(table);
+          const existing = rows.get(keyOf(table, key));
+          if (existing === undefined) throw new Error("update of a row that does not exist");
+          rows.set(keyOf(table, key), { ...existing, ...patch });
+          writes.push({ table, action: "update", row: { ...patch } });
+        },
+      }),
       sql,
     },
     /** Puts a row in a table, as an earlier handler would have. */

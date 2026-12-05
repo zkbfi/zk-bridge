@@ -1,9 +1,9 @@
 import { db } from "ponder:api";
-import { messages, tokens, transfers } from "ponder:schema";
+import { messages, queuedReleases, tokens, transfers } from "ponder:schema";
 import { and, desc, eq, gte, isNotNull, lt, lte, or, sql, inArray } from "ponder";
 import type { Hono } from "hono";
 import type { Hex } from "viem";
-import { encodeCursor, feedItemView, indexTokens, parseFeedQuery, type FeedFilters } from "@zk-bridge/shared";
+import { encodeCursor, feedItemView, indexTokens, parseFeedQuery, queuedView, type FeedFilters } from "@zk-bridge/shared";
 import { messageCostsOf } from "./transactions";
 
 /** The filters that pick messages and their transfers, shared by the feed and the history. */
@@ -99,6 +99,13 @@ export const registerFeedRoutes = (app: Hono): void => {
       .limit(1);
     if (row === undefined) return c.json({ error: "unknown message" }, 404);
     const index = indexTokens(await db.select().from(tokens));
-    return c.json({ ...feedItemView(row.messages, row.transfers, index), data: row.messages.data, costs: await messageCostsOf(row.messages) });
+    // The release of a message that the forgery bound queued, or null (a mediator without the bound never queues).
+    const [queued] = await db.select().from(queuedReleases).where(eq(queuedReleases.messageId, messageId as Hex));
+    return c.json({
+      ...feedItemView(row.messages, row.transfers, index),
+      queued: queued === undefined ? null : queuedView(queued, index),
+      data: row.messages.data,
+      costs: await messageCostsOf(row.messages),
+    });
   });
 };

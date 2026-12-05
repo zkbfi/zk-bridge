@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
-import { messages, tokens, transfers } from "../../ponder.schema";
+import { messages, queuedReleases, tokens, transfers } from "../../ponder.schema";
 import { registerFeedRoutes } from "../../src/api/routes/feed";
 import { encodeCursor } from "@zk-bridge/shared";
 import { calls, respondWith, type QueryCall } from "./support/fake-api";
@@ -186,6 +186,19 @@ describe("GET /api/messages/:messageId", () => {
       finalRecipient: addressOf("88"),
       feeSource: "logs",
     });
+  });
+
+  it("says queued: null for a release that the forgery bound did not queue", async () => {
+    serve([], [{ messages: sentMessageRow(id, 100n), transfers: transferRow(id) }]);
+    const { body } = await get(`/api/messages/${id}`);
+    expect(body.queued).toBeNull();
+  });
+
+  it("shows the queued release of the message: what it owed, what is paid, its place", async () => {
+    const entry = { messageId: id, chainId: 369, token: addressOf("bb"), recipient: addressOf("22"), value: 100n, remaining: 40n, queueIndex: 7n, state: "open", queuedTransactionHash: hashOf("99"), queuedBlockNumber: 5n, queuedTimestamp: 1_100n, updatedTimestamp: 1_200n };
+    respondWith((call: QueryCall) => (call.table === tokens ? [tokenRow] : call.table === queuedReleases ? [entry] : call.limit === 1 ? [{ messages: sentMessageRow(id, 100n), transfers: transferRow(id) }] : []));
+    const { body } = await get(`/api/messages/${id}`);
+    expect(body.queued).toMatchObject({ value: "100", remaining: "40", paid: "60", queueIndex: 7, state: "open", queuedAt: 1_100, token: { symbol: "USDT" } });
   });
 
   it("looks the identifier up in lowercase, whatever case the request has", async () => {

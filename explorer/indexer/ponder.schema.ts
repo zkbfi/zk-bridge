@@ -183,6 +183,32 @@ export const releaseEvents = onchainTable(
   (table) => ({ messageIndex: index().on(table.messageId) }),
 );
 
+/**
+ * A release that the forgery bound queued on the destination mediator, one row per message (`ReleaseQueued`). The
+ * mediator pays the queue window by window (`QueuedReleasePaid`). `remaining` is what the entry still waited for at the
+ * last event: an entry with a call that was partly counted at the moment it queued shows its whole `value` until the
+ * first payment event (the live `queuedReleaseAt` has the exact number). `state` is `open`, `paid` (nothing remains) or
+ * `failed` (the token refused the payout: `ReleaseFailed`). Old mediators emit none of these events, so the table stays empty.
+ */
+export const queuedReleases = onchainTable(
+  "queued_releases",
+  (t) => ({
+    messageId: t.hex().primaryKey(),
+    chainId: t.integer().notNull(),
+    token: t.hex().notNull(),
+    recipient: t.hex().notNull(),
+    value: t.bigint().notNull(),
+    remaining: t.bigint().notNull(),
+    queueIndex: t.bigint().notNull(),
+    state: t.text().notNull(),
+    queuedTransactionHash: t.hex().notNull(),
+    queuedBlockNumber: t.bigint().notNull(),
+    queuedTimestamp: t.bigint().notNull(),
+    updatedTimestamp: t.bigint().notNull(),
+  }),
+  (table) => ({ tokenIndex: index().on(table.chainId, table.token, table.state) }),
+);
+
 /** One light client head update. `chainId` is the chain that holds the light client (the destination). */
 export const headUpdates = onchainTable(
   "head_updates",

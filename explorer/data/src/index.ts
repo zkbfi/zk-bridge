@@ -692,3 +692,12 @@ export {
   type ResolveOptions,
   resolve,
 } from "./search.js";
+export {
+  QUEUE_MATURITY_WINDOWS,
+  approximateDuration,
+  estimateQueueWait,
+  queuedView,
+  type QueueWait,
+  type QueueWaitInput,
+  type QueuedRow,
+} from "./queue.js";
