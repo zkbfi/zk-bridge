@@ -1,7 +1,7 @@
 {
   "_notes": [
     "Pair eth-pls: chain A is Ethereum mainnet (1), chain B is PulseChain mainnet (369). Every fixed value and its source is in script/mainnet/README.md. Filled 2026-11-25.",
-    "Owner decisions: deployer is OWNER_DECISION_E1 (a fresh mainnet deployer key, used for nothing else; readiness plan E1). rewardAddress and failedDeliveryAddress are OWNER_DECISION_D12 (who holds them and the return policy; readiness plan D12). boundShareBps and boundWindowSeconds are OWNER_DECISION_BOUND_SHARE and OWNER_DECISION_BOUND_WINDOW (the forgery bound, docs/superpowers/specs/2026-11-25-forgery-bound-design.md; proposed 1000 and 86400). DeployBridge.s.sol refuses these strings as placeholders (PlaceholderValue).",
+    "Owner decisions: deployer is OWNER_DECISION_E1 (a fresh mainnet deployer key, used for nothing else; readiness plan E1). rewardAddress and failedDeliveryAddress are OWNER_DECISION_D12 (who holds them and the return policy; readiness plan D12). boundShareBps 1000 and boundWindowSeconds 86400 are the owner's decision of 2026-12-04 (docs/superpowers/specs/2026-12-04-forgery-bound-decision.md). DeployBridge.s.sol refuses these strings as placeholders (PlaceholderValue).",
     "Filled at deploy, not before: verifier (the address of the vendored SP1 verifier after the deployer creates it on each chain), deployerNonce (the deployer's nonce on each chain after that creation), and the checkpoint fields (initialSlot, initialHeaderRoot, initialSyncCommitteeHash, initialNextSyncCommitteeHash) of chainA.lightClient, chainB.lightClient and chainB.observation. The checkpoints come from script/mainnet/checkpoint.sh, which refuses unless two independent beacon APIs agree; `checkpoint.sh fill` writes them into a copy of this file.",
     "rpcAlias: Foundry resolves it from the environment, e.g. FOUNDRY_RPC_ENDPOINTS='{ethereum=\"<url>\",pulsechain=\"<url>\"}'. Never write a URL with a key into this file."
   ],
@@ -14,8 +14,8 @@
     "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
     "depositCutoffTimestamp": "0",
     "deployerNonce": "REPLACE_AT_DEPLOY_WITH_THE_DEPLOYER_NONCE_ON_ETHEREUM_AFTER_THE_VERIFIER",
-    "boundShareBps": "OWNER_DECISION_BOUND_SHARE",
-    "boundWindowSeconds": "OWNER_DECISION_BOUND_WINDOW",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
     "wrappedNative": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
     "deployDeliveryRouter": "true",
     "deliveryRouter": {
@@ -52,8 +52,8 @@
     "verifierCodeHash": "0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b",
     "depositCutoffTimestamp": "0",
     "deployerNonce": "REPLACE_AT_DEPLOY_WITH_THE_DEPLOYER_NONCE_ON_PULSECHAIN_AFTER_THE_VERIFIER",
-    "boundShareBps": "OWNER_DECISION_BOUND_SHARE",
-    "boundWindowSeconds": "OWNER_DECISION_BOUND_WINDOW",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400",
     "wrappedNative": "0xA1077a294dDE1B09bB078844df40758a5D0f9a27",
     "deployDeliveryRouter": "true",
     "deliveryRouter": {

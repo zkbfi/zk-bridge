@@ -16,8 +16,8 @@ values and shows that every fixed value passes the script's checks (clocks, root
 deployer                                   OWNER_DECISION_E1   a fresh mainnet deployer key, used for nothing else (readiness plan E1)
 chainA/chainB deliveryRouter.rewardAddress          OWNER_DECISION_D12  who holds it (readiness plan D12)
 chainA/chainB deliveryRouter.failedDeliveryAddress  OWNER_DECISION_D12  who holds it, and the return policy (D12)
-chainA/chainB boundShareBps               OWNER_DECISION_BOUND_SHARE   the forgery bound: share per window in basis points (proposed 1000; spec 2026-11-25-forgery-bound-design.md, not built on main)
-chainA/chainB boundWindowSeconds          OWNER_DECISION_BOUND_WINDOW  the forgery bound: window in seconds (proposed 86400)
+chainA/chainB boundShareBps               1000 (decided 2026-12-04)     the forgery bound: share per window in basis points (2026-12-04-forgery-bound-decision.md)
+chainA/chainB boundWindowSeconds          86400 (decided 2026-12-04)    the forgery bound: window in seconds
 ```
 
 Never the testnet deployer `0xF71c...5eAc` or the testnet reward address `0xE73c...2DB4`.
