@@ -8,7 +8,7 @@
 # - router: code; the mediator, wrapped native token, reward and failed delivery addresses of the old router (the
 #   mediator is the new one); `routerCaller()` created by the router at its nonce 1, with code, naming it back;
 # - mediator: the new bridge; the new mediator of the other chain as `mediatorContractOnOtherSide()`; the other chain's
-#   id; the old mediator's flow limiter; a factory that names this mediator and the old factory's home chain name;
+#   id; the forgery bound (the old mediator's, or EXPECT_BOUND_SHARE_BPS / EXPECT_BOUND_WINDOW_SECONDS when it has none); a factory that names this mediator and the old factory's home chain name;
 # - bridge: the light client, remote light client, deposit gate, Capella era and send cutoff of the old bridge; the new
 #   bridge of the other chain as `remoteBridge()`; both chain ids. It prints `depositsOpen()` (false until the runner
 #   opens the bridge).
@@ -77,8 +77,20 @@ same "RouterCaller.router" "$(echo "$NEW" | lower)" "$(at "$CALLER" 'router()(ad
 # Mediator and factory
 same "mediator.mediatorContractOnOtherSide" "$REMOTE_MEDIATOR" "$(at "$MEDIATOR" 'mediatorContractOnOtherSide()(address)')"
 same "mediator.remoteChainId" "$REMOTE_CHAIN" "$(at "$MEDIATOR" 'remoteChainId()(uint256)')"
-same "mediator.boundShareBps" "$(at "$OLD_MEDIATOR" 'boundShareBps()(uint256)')" "$(at "$MEDIATOR" 'boundShareBps()(uint256)')"
-same "mediator.boundWindowSeconds" "$(at "$OLD_MEDIATOR" 'boundWindowSeconds()(uint256)')" "$(at "$MEDIATOR" 'boundWindowSeconds()(uint256)')"
+# The forgery bound: the old mediator's bound when it has one; a mediator built before the bound has none, and then the
+# bound the owner decided must be given as EXPECT_BOUND_SHARE_BPS and EXPECT_BOUND_WINDOW_SECONDS (2026-12-05: 1000 and 86400).
+if OLD_SHARE=$(at "$OLD_MEDIATOR" 'boundShareBps()(uint256)' 2>/dev/null); then
+  WANT_SHARE=$OLD_SHARE
+  WANT_WINDOW=$(at "$OLD_MEDIATOR" 'boundWindowSeconds()(uint256)')
+else
+  echo "note the old mediator has no forgery bound; the bound is the one given by EXPECT_BOUND_*"
+  [[ -n "${EXPECT_BOUND_SHARE_BPS:-}" && -n "${EXPECT_BOUND_WINDOW_SECONDS:-}" ]] \
+    || fail "the old mediator has no bound: set EXPECT_BOUND_SHARE_BPS and EXPECT_BOUND_WINDOW_SECONDS"
+  WANT_SHARE=$EXPECT_BOUND_SHARE_BPS
+  WANT_WINDOW=$EXPECT_BOUND_WINDOW_SECONDS
+fi
+same "mediator.boundShareBps" "$WANT_SHARE" "$(at "$MEDIATOR" 'boundShareBps()(uint256)')"
+same "mediator.boundWindowSeconds" "$WANT_WINDOW" "$(at "$MEDIATOR" 'boundWindowSeconds()(uint256)')"
 same "mediator.MAX_CALLBACK_GAS" "10468731" "$(at "$MEDIATOR" 'MAX_CALLBACK_GAS()(uint256)')"
 same "factory.mediator" "$MEDIATOR" "$(at "$FACTORY" 'mediator()(address)')"
 same "factory.homeChainName" "$(text "$OLD_FACTORY" 'homeChainName()(string)')" "$(text "$FACTORY" 'homeChainName()(string)')"

@@ -71,6 +71,10 @@ contract RedeployLayers is LinkedCode {
         address previousBridge;
         address previousMediator;
         address previousRouter;
+        // The forgery bound the owner chose for this route; 0 and 0 when the configuration omits it. It is required when
+        // the running mediator has no bound, and must equal the running bound when it has one.
+        uint256 boundShareBps;
+        uint256 boundWindowSeconds;
     }
 
     /// @notice What the new contracts of one chain take, read from the old ones.
@@ -121,6 +125,18 @@ contract RedeployLayers is LinkedCode {
     error PlaceholderValue(string key);
     /// @notice The running mediator has no forgery bound (it was built before the bound), so there is no bound to keep.
     error PreviousMediatorHasNoBound(address mediator);
+    /// @notice The configuration gives a bound that differs from the bound of the running mediator. A bound that runs is
+    /// kept as it is: the configuration may repeat it but not change it.
+    error BoundDiffersFromRunning(
+        uint64 chainId,
+        uint256 runningShareBps,
+        uint256 runningWindowSeconds,
+        uint256 configuredShareBps,
+        uint256 configuredWindowSeconds
+    );
+    /// @notice The configured bound is out of range: a share of zero or above 10,000 basis points, a window of zero, or
+    /// only one of the two given. Same range as `DeployBridge`.
+    error InvalidBound(uint64 chainId, uint256 shareBps, uint256 windowSeconds);
     error ChainIdMismatch(uint64 configured, uint256 actual);
     error DeployerNonceMismatch(uint64 chainId, uint256 configured, uint256 actual);
     error DeployerMismatch(address configured, address actual);
@@ -363,13 +379,26 @@ contract RedeployLayers is LinkedCode {
     }
 
     /// @notice Reads one chain section of the configuration. Placeholders are refused.
-    function readChain(string memory json, string memory prefix) public pure returns (ChainConfig memory chain) {
+    function readChain(string memory json, string memory prefix) public view returns (ChainConfig memory chain) {
         chain.rpcAlias = vm.parseJsonString(json, string.concat(prefix, ".rpcAlias"));
         chain.chainId = uint64(_readUint(json, string.concat(prefix, ".chainId")));
         chain.deployerNonce = _readUint(json, string.concat(prefix, ".deployerNonce"));
         chain.previousBridge = vm.parseJsonAddress(json, string.concat(prefix, ".previousBridge"));
         chain.previousMediator = vm.parseJsonAddress(json, string.concat(prefix, ".previousMediator"));
         chain.previousRouter = vm.parseJsonAddress(json, string.concat(prefix, ".previousRouter"));
+        // The bound is optional. When either key is present both must be, and the range is that of DeployBridge.
+        string memory shareKey = string.concat(prefix, ".boundShareBps");
+        string memory windowKey = string.concat(prefix, ".boundWindowSeconds");
+        bool hasShare = vm.keyExistsJson(json, shareKey);
+        bool hasWindow = vm.keyExistsJson(json, windowKey);
+        if (hasShare) chain.boundShareBps = _readUint(json, shareKey);
+        if (hasWindow) chain.boundWindowSeconds = _readUint(json, windowKey);
+        if (
+            (hasShare || hasWindow)
+                && (chain.boundShareBps == 0 || chain.boundShareBps > 10_000 || chain.boundWindowSeconds == 0)
+        ) {
+            revert InvalidBound(chain.chainId, chain.boundShareBps, chain.boundWindowSeconds);
+        }
     }
 
     /// @notice Reads what the new contracts keep from the old contracts of the connected chain.
@@ -384,13 +413,35 @@ contract RedeployLayers is LinkedCode {
         kept.capellaEra = bridge.capellaEra();
         kept.cutoffTimestamp = bridge.sendCutoffTimestamp();
         TokenMediator mediator = TokenMediator(chain.previousMediator);
-        // The forgery bound is kept from the running mediator. A mediator built before the bound has none, and the script
-        // refuses it: choosing a bound for a new route is the owner's decision, not a default of this script.
+        // The forgery bound. A running mediator with a bound keeps it: the configuration may omit it or repeat it exactly,
+        // and a different value is refused. A mediator built before the bound has none, and then the configuration must
+        // give one: choosing a bound for a new route is the owner's decision, not a default of this script.
         (bool hasBound, bytes memory share) =
             address(mediator).staticcall(abi.encodeWithSignature("boundShareBps()"));
-        if (!hasBound || share.length != 32) revert PreviousMediatorHasNoBound(address(mediator));
-        kept.boundShareBps = abi.decode(share, (uint256));
-        kept.boundWindowSeconds = mediator.boundWindowSeconds();
+        bool configured = chain.boundShareBps != 0 || chain.boundWindowSeconds != 0;
+        if (hasBound && share.length == 32) {
+            kept.boundShareBps = abi.decode(share, (uint256));
+            kept.boundWindowSeconds = mediator.boundWindowSeconds();
+            if (
+                configured
+                    && (chain.boundShareBps != kept.boundShareBps || chain.boundWindowSeconds != kept.boundWindowSeconds)
+            ) {
+                revert BoundDiffersFromRunning(
+                    chain.chainId,
+                    kept.boundShareBps,
+                    kept.boundWindowSeconds,
+                    chain.boundShareBps,
+                    chain.boundWindowSeconds
+                );
+            }
+        } else {
+            if (!configured) revert PreviousMediatorHasNoBound(address(mediator));
+            if (chain.boundShareBps == 0 || chain.boundShareBps > 10_000 || chain.boundWindowSeconds == 0) {
+                revert InvalidBound(chain.chainId, chain.boundShareBps, chain.boundWindowSeconds);
+            }
+            kept.boundShareBps = chain.boundShareBps;
+            kept.boundWindowSeconds = chain.boundWindowSeconds;
+        }
         kept.remoteChainName = mediator.tokenFactory().homeChainName();
         DeliveryRouter router = DeliveryRouter(payable(chain.previousRouter));
         // The kept router values are read from the router of the running mediator, never from a router of an older pair.
@@ -633,7 +684,11 @@ contract RedeployLayers is LinkedCode {
 
     function _readUint(string memory json, string memory key) private pure returns (uint256) {
         string memory text = vm.parseJsonString(json, key);
-        if (bytes(text).length >= 7 && keccak256(bytes(_prefix(text, 7))) == keccak256("REPLACE")) {
+        // A value that starts with REPLACE (to fill) or OWNER_DECISION (waits for the owner) is a placeholder.
+        if (
+            (bytes(text).length >= 7 && keccak256(bytes(_prefix(text, 7))) == keccak256("REPLACE"))
+                || (bytes(text).length >= 14 && keccak256(bytes(_prefix(text, 14))) == keccak256("OWNER_DECISION"))
+        ) {
             revert PlaceholderValue(key);
         }
         return vm.parseUint(text);

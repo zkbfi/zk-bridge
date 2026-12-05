@@ -1,0 +1,31 @@
+{
+  "_notes": [
+    "Input of script/hardened/RedeployLayers.s.sol in REDEPLOY_MODE=layers for the redeploy of 2026-12-05, which puts the TokenMediator with the forgery bound live on Sepolia and PulseChain testnet v4 (owner decision 2026-12-04, docs/superpowers/specs/2026-12-04-forgery-bound-decision.md: boundShareBps 1000, boundWindowSeconds 86400). Eight creations on each chain at deployerNonce to deployerNonce + 7: ReceiptProofLib, OpeningProofLib, BeaconLayoutLib, MessageBridge, MediatorPayloads, TokenFactory, TokenMediator, DeliveryRouter (with its RouterCaller). Prepared, not sent.",
+    "previous*: the bridge, mediator and router that run now, deployed on 2026-11-21 (deploy/deployments/sepolia-pls943.json; one address per contract on both chains). The script reads from them every value that the new contracts keep: the light clients, the gate, the Capella era and the send cutoff of the bridge, the home chain name of the mediator, the wrapped native token, the reward and the failed delivery addresses of the router. The gates, light clients, fork registry and verifiers stay.",
+    "boundShareBps and boundWindowSeconds: the mediators that run now were built before the forgery bound and have none, so the script requires the bound here (without it: PreviousMediatorHasNoBound). A mediator that has a bound accepts only the same values.",
+    "deployerNonce: 54 on both chains, read on 2026-12-05 with `cast nonce <deployer> --rpc-url <endpoint>` (45 to 52 were the layers of 2026-11-21, 53 was tFAU). Equal nonces give every new contract one address on both chains. The script refuses a nonce that differs from the chain's, because the bridges and the mediators name their twins on the other chain by predicted address. Send nothing else from the deployer before the run, and read both nonces again right before it; if either moved, write the new value and dry-run again.",
+    "deployer: the testnet deployer 0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc (1Password vault zkb.fi, item \"testnet deployer wallet\"), which deployed the running contracts. The script refuses another signer.",
+    "Foundry resolves rpcAlias from FOUNDRY_RPC_ENDPOINTS, as for DeployBridge (docs/testnet-run.md). Never write a key into this file."
+  ],
+  "deployer": "0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc",
+  "chainA": {
+    "rpcAlias": "sepolia",
+    "chainId": "11155111",
+    "deployerNonce": "54",
+    "previousBridge": "0x071da4d1b038787c16dae145a8b8c1edb2470f51",
+    "previousMediator": "0x1d04a3b144fb7c0392f1d5459134af87063513ea",
+    "previousRouter": "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400"
+  },
+  "chainB": {
+    "rpcAlias": "pulsechain_testnet_v4",
+    "chainId": "943",
+    "deployerNonce": "54",
+    "previousBridge": "0x071da4d1b038787c16dae145a8b8c1edb2470f51",
+    "previousMediator": "0x1d04a3b144fb7c0392f1d5459134af87063513ea",
+    "previousRouter": "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400"
+  }
+}
