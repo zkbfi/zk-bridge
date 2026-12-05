@@ -285,6 +285,8 @@ The rule: `escrow = bridgedSupply + pendingForward + pendingBackward`. `pendingF
 
 `GET /api/release-events?address=&limit=` returns `{ events: [{ chainId, kind, token, account, value, messageId, transactionHash, timestamp }] }`. `kind` is `release_failed` or `callback_failed`. `account` is the recipient. The address filter matches `account`.
 
+`GET /api/queued-releases?token=&chainId=&state=&limit=` returns `{ items: [{ messageId, chainId, token, recipient, value, remaining, paid, queueIndex, state, transactionHash, queuedAt, updatedAt }] }`: the releases that the forgery bound queued on a destination mediator (`ReleaseQueued`), and how much of each is still waiting (`QueuedReleasePaid`). `state` is `open`, `paid` or `failed` (the token refused the payout). Without `state=all` only open entries are listed, by place in the queue. The length, the total and the allowance of a queue are read from the mediator itself (`queueLength`, `queuedTotal`, `allowanceRemaining`). `GET /api/messages/:messageId` carries the same entry as `queued` (null when the release was not queued). A mediator without the bound emits none of these events, so the list stays empty. The RPC source leaves `queued` out. The table is `queued_releases`; `remaining` of an entry with a call that was partly counted when it queued shows its whole value until the first payment event.
+
 Ponder also serves `GET /health`, `/ready`, `/status`, `/metrics`, GraphQL at `/graphql`, and Structured Query Language over HTTP at `/sql/*` for `@ponder/client`.
 
 ### Tables

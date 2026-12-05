@@ -79,6 +79,7 @@ export const recordedRequester = async (url: string): Promise<unknown> => {
     "/api/undelivered": RECORDED_UNDELIVERED,
     "/api/release-events": RECORDED_RELEASE_EVENTS,
     "/api/delivered": RECORDED_DELIVERED,
+    "/api/queued-releases": { items: [] },
     "/api/counts": RECORDED_COUNTS,
     "/api/browse/messages": RECORDED_BROWSE_MESSAGES,
     "/api/browse/proofs": RECORDED_BROWSE_PROOFS,

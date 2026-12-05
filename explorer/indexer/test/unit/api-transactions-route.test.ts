@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
 import { transactionCostRow } from "@zk-bridge/shared";
-import { headUpdates, messages, tokens, transactionCosts, transfers } from "../../ponder.schema";
+import { headUpdates, messages, queuedReleases, tokens, transactionCosts, transfers } from "../../ponder.schema";
 import { registerFeedRoutes } from "../../src/api/routes/feed";
 import { registerTransactionRoutes } from "../../src/api/routes/transactions";
 import { calls, respondWith, type QueryCall } from "./support/fake-api";
@@ -30,7 +30,7 @@ const costOf = (chainId: number, byte: string, price: boolean) =>
 /** Answers each table from the given rows; a cost query gets the rows whose hash reached the where clause. */
 const serve = (rows: { messageRow?: unknown; costs?: ReturnType<typeof costOf>[]; updates?: unknown[]; covered?: number }) =>
   respondWith((call: QueryCall) => {
-    if (call.table === tokens) return [];
+    if (call.table === tokens || call.table === queuedReleases) return [];
     if (call.table === transactionCosts) return (rows.costs ?? []).filter((row) => call.whereValues.includes(row.transactionHash));
     if (call.table === headUpdates) return rows.updates ?? [];
     if (call.table === messages && call.fields !== undefined) return [{ count: rows.covered ?? 0 }];

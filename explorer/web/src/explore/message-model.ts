@@ -145,7 +145,9 @@ export const messageSteps = (detail: MessageDetail, pair: PairConfig, proofs: re
   // A delivery that fails reverts as a whole and leaves no log, so the page never shows a failed bridge call. A callback that failed still delivers.
   const outcome = outcomeOf(detail, pair, failedDelivery);
   // A callback that failed on a recipient that is not a router still delivered: the mediator paid the recipient. On a router, the tokens never reached the recipient (see `deliveryOutcome`).
-  const deliveryLabel = failed ? `Release failed on ${destination}` : outcome !== null ? outcome.label : detail.callbackFailed ? `Delivered on ${destination}, the call after it failed` : `Delivered on ${destination}`;
+  // A release that the forgery bound queued: the bridge delivered the message, and the tokens are paid as the windows pass.
+  const queuedOpen = detail.queued?.state === "open";
+  const deliveryLabel = failed ? `Release failed on ${destination}` : outcome !== null ? outcome.label : queuedOpen ? `Delivered on ${destination}, the release is queued` : detail.callbackFailed ? `Delivered on ${destination}, the call after it failed` : `Delivered on ${destination}`;
   return [
     {
       label: `Sent on ${source}`,
@@ -171,7 +173,7 @@ export const messageSteps = (detail: MessageDetail, pair: PairConfig, proofs: re
       done: delivered && !failed,
       at: detail.deliveredAt,
       ...(delivered ? { detail: { kind: "delivery" as const, chainId: detail.destinationChainId, reverted: failed } } : {}),
-      ...(failed ? { tone: "error" as const } : outcome === null ? {} : { tone: "warning" as const, outcome }),
+      ...(failed ? { tone: "error" as const } : outcome === null ? (queuedOpen ? { tone: "warning" as const } : {}) : { tone: "warning" as const, outcome }),
     },
   ];
 };

@@ -71,6 +71,21 @@ export type DetailDelivery = {
 export type HandOffReason = "PayoutRefused" | "InvalidTerms" | "Reentered";
 const HAND_OFF_REASONS: readonly unknown[] = ["PayoutRefused", "InvalidTerms", "Reentered"];
 
+/** What the forgery bound did to the release of a message: it waits in the queue of its token on the destination mediator. */
+export type DetailQueued = {
+  readonly token: DetailToken;
+  readonly recipient: Address;
+  /** What the entry owed when it queued, in base units of the destination token. */
+  readonly value: bigint;
+  /** What the entry still waited for at the indexer's last event. */
+  readonly remaining: bigint;
+  /** The entry's place in the token's queue (`queuedReleaseAt` takes it). */
+  readonly queueIndex: bigint;
+  /** `open` while it waits, `paid` once nothing remains, `failed` when the token refused the payout. */
+  readonly state: "open" | "paid" | "failed";
+  readonly queuedAt: number;
+};
+
 /** One message with the facts of both chains. */
 export type MessageDetail = {
   readonly id: Hex;
@@ -100,6 +115,8 @@ export type MessageDetail = {
   readonly data: Hex | null;
   /** What the send, the delivery and the proof cost (the indexer's `costs`), or null when the answer has none (RPC). */
   readonly costs: MessageCosts | null;
+  /** The release that the forgery bound queued, or null: not queued, or an answer that does not say (RPC, an older indexer). */
+  readonly queued: DetailQueued | null;
 };
 
 const costsOf = (value: unknown): MessageCosts | null => {
@@ -134,6 +151,22 @@ const transferOf = (value: unknown): DetailTransfer | null => {
     deliveredValue: row.deliveredValue === null || row.deliveredValue === undefined ? null : readAmount(row.deliveredValue, "deliveredValue"),
     hasCallback: row.hasCallback === true,
     delivery: deliveryOf(row),
+  };
+};
+
+const queuedOf = (value: unknown): DetailQueued | null => {
+  if (value === null || value === undefined) return null;
+  const row = readRecord(value, "queued");
+  const state = row.state;
+  if (state !== "open" && state !== "paid" && state !== "failed") throw new IndexerResponseError(`Unknown queue state "${String(state)}".`);
+  return {
+    token: tokenOf(row.token, "queued.token"),
+    recipient: readAddress(row.recipient, "queued.recipient"),
+    value: readAmount(row.value, "queued.value"),
+    remaining: readAmount(row.remaining, "queued.remaining"),
+    queueIndex: BigInt(readInteger(row.queueIndex, "queued.queueIndex")),
+    state,
+    queuedAt: readInteger(row.queuedAt, "queued.queuedAt"),
   };
 };
 
@@ -200,6 +233,7 @@ export const parseMessageDetail = (value: unknown): MessageDetail => {
     transfer: transferOf(item.transfer),
     data: typeof item.data === "string" ? readHex(item.data, "data") : null,
     costs: costsOf(item.costs),
+    queued: queuedOf(item.queued),
   };
 };
 

@@ -41,6 +41,7 @@ import "./explore.css";
 import { ExploreWaits } from "../wait/WaitTimeline";
 import { ForkPanel } from "../fork/ForkPanel";
 import { RouteSection } from "../route/RouteSection";
+import { QueueCount } from "../queue/QueueViews";
 
 /** Props of {@link ExploreScreen}. */
 export type ExploreScreenProps = {
@@ -365,6 +366,7 @@ const Browse = ({ data }: { readonly data: ExploreData }) => {
     { n: n(totals?.contracts, contracts), title: "Contracts", sub: "on both chains", kind: "contracts" },
     { n: n(totals?.gates.total, gates.length), title: "Gates & escrow", sub: `${totals?.gates.open ?? open} open · ${totals?.escrow.entries ?? counts?.escrowed ?? "—"} escrowed`, kind: "gates" },
     { n: perProof === null || costChain === null ? "—" : <Num text={amountText(perProof, 18)} />, title: "Costs", sub: perProof === null || costChain === null ? "per proof" : `${costChain.nativeSymbol} per proof · ${updates} posted`, kind: "costs" },
+    { n: <QueueCount />, title: "Queues", sub: "releases waiting for the bound", kind: "queue" },
     { n: counts?.releases ?? "—", title: "Releases", sub: "signed, pinned CIDs", kind: "releases" },
   ];
   return (
@@ -372,7 +374,7 @@ const Browse = ({ data }: { readonly data: ExploreData }) => {
       <XGroup title="Browse" />
       <div className="zb-browse">
         {tiles.map((tile) => (
-          <a key={tile.kind} className="zb-tile" href={tile.kind === "costs" ? href({ kind: "costs", id: "" }) : href({ kind: "browse", id: tile.kind })}>
+          <a key={tile.kind} className="zb-tile" href={tile.kind === "costs" || tile.kind === "queue" ? href({ kind: tile.kind, id: "" }) : href({ kind: "browse", id: tile.kind })}>
             <span className="zb-tile-n">{tile.n}</span>
             <span className="zb-tile-t">{tile.title}</span>
             <span className="zb-tile-s">{tile.sub}</span>

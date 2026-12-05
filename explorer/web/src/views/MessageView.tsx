@@ -33,6 +33,7 @@ import { DrawerGrid, StepTrail, type TrailStep } from "../explore/StepTrail";
 import { explorerUrl } from "../explore/chain-reader";
 import { BlockDrawer, Missing, timeText, TxDrawer } from "../explore/TxAddressPages";
 import { ProofPanel } from "./ProofPanel";
+import { QueuedDelivery } from "../queue/QueueViews";
 
 const FINISHED: readonly MessageDetail["status"][] = ["delivered", "release_failed"];
 
@@ -381,6 +382,7 @@ export const MessageView = ({ messageId }: { readonly messageId: Hex }) => {
           <>
             <span className="zb-xtag">{status}</span>
             {outcome === null ? null : <span className="zb-xtag">{OUTCOME_TAGS[outcome.kind]}</span>}
+            {detail.queued?.state === "open" ? <span className="zb-xtag">Queued</span> : null}
             {detail.deliveredAt === null || reverted ? null : <span className="zb-xtag">{durationText(detail.deliveredAt - detail.sentAt)}</span>}
           </>
         }
@@ -439,6 +441,7 @@ export const MessageView = ({ messageId }: { readonly messageId: Hex }) => {
                 {outcome.paragraphs.map((text) => <p key={text}>{text}</p>)}
               </div>
             )}
+            {detail.queued === null ? null : <QueuedDelivery queued={detail.queued} chainId={detail.destinationChainId} />}
             {deliveredBy}
           </>
         )}

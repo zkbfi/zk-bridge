@@ -1,5 +1,5 @@
 import { ponder } from "ponder:registry";
-import { bridgedSupply, releaseEvents, tokens } from "ponder:schema";
+import { bridgedSupply, queuedReleases, releaseEvents, tokens } from "ponder:schema";
 import { deliveryRoutersOf, otherSide, sideOf } from "@zk-bridge/shared";
 import { routerDeliveryPatch, type RouterDeliveryClient } from "../lib/router-delivery";
 import { refreshEscrow } from "../lib/escrow";
@@ -115,6 +115,11 @@ ponder.on("TokenMediator:ReleaseFailed", async ({ event, context }) => {
     destinationChainId: chainId,
     patch: { releaseFailed: true },
   });
+  // A release that waited in the queue ends here too: the token refused the payout.
+  const queued = await context.db.find(queuedReleases, { messageId });
+  if (queued !== null && queued.state === "open") {
+    await context.db.update(queuedReleases, { messageId }).set({ state: "failed", updatedTimestamp: event.block.timestamp });
+  }
   await context.db.insert(releaseEvents).values({
     id: event.id,
     chainId,
@@ -127,6 +132,39 @@ ponder.on("TokenMediator:ReleaseFailed", async ({ event, context }) => {
     blockNumber: event.block.number,
     timestamp: event.block.timestamp,
   });
+});
+
+/**
+ * The forgery bound queued a release, or the rest of one: the mediator keeps it and pays window by window. The message is
+ * delivered (the bridge executed it); the row says how much of the release waits. A mediator without the bound never emits this.
+ */
+ponder.on("TokenMediator:ReleaseQueued", async ({ event, context }) => {
+  const { token, recipient, value, messageId, queueIndex } = event.args;
+  const row = {
+    messageId,
+    chainId: context.chain.id,
+    token,
+    recipient,
+    value,
+    remaining: value,
+    queueIndex,
+    state: "open",
+    queuedTransactionHash: event.transaction.hash,
+    queuedBlockNumber: event.block.number,
+    queuedTimestamp: event.block.timestamp,
+    updatedTimestamp: event.block.timestamp,
+  };
+  await context.db.insert(queuedReleases).values(row).onConflictDoUpdate(row);
+});
+
+/** `releaseQueued` counted part of a window's allowance against the head of a queue. `remaining` is what the entry still waits for. */
+ponder.on("TokenMediator:QueuedReleasePaid", async ({ event, context }) => {
+  const { messageId, remaining } = event.args;
+  const existing = await context.db.find(queuedReleases, { messageId });
+  if (existing === null) return;
+  await context.db
+    .update(queuedReleases, { messageId })
+    .set({ remaining, state: remaining === 0n ? "paid" : existing.state, updatedTimestamp: event.block.timestamp });
 });
 
 /** The `onTokenBridged` callback of a recipient failed. The tokens stay with the recipient. */

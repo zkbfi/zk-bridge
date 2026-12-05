@@ -13,6 +13,7 @@ import { BrowseList } from "./BrowseList";
 import { isListKind } from "./browse-model";
 import { AddressPage, TransactionPage } from "./TxAddressPages";
 import { BlockPage, ContractPage, CostsPage, GatePage, ProofPage, ReleasePage, SlotPage, TokenPage } from "./OtherPages";
+import { QueuePage } from "../queue/QueueViews";
 import type { Address, Hex } from "viem";
 
 const href = (page: ExplorePage): string => formatRoute({ name: "explore", page });
@@ -29,6 +30,7 @@ export const ExplorePageView = ({ page }: { readonly page: ExplorePage }) => {
   if (page.kind === "contract" && page.chainId !== undefined) return <ContractPage chainId={page.chainId} address={page.id as Address} />;
   if (page.kind === "gate" && page.chainId !== undefined) return <GatePage chainId={page.chainId} />;
   if (page.kind === "release") return <ReleasePage cid={page.id} />;
+  if (page.kind === "queue") return <QueuePage />;
   return <CostsPage />;
 };
 
