@@ -327,6 +327,109 @@ contract RedeployLayersTest is WorldSupport {
         script.readKept(chainA);
     }
 
+    /// Claim: a configuration may carry the forgery bound, and the script treats it by what the running mediator has.
+    /// Shows: a running mediator with a bound keeps it when the configuration omits the bound or repeats it exactly, and
+    /// the script refuses a different bound by name (`BoundDiffersFromRunning`); a running mediator built before the
+    /// bound (its `boundShareBps()` reverts) is refused with `PreviousMediatorHasNoBound` when the configuration omits
+    /// the bound, and takes the configured bound when it gives one. Matters: choosing a bound for a route that has none
+    /// is the owner's decision, so the script never invents one, and it never silently changes a bound that runs.
+    function test_theConfiguredBoundMeetsTheRunningBound() public {
+        RedeployLayers.ChainConfig memory chainA = _chain(uint64(CHAIN_A), NONCE_A, bridgeA, mediatorA, routerA);
+        vm.chainId(CHAIN_A);
+        uint256 shareRunning = mediatorA.boundShareBps();
+        uint256 windowRunning = mediatorA.boundWindowSeconds();
+
+        // Omitted: the running bound is kept.
+        RedeployLayers.Kept memory kept = script.readKept(chainA);
+        assertEq(kept.boundShareBps, shareRunning);
+        assertEq(kept.boundWindowSeconds, windowRunning);
+
+        // Given and equal: accepted.
+        chainA.boundShareBps = shareRunning;
+        chainA.boundWindowSeconds = windowRunning;
+        kept = script.readKept(chainA);
+        assertEq(kept.boundShareBps, shareRunning);
+
+        // Given and different: refused, in either field.
+        chainA.boundShareBps = shareRunning == 10_000 ? 9_999 : shareRunning + 1;
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                RedeployLayers.BoundDiffersFromRunning.selector,
+                uint64(CHAIN_A),
+                shareRunning,
+                windowRunning,
+                chainA.boundShareBps,
+                windowRunning
+            )
+        );
+        script.readKept(chainA);
+        chainA.boundShareBps = shareRunning;
+        chainA.boundWindowSeconds = windowRunning + 1;
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                RedeployLayers.BoundDiffersFromRunning.selector,
+                uint64(CHAIN_A),
+                shareRunning,
+                windowRunning,
+                shareRunning,
+                windowRunning + 1
+            )
+        );
+        script.readKept(chainA);
+
+        // A running mediator with no bound: refused when omitted, taken from the configuration when given.
+        vm.mockCallRevert(address(mediatorA), abi.encodeWithSignature("boundShareBps()"), "");
+        vm.mockCallRevert(address(mediatorA), abi.encodeWithSignature("boundWindowSeconds()"), "");
+        chainA.boundShareBps = 0;
+        chainA.boundWindowSeconds = 0;
+        vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PreviousMediatorHasNoBound.selector, address(mediatorA)));
+        script.readKept(chainA);
+        chainA.boundShareBps = 1000;
+        chainA.boundWindowSeconds = 86_400;
+        kept = script.readKept(chainA);
+        assertEq(kept.boundShareBps, 1000);
+        assertEq(kept.boundWindowSeconds, 86_400);
+    }
+
+    /// Claim: the bound of a configuration is read with the range checks of `DeployBridge`. Shows: both keys together are
+    /// read; a share of 0 or above 10,000, a window of 0, one key without the other, and a placeholder are each refused;
+    /// both keys omitted read as no bound. Matters: a typo must stop the run before any transaction is sent.
+    function test_theConfigurationBoundIsRangeChecked() public {
+        string memory base = '{"chainA":{"rpcAlias":"a","chainId":"1","deployerNonce":"1",'
+            '"previousBridge":"0x0000000000000000000000000000000000000001",'
+            '"previousMediator":"0x0000000000000000000000000000000000000002",'
+            '"previousRouter":"0x0000000000000000000000000000000000000003"';
+        RedeployLayers.ChainConfig memory chain = script.readChain(string.concat(base, "}}"), ".chainA");
+        assertEq(chain.boundShareBps, 0);
+        assertEq(chain.boundWindowSeconds, 0);
+
+        chain = script.readChain(string.concat(base, ',"boundShareBps":"1000","boundWindowSeconds":"86400"}}'), ".chainA");
+        assertEq(chain.boundShareBps, 1000);
+        assertEq(chain.boundWindowSeconds, 86_400);
+
+        string[4] memory bad = [
+            ',"boundShareBps":"0","boundWindowSeconds":"86400"}}',
+            ',"boundShareBps":"10001","boundWindowSeconds":"86400"}}',
+            ',"boundShareBps":"1000","boundWindowSeconds":"0"}}',
+            ',"boundShareBps":"1000"}}'
+        ];
+        for (uint256 i = 0; i < bad.length; ++i) {
+            string memory json = string.concat(base, bad[i]);
+            vm.expectRevert(abi.encodeWithSelector(RedeployLayers.InvalidBound.selector, uint64(1), _share(i), _window(i)));
+            script.readChain(json, ".chainA");
+        }
+        vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainA.boundShareBps"));
+        script.readChain(string.concat(base, ',"boundShareBps":"REPLACE_ME","boundWindowSeconds":"86400"}}'), ".chainA");
+    }
+
+    function _share(uint256 i) private pure returns (uint256) {
+        return i == 0 ? 0 : i == 1 ? 10_001 : 1000;
+    }
+
+    function _window(uint256 i) private pure returns (uint256) {
+        return i == 0 ? 86_400 : i == 1 ? 86_400 : i == 2 ? 0 : 0;
+    }
+
     /// Claim: a send cutoff of the old bridge that has passed is refused before the run, and one that is unset or still
     /// ahead is kept. Shows: a cutoff at the current time and one before it revert with `SendCutoffPassed`, the chain,
     /// the cutoff and the time; zero and a later time pass; the check reads the cutoff that `readKept` copies from the
