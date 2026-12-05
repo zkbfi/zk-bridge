@@ -8,10 +8,11 @@ import { amountOf, numberOf, tokenView, type TokenIndex } from "./api-views.js";
  */
 
 /**
- * How many windows a deposit needs before it counts toward the base of the bound: one to two today (a deposit counts once
- * it is a full window old). The pending amendment moves this to 7 windows; this is the one number to change.
+ * How many windows a deposit needs, at most, before it counts toward the base of the bound: an inflow counts once it is
+ * 7 full windows old, so 7 to 8 windows after it lands (amendment 2026-12-05; `BOUND_MATURITY_WINDOWS` on the mediator
+ * is 7). The estimate's upper figure uses the longer case.
  */
-export const QUEUE_MATURITY_WINDOWS = 2;
+export const QUEUE_MATURITY_WINDOWS = 8;
 
 /** Windows after which an estimate stops counting. A wait that long is shown as "not within a year". */
 const MAXIMUM_WINDOWS = 5_000;
