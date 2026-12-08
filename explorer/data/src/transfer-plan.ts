@@ -8,9 +8,9 @@ import { flatShareAllowance, windowsToClear, type WindowAllowance } from "./shar
  * The planner reads these chain views, and nothing else: `allowanceRemaining(token)`, `queuedTotal(token)`, the base
  * (`mediatorBalance` or `totalSupply`), `boundShareBps()`, and `boundWindowSeconds()`.
  *
- * The share that a future window allows is the one number that a later rule will change (a per-token schedule by token age).
- * It enters through {@link WindowAllowance}, a parameter of {@link planTransfer}. Nothing else in this file depends on how
- * that share is found.
+ * The share that a future window allows comes from the per-token schedule by token age (share-schedule.ts: a young token is
+ * uncapped, and an older one steps down to a floor). It enters through {@link WindowAllowance}, a parameter of
+ * {@link planTransfer}. Nothing else in this file depends on how that share is found.
  */
 
 /**

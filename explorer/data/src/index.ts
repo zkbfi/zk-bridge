@@ -712,9 +712,12 @@ export {
 } from "./transfer-plan.js";
 export {
   ageWindowsAt,
+  cappedFromAt,
   flatShareAllowance,
+  nextStepOf,
   scheduledShareBps,
   scheduledWindowAllowance,
+  type ScheduleStep,
   shareAt,
   UNCAPPED_SHARE_BPS,
   UNCAPPED_WINDOW_ALLOWANCE,

@@ -145,3 +145,31 @@ const baseAfter = (base: bigint, shrinking: boolean, paidBefore: bigint): bigint
  * @param input The base and the share, in basis points.
  */
 export const flatShareAllowance = (input: { readonly base: bigint; readonly shareBps: bigint }): bigint => (input.base * input.shareBps + 9_999n) / 10_000n;
+
+/**
+ * The first moment a token is capped: 30 windows after its first relay. Null when the token has never been relayed, since
+ * its age has not started.
+ *
+ * @param input The first relay in Unix seconds (zero when never) and the window length.
+ */
+export const cappedFromAt = (input: { readonly firstRelayAt: bigint; readonly windowSeconds: bigint }): bigint | null =>
+  input.firstRelayAt === 0n ? null : input.firstRelayAt + BigInt(UNCAPPED_WINDOWS) * input.windowSeconds;
+
+/** A step of the schedule: from `at` (Unix seconds) the share is `shareBps`. */
+export type ScheduleStep = { readonly at: bigint; readonly shareBps: bigint };
+
+/**
+ * The next step down of a capped token: the first moment its share is lower, and that share. Null while the token is young
+ * (uncapped, see {@link cappedFromAt}), never relayed, or at the floor, where the share does not fall further.
+ *
+ * @param input The first relay, the moment, the window length and the mediator's floor.
+ */
+export const nextStepOf = (input: { readonly firstRelayAt: bigint; readonly at: bigint; readonly windowSeconds: bigint; readonly floorBps: bigint }): ScheduleStep | null => {
+  if (input.firstRelayAt === 0n) return null;
+  const age = ageWindowsAt(input.firstRelayAt, input.at, input.windowSeconds);
+  if (age < UNCAPPED_WINDOWS) return null;
+  const nextAge = age < STEP_START_WINDOW ? STEP_START_WINDOW : STEP_START_WINDOW + (Math.floor((age - STEP_START_WINDOW) / STEP_WINDOWS) + 1) * STEP_WINDOWS;
+  const next = scheduledShareBps(nextAge, input.floorBps);
+  if (next >= scheduledShareBps(age, input.floorBps)) return null;
+  return { at: input.firstRelayAt + BigInt(nextAge) * input.windowSeconds, shareBps: next };
+};
