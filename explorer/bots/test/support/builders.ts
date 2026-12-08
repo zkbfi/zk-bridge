@@ -107,6 +107,10 @@ export function fakeIndexer(items: readonly FeedItem[], data: Readonly<Record<st
       if (item === undefined) throw new Error(`no message ${messageId}`);
       return { ...item, data: data[messageId] ?? "0x" };
     },
+    // The queues of the forgery bound are empty unless a test lists them.
+    async listQueuedReleases() {
+      return { items: [] };
+    },
   };
 }
 

@@ -53,10 +53,22 @@ export interface FeedQuery {
   readonly cursor?: string;
 }
 
+/**
+ * One waiting entry of a queue of the forgery bound, as `GET /api/queued-releases` shows it. Only the token is read here:
+ * the chain says what the queue holds. `token` is null when the indexer does not know the token's address.
+ */
+const queuedReleaseItemSchema = z.object({ token: z.object({ address: addressSchema }).passthrough().nullable() }).passthrough();
+const queuedReleasesSchema = z.object({ items: z.array(queuedReleaseItemSchema) }).passthrough();
+
+/** One waiting entry of a queue, as the sweep reads it. */
+export type QueuedReleaseItem = z.infer<typeof queuedReleaseItemSchema>;
+
 /** The read side of the explorer indexer that the bots use. */
 export interface IndexerClient {
   listFeed(query: FeedQuery): Promise<{ readonly items: readonly FeedItem[]; readonly nextCursor: string | null }>;
   getMessage(messageId: string): Promise<MessageWithData>;
+  /** The entries that still wait in the queues of the forgery bound on a chain (the open ones, oldest place first). */
+  listQueuedReleases(chainId: number): Promise<{ readonly items: readonly QueuedReleaseItem[] }>;
 }
 
 /** The indexer answered with an error or with something that is not the documented shape. */
@@ -93,6 +105,9 @@ export function createIndexerClient(input: IndexerClientInput): IndexerClient {
     },
     getMessage(messageId) {
       return get(`/api/messages/${messageId}`, messageSchema);
+    },
+    listQueuedReleases(chainId) {
+      return get(`/api/queued-releases?${new URLSearchParams({ chainId: String(chainId) }).toString()}`, queuedReleasesSchema);
     },
   };
 }
