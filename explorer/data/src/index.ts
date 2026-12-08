@@ -701,3 +701,15 @@ export {
   type QueueWaitInput,
   type QueuedRow,
 } from "./queue.js";
+export {
+  MAXIMUM_PLAN_WINDOWS,
+  estimateWindowAllowance,
+  planTransfer,
+  releasableNow,
+  type PlanPiece,
+  type SplitPlan,
+  type TransferPlan,
+  type TransferPlanInput,
+  type WindowAllowance,
+  type WindowAllowanceInput,
+} from "./transfer-plan.js";
