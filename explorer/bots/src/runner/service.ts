@@ -24,6 +24,8 @@ import { createStateFile } from "../runtime/state-file.ts";
 import { openSigner, type Signer } from "../signing/open-signer.ts";
 import type { DeliveryDependencies, DeliverySettings } from "./delivery.ts";
 import { createDepositOpener, type DepositOpener } from "./opener.ts";
+import { createQueuedReleaseSweep } from "./queued-release-sweep.ts";
+import { gasCapOf } from "./queued-release.ts";
 import { createFileOutcomeSink } from "./outcomes.ts";
 import { createTokenPricing, pulseChainClientOf } from "./pricing.ts";
 import { createRunner, type Runner } from "./runner.ts";
@@ -279,6 +281,22 @@ async function runRunner(input: StartRunnerInput): Promise<void> {
       logger: directionLogger,
     });
     openers.push(opener);
+    // The queued releases of the forgery bound on the destination mediator: the runner pays them, so no user has to.
+    const queuedReleasePayer = createQueuedReleaseSweep({
+      enabled: runnerConfig.queuedReleases.enabled,
+      chainId: destination.chainId,
+      mediator: destination.contracts.mediator,
+      client: destinationPort.client,
+      chain: destinationPort.chain,
+      indexer,
+      state,
+      queue: queueOf(destination.chainId),
+      now,
+      maximumEntriesPerCall: runnerConfig.queuedReleases.maximumEntriesPerCall,
+      maximumGasPerCall: gasCapOf(runnerConfig.queuedReleases.maximumGasPerCall, destination.chainId),
+      unpaidSpendCapWei: runnerUnpaidSpendCapWei(runnerConfig, destination.chainId),
+      logger: directionLogger,
+    });
     if (runnerConfig.openDeposits) {
       // The opening proof of this bridge needs `eth_getProof` on the source chain at the block of a stored head, which a
       // node serves only for a short while. Fetch it at each epoch boundary while it is new, until the bridge is open.
@@ -345,6 +363,8 @@ async function runRunner(input: StartRunnerInput): Promise<void> {
           for (const message of await feed.recent(category)) await onPayload(message.data);
           const summary = await runner.sweep();
           directionLogger.debug("runner_sweep", { ...summary });
+          // After the deliveries: the queued releases pay from the window's allowance, and need no tip.
+          directionLogger.debug("queued_release_pass", { ...(await queuedReleasePayer.sweep()) });
           // At start, and whenever the head moved: by an update of this runner, or of anyone else.
           await opener.check();
         },

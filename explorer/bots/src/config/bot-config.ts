@@ -143,6 +143,24 @@ export function runnerUnpaidSpendCapWei(runner: RunnerConfig, chainId: number): 
   return DEFAULT_MAXIMUM_UNPAID_SPEND_PER_DAY_WEI[chainId] ?? null;
 }
 
+/**
+ * The queued-release sweep: the runner calls `releaseQueued` on the destination mediator of each direction, so that the
+ * releases that the forgery bound queued are paid without anyone pressing a button. On by default.
+ */
+export const queuedReleasesSchema = z
+  .object({
+    /** Call `releaseQueued` on queues that would pay now. Set false to turn the sweep off. Default on. */
+    enabled: z.boolean().default(true),
+    /** The most entries that one call pays. A call stops early at an entry the window cannot finish. Default 5. */
+    maximumEntriesPerCall: z.number().int().positive().default(5),
+    /**
+     * The most gas that one call may cost, by chain id. A chain with no entry uses 6,000,000. A call whose estimate is above
+     * the cap pays fewer entries, halving each time, and is skipped when even one entry is above it.
+     */
+    maximumGasPerCall: z.record(z.string().regex(/^\d+$/, "must be a chain id"), z.number().int().positive()).default({}),
+  })
+  .strict();
+
 /** The runner section. */
 export const runnerSchema = z
   .object({
@@ -255,6 +273,8 @@ export const runnerSchema = z
      * bridge is open the runner never checks again. Default on.
      */
     openDeposits: z.boolean().default(true),
+    /** Pay the queued releases of the forgery bound on the destination chains, with the runner's signer. Default on. */
+    queuedReleases: queuedReleasesSchema.prefault({}),
   })
   .strict();
 

@@ -23,6 +23,7 @@
     "deliverWithoutOffer": false,
     "maximumBatchSize": 5,
     "maximumBatchGas": 6000000,
+    "queuedReleases": { "enabled": true, "maximumEntriesPerCall": 5, "maximumGasPerCall": {} },
     "tokenValuationsWei": {},
     "proofCheckGas": 400000,
     "minimumPriorityFeeWei": { "943": "10000000", "369": "10000000" },
