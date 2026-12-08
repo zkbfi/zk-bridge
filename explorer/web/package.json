@@ -24,6 +24,7 @@
     "@reown/appkit-adapter-wagmi": "1.8.24",
     "@tanstack/react-query": "5.103.2",
     "@zk-bridge/shared": "workspace:*",
+    "@zkb/data": "workspace:*",
     "@zkb/react": "workspace:*",
     "react": "19.3.0",
     "react-dom": "19.3.0",
