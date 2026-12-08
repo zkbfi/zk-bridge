@@ -328,9 +328,8 @@ contract RedeployLayersTest is WorldSupport {
     }
 
     /// Claim: the configuration of the redeploy of 2026-12-05 names the contracts of 2026-11-21 and carries the bound the
-    /// owner decided on 2026-12-04. Shows: nonce 54 on both chains, the bridge, mediator and router of the live record
-    /// (written out here, because the live record moves with the run; the run archives the record of 2026-11-21 and this
-    /// test can then read it), a bound of 1,000 basis points over 86,400 seconds on both chains, one plan of eight
+    /// owner decided on 2026-12-04. Shows: nonce 54 on both chains, the bridge, mediator and router of the record of 2026-11-21
+    /// (`deploy/deployments/archive/sepolia-pls943.2026-11-21.json`, which the run archived), a bound of 1,000 basis points over 86,400 seconds on both chains, one plan of eight
     /// addresses for both, and a placeholder bound refused by name. Matters: the running mediators have no bound, so a
     /// configuration without one would stop the run, and a wrong one would set the bound of the route for good.
     function test_theLayersConfigurationOf5DecemberCarriesTheOwnersBound() public {
@@ -343,12 +342,10 @@ contract RedeployLayersTest is WorldSupport {
         assertEq(chainB.chainId, 943);
         assertEq(chainA.deployerNonce, 54);
         assertEq(chainB.deployerNonce, 54);
+        _assertNamesTheRecord(chainA, chainB, "deploy/deployments/archive/sepolia-pls943.2026-11-21.json", ".delivery_router");
         assertEq(chainA.previousBridge, 0x071da4D1B038787C16DAe145A8B8C1eDB2470F51);
         assertEq(chainA.previousMediator, 0x1D04a3B144fB7C0392F1d5459134AF87063513EA);
         assertEq(chainA.previousRouter, 0xDd78014C06b49D3056FFD5F15B41F8bAd8BF047c);
-        assertEq(chainB.previousBridge, chainA.previousBridge);
-        assertEq(chainB.previousMediator, chainA.previousMediator);
-        assertEq(chainB.previousRouter, chainA.previousRouter);
         assertEq(chainA.boundShareBps, 1000);
         assertEq(chainA.boundWindowSeconds, 86_400);
         assertEq(chainB.boundShareBps, 1000);

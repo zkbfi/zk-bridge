@@ -1,11 +1,11 @@
 {
   "chain_a": {
-    "bridge": "0x071da4d1b038787c16dae145a8b8c1edb2470f51",
+    "bridge": "0xa58a852F79E12aE9A9bd463d870f6A3D8dAF5c41",
     "chain_id": 11155111,
     "contracts": [
       {
         "name": "MessageBridge",
-        "address": "0x071da4d1b038787c16dae145a8b8c1edb2470f51",
+        "address": "0xa58a852F79E12aE9A9bd463d870f6A3D8dAF5c41",
         "role": "Sends messages to the other chain and delivers the ones that arrive, after it checks the proofs that link each one to a finalized header of the other chain.",
         "group": "live",
         "source": "src/hardened/MessageBridge.sol:MessageBridge",
@@ -14,8 +14,8 @@
           "OpeningProofLib",
           "BeaconLayoutLib"
         ],
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -24,15 +24,15 @@
       },
       {
         "name": "TokenMediator",
-        "address": "0x1d04a3b144fb7c0392f1d5459134af87063513ea",
+        "address": "0xe6558E0Dc2803076e2bE1511D2E8f57d48D033e6",
         "role": "Moves tokens through the bridge: it locks a native token here and mints a bridged copy on the other chain, or burns a copy and unlocks the native token.",
         "group": "live",
         "source": "src/hardened/mediator/TokenMediator.sol:TokenMediator",
         "libraries": [
           "MediatorPayloads"
         ],
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -55,12 +55,12 @@
       },
       {
         "name": "TokenFactory",
-        "address": "0x29cef591840d70fbb2024a705ab185e584516b85",
+        "address": "0x7f2A7EE8cBc0E12cecE4C5B45672DC3a20993BF2",
         "role": "Creates the bridged copy of a token the first time that token is sent here.",
         "group": "live",
         "source": "src/hardened/mediator/TokenFactory.sol:TokenFactory",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -69,12 +69,12 @@
       },
       {
         "name": "DeliveryRouter",
-        "address": "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c",
+        "address": "0xaF99a9F099b9AfACda5913BaD670163aAAa0fC39",
         "role": "Optional entry point for delivery: it wraps the native coin, delivers the message, pays a voluntary tip, unwraps, and has its RouterCaller make the follow-up call.",
         "group": "live",
         "source": "src/hardened/mediator/DeliveryRouter.sol:DeliveryRouter",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -83,13 +83,13 @@
       },
       {
         "name": "RouterCaller",
-        "address": "0xf7dd5d603da6e83203ba3cac2b7d12a92182856c",
+        "address": "0x3A6D11208f372f2C28C5676539e1f16230FD866a",
         "role": "Makes the follow-up call of a delivery for the router above, which created it and is the only account that may use it. It holds nothing, so the call cannot reach tokens that sit in the router.",
         "group": "live",
         "source": "src/hardened/mediator/RouterCaller.sol:RouterCaller",
         "created_by": "factory",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -98,12 +98,12 @@
       },
       {
         "name": "ReceiptProofLib",
-        "address": "0x5a5ff919270c2776cbf6db3f13228267938466ae",
+        "address": "0x894e53676cf00ec0d280ffDc4929a9163b2b0341",
         "role": "Library that checks the receipt, transaction and log proofs of a message against a block.",
         "group": "live",
         "source": "src/hardened/ReceiptProofLib.sol:ReceiptProofLib",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -112,12 +112,12 @@
       },
       {
         "name": "OpeningProofLib",
-        "address": "0xb3d7d5d954b3ddb01b7020c34b669ac118113427",
+        "address": "0x3b452fd93F913158F69DD19cBe7D133fEB6D7529",
         "role": "Library that checks the opening proof that releases tokens locked by a one-way deposit.",
         "group": "live",
         "source": "src/hardened/OpeningProofLib.sol:OpeningProofLib",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -126,12 +126,12 @@
       },
       {
         "name": "BeaconLayoutLib",
-        "address": "0xb8b1b2c701aff6bfc4538a958dd58abc4dea4eb6",
+        "address": "0x0c140781ad39da7ac6e5D25c9bB43d69D85B9329",
         "role": "Library that checks the beacon state layout rows (block roots, block hashes, historical summaries) that a message proof relies on.",
         "group": "live",
         "source": "src/hardened/BeaconLayoutLib.sol:BeaconLayoutLib",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -140,12 +140,12 @@
       },
       {
         "name": "MediatorPayloads",
-        "address": "0xc5962ccb5eb33d0af28ee0a187f6ffaff9967ecb",
+        "address": "0x06F305a3Ef2A37cCC3FCaa3Fc6e7f451f4d0045B",
         "role": "Library that encodes and decodes the token messages that the mediator sends across the bridge.",
         "group": "live",
         "source": "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": false,
@@ -214,36 +214,6 @@
         "role": "Test token zkb Faucet Token (tFAU, 18 decimals). Anyone can mint it, at most 1,000 a call.",
         "group": "tokens",
         "source": "src/testnet/FaucetToken.sol:FaucetToken",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
-        "verified": {
-          "blockscout": false,
-          "etherscan": false,
-          "sourcify": true
-        }
-      },
-      {
-        "name": "BridgedToken ztUSD",
-        "address": "0x33de79ED0aA82F3ba2Be17197346cee90699Aae8",
-        "role": "Bridged copy of tUSD from PulseChain testnet v4, created by the token factory on the first transfer.",
-        "group": "tokens",
-        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
-        "created_by": "factory",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
-        "verified": {
-          "blockscout": true,
-          "etherscan": false,
-          "sourcify": true
-        }
-      },
-      {
-        "name": "BridgedToken ztTKN",
-        "address": "0x125ab5Fd377A17D2e995d2d47FDBc1811328E3EB",
-        "role": "Bridged copy of tTKN from PulseChain testnet v4, created by the token factory on the first transfer.",
-        "group": "tokens",
-        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
-        "created_by": "factory",
         "source_commit": "743ebb2e",
         "deployed_on": "2026-11-21",
         "verified": {
@@ -429,28 +399,12 @@
           "etherscan": false,
           "sourcify": true
         }
-      }
-    ],
-    "delivery_router": "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c",
-    "delivery_routers": [],
-    "gate": "0x85fbe4c5f7992fbd97a8e4dafc821fad3b0d20f3",
-    "light_client": "0x64ddc23ff43ea0cd2ce9a13ef6681ee651e76e4e",
-    "light_client_start_block": 12020692,
-    "mediator": "0x1d04a3b144fb7c0392f1d5459134af87063513ea",
-    "start_block": 12182516,
-    "token_factory": "0x29cef591840d70fbb2024a705ab185e584516b85",
-    "verification_checked": "2026-11-21",
-    "wrapped_native": "0x7b79995e5f793a07bc00c21412e50ecae098e7f9"
-  },
-  "chain_b": {
-    "bridge": "0x071da4d1b038787c16dae145a8b8c1edb2470f51",
-    "chain_id": 943,
-    "contracts": [
+      },
       {
-        "name": "MessageBridge",
+        "name": "MessageBridge (retired 2026-12-06)",
         "address": "0x071da4d1b038787c16dae145a8b8c1edb2470f51",
         "role": "Sends messages to the other chain and delivers the ones that arrive, after it checks the proofs that link each one to a finalized header of the other chain.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/MessageBridge.sol:MessageBridge",
         "libraries": [
           "ReceiptProofLib",
@@ -461,21 +415,208 @@
         "deployed_on": "2026-11-21",
         "verified": {
           "blockscout": true,
-          "etherscan": "unsupported",
-          "sourcify": "unsupported"
+          "etherscan": false,
+          "sourcify": true
         }
       },
       {
-        "name": "TokenMediator",
+        "name": "TokenMediator (retired 2026-12-06)",
         "address": "0x1d04a3b144fb7c0392f1d5459134af87063513ea",
         "role": "Moves tokens through the bridge: it locks a native token here and mints a bridged copy on the other chain, or burns a copy and unlocks the native token.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/TokenMediator.sol:TokenMediator",
         "libraries": [
           "MediatorPayloads"
         ],
         "source_commit": "743ebb2e",
         "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "TokenFactory (retired 2026-12-06)",
+        "address": "0x29cef591840d70fbb2024a705ab185e584516b85",
+        "role": "Creates the bridged copy of a token the first time that token is sent here.",
+        "group": "retired",
+        "source": "src/hardened/mediator/TokenFactory.sol:TokenFactory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "DeliveryRouter (retired 2026-12-06)",
+        "address": "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c",
+        "role": "Optional entry point for delivery: it wraps the native coin, delivers the message, pays a voluntary tip, unwraps, and has its RouterCaller make the follow-up call.",
+        "group": "retired",
+        "source": "src/hardened/mediator/DeliveryRouter.sol:DeliveryRouter",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "RouterCaller (retired 2026-12-06)",
+        "address": "0xf7dd5d603da6e83203ba3cac2b7d12a92182856c",
+        "role": "Makes the follow-up call of a delivery for the router above, which created it and is the only account that may use it. It holds nothing, so the call cannot reach tokens that sit in the router.",
+        "group": "retired",
+        "source": "src/hardened/mediator/RouterCaller.sol:RouterCaller",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "ReceiptProofLib (retired 2026-12-06)",
+        "address": "0x5a5ff919270c2776cbf6db3f13228267938466ae",
+        "role": "Library that checks the receipt, transaction and log proofs of a message against a block.",
+        "group": "retired",
+        "source": "src/hardened/ReceiptProofLib.sol:ReceiptProofLib",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "OpeningProofLib (retired 2026-12-06)",
+        "address": "0xb3d7d5d954b3ddb01b7020c34b669ac118113427",
+        "role": "Library that checks the opening proof that releases tokens locked by a one-way deposit.",
+        "group": "retired",
+        "source": "src/hardened/OpeningProofLib.sol:OpeningProofLib",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "BeaconLayoutLib (retired 2026-12-06)",
+        "address": "0xb8b1b2c701aff6bfc4538a958dd58abc4dea4eb6",
+        "role": "Library that checks the beacon state layout rows (block roots, block hashes, historical summaries) that a message proof relies on.",
+        "group": "retired",
+        "source": "src/hardened/BeaconLayoutLib.sol:BeaconLayoutLib",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "MediatorPayloads (retired 2026-12-06)",
+        "address": "0xc5962ccb5eb33d0af28ee0a187f6ffaff9967ecb",
+        "role": "Library that encodes and decodes the token messages that the mediator sends across the bridge.",
+        "group": "retired",
+        "source": "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "BridgedToken ztUSD (retired 2026-12-06)",
+        "address": "0x33de79ED0aA82F3ba2Be17197346cee90699Aae8",
+        "role": "Bridged copy of tUSD from PulseChain testnet v4, created by the token factory on the first transfer.",
+        "group": "retired",
+        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "BridgedToken ztTKN (retired 2026-12-06)",
+        "address": "0x125ab5Fd377A17D2e995d2d47FDBc1811328E3EB",
+        "role": "Bridged copy of tTKN from PulseChain testnet v4, created by the token factory on the first transfer.",
+        "group": "retired",
+        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      }
+    ],
+    "delivery_router": "0xaF99a9F099b9AfACda5913BaD670163aAAa0fC39",
+    "delivery_routers": [
+      "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c"
+    ],
+    "gate": "0x85fbe4c5f7992fbd97a8e4dafc821fad3b0d20f3",
+    "light_client": "0x64ddc23ff43ea0cd2ce9a13ef6681ee651e76e4e",
+    "light_client_start_block": 12020692,
+    "mediator": "0xe6558E0Dc2803076e2bE1511D2E8f57d48D033e6",
+    "mediator_bound": {
+      "share_bps": 1000,
+      "window_seconds": 86400
+    },
+    "start_block": 12286848,
+    "token_factory": "0x7f2A7EE8cBc0E12cecE4C5B45672DC3a20993BF2",
+    "verification_checked": "2026-12-07",
+    "wrapped_native": "0x7b79995e5f793a07bc00c21412e50ecae098e7f9"
+  },
+  "chain_b": {
+    "bridge": "0xa58a852F79E12aE9A9bd463d870f6A3D8dAF5c41",
+    "chain_id": 943,
+    "contracts": [
+      {
+        "name": "MessageBridge",
+        "address": "0xa58a852F79E12aE9A9bd463d870f6A3D8dAF5c41",
+        "role": "Sends messages to the other chain and delivers the ones that arrive, after it checks the proofs that link each one to a finalized header of the other chain.",
+        "group": "live",
+        "source": "src/hardened/MessageBridge.sol:MessageBridge",
+        "libraries": [
+          "ReceiptProofLib",
+          "OpeningProofLib",
+          "BeaconLayoutLib"
+        ],
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
+        "verified": {
+          "blockscout": true,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "TokenMediator",
+        "address": "0xe6558E0Dc2803076e2bE1511D2E8f57d48D033e6",
+        "role": "Moves tokens through the bridge: it locks a native token here and mints a bridged copy on the other chain, or burns a copy and unlocks the native token.",
+        "group": "live",
+        "source": "src/hardened/mediator/TokenMediator.sol:TokenMediator",
+        "libraries": [
+          "MediatorPayloads"
+        ],
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": "unsupported",
@@ -498,12 +639,12 @@
       },
       {
         "name": "TokenFactory",
-        "address": "0x29cef591840d70fbb2024a705ab185e584516b85",
+        "address": "0x7f2A7EE8cBc0E12cecE4C5B45672DC3a20993BF2",
         "role": "Creates the bridged copy of a token the first time that token is sent here.",
         "group": "live",
         "source": "src/hardened/mediator/TokenFactory.sol:TokenFactory",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": "unsupported",
@@ -512,27 +653,27 @@
       },
       {
         "name": "DeliveryRouter",
-        "address": "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c",
+        "address": "0xaF99a9F099b9AfACda5913BaD670163aAAa0fC39",
         "role": "Optional entry point for delivery: it wraps the native coin, delivers the message, pays a voluntary tip, unwraps, and has its RouterCaller make the follow-up call.",
         "group": "live",
         "source": "src/hardened/mediator/DeliveryRouter.sol:DeliveryRouter",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
-          "blockscout": false,
+          "blockscout": true,
           "etherscan": "unsupported",
           "sourcify": "unsupported"
         }
       },
       {
         "name": "RouterCaller",
-        "address": "0xf7dd5d603da6e83203ba3cac2b7d12a92182856c",
+        "address": "0x3A6D11208f372f2C28C5676539e1f16230FD866a",
         "role": "Makes the follow-up call of a delivery for the router above, which created it and is the only account that may use it. It holds nothing, so the call cannot reach tokens that sit in the router.",
         "group": "live",
         "source": "src/hardened/mediator/RouterCaller.sol:RouterCaller",
         "created_by": "factory",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": true,
           "etherscan": "unsupported",
@@ -541,12 +682,12 @@
       },
       {
         "name": "ReceiptProofLib",
-        "address": "0x5a5ff919270c2776cbf6db3f13228267938466ae",
+        "address": "0x894e53676cf00ec0d280ffDc4929a9163b2b0341",
         "role": "Library that checks the receipt, transaction and log proofs of a message against a block.",
         "group": "live",
         "source": "src/hardened/ReceiptProofLib.sol:ReceiptProofLib",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": false,
           "etherscan": "unsupported",
@@ -555,12 +696,12 @@
       },
       {
         "name": "OpeningProofLib",
-        "address": "0xb3d7d5d954b3ddb01b7020c34b669ac118113427",
+        "address": "0x3b452fd93F913158F69DD19cBe7D133fEB6D7529",
         "role": "Library that checks the opening proof that releases tokens locked by a one-way deposit.",
         "group": "live",
         "source": "src/hardened/OpeningProofLib.sol:OpeningProofLib",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": false,
           "etherscan": "unsupported",
@@ -569,12 +710,12 @@
       },
       {
         "name": "BeaconLayoutLib",
-        "address": "0xb8b1b2c701aff6bfc4538a958dd58abc4dea4eb6",
+        "address": "0x0c140781ad39da7ac6e5D25c9bB43d69D85B9329",
         "role": "Library that checks the beacon state layout rows (block roots, block hashes, historical summaries) that a message proof relies on.",
         "group": "live",
         "source": "src/hardened/BeaconLayoutLib.sol:BeaconLayoutLib",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": false,
           "etherscan": "unsupported",
@@ -583,12 +724,12 @@
       },
       {
         "name": "MediatorPayloads",
-        "address": "0xc5962ccb5eb33d0af28ee0a187f6ffaff9967ecb",
+        "address": "0x06F305a3Ef2A37cCC3FCaa3Fc6e7f451f4d0045B",
         "role": "Library that encodes and decodes the token messages that the mediator sends across the bridge.",
         "group": "live",
         "source": "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
+        "source_commit": "e2748986",
+        "deployed_on": "2026-12-06",
         "verified": {
           "blockscout": false,
           "etherscan": "unsupported",
@@ -685,36 +826,6 @@
         "role": "Test token zkb Faucet Token (tFAU, 18 decimals). Anyone can mint it, at most 1,000 a call.",
         "group": "tokens",
         "source": "src/testnet/FaucetToken.sol:FaucetToken",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
-        "verified": {
-          "blockscout": true,
-          "etherscan": "unsupported",
-          "sourcify": "unsupported"
-        }
-      },
-      {
-        "name": "BridgedToken ztUSD",
-        "address": "0xb1E86eAc7cC94f2b5EB6c6d5576565E264e1572b",
-        "role": "Bridged copy of tUSD from Sepolia, created by the token factory on the first transfer.",
-        "group": "tokens",
-        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
-        "created_by": "factory",
-        "source_commit": "743ebb2e",
-        "deployed_on": "2026-11-21",
-        "verified": {
-          "blockscout": false,
-          "etherscan": "unsupported",
-          "sourcify": "unsupported"
-        }
-      },
-      {
-        "name": "BridgedToken ztTKN",
-        "address": "0xd605a297b0b036E97f82cd306b8BDd6c55A53b83",
-        "role": "Bridged copy of tTKN from Sepolia, created by the token factory on the first transfer.",
-        "group": "tokens",
-        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
-        "created_by": "factory",
         "source_commit": "743ebb2e",
         "deployed_on": "2026-11-21",
         "verified": {
@@ -900,18 +1011,189 @@
           "etherscan": "unsupported",
           "sourcify": "unsupported"
         }
+      },
+      {
+        "name": "MessageBridge (retired 2026-12-06)",
+        "address": "0x071da4d1b038787c16dae145a8b8c1edb2470f51",
+        "role": "Sends messages to the other chain and delivers the ones that arrive, after it checks the proofs that link each one to a finalized header of the other chain.",
+        "group": "retired",
+        "source": "src/hardened/MessageBridge.sol:MessageBridge",
+        "libraries": [
+          "ReceiptProofLib",
+          "OpeningProofLib",
+          "BeaconLayoutLib"
+        ],
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "TokenMediator (retired 2026-12-06)",
+        "address": "0x1d04a3b144fb7c0392f1d5459134af87063513ea",
+        "role": "Moves tokens through the bridge: it locks a native token here and mints a bridged copy on the other chain, or burns a copy and unlocks the native token.",
+        "group": "retired",
+        "source": "src/hardened/mediator/TokenMediator.sol:TokenMediator",
+        "libraries": [
+          "MediatorPayloads"
+        ],
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "TokenFactory (retired 2026-12-06)",
+        "address": "0x29cef591840d70fbb2024a705ab185e584516b85",
+        "role": "Creates the bridged copy of a token the first time that token is sent here.",
+        "group": "retired",
+        "source": "src/hardened/mediator/TokenFactory.sol:TokenFactory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "DeliveryRouter (retired 2026-12-06)",
+        "address": "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c",
+        "role": "Optional entry point for delivery: it wraps the native coin, delivers the message, pays a voluntary tip, unwraps, and has its RouterCaller make the follow-up call.",
+        "group": "retired",
+        "source": "src/hardened/mediator/DeliveryRouter.sol:DeliveryRouter",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "RouterCaller (retired 2026-12-06)",
+        "address": "0xf7dd5d603da6e83203ba3cac2b7d12a92182856c",
+        "role": "Makes the follow-up call of a delivery for the router above, which created it and is the only account that may use it. It holds nothing, so the call cannot reach tokens that sit in the router.",
+        "group": "retired",
+        "source": "src/hardened/mediator/RouterCaller.sol:RouterCaller",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "ReceiptProofLib (retired 2026-12-06)",
+        "address": "0x5a5ff919270c2776cbf6db3f13228267938466ae",
+        "role": "Library that checks the receipt, transaction and log proofs of a message against a block.",
+        "group": "retired",
+        "source": "src/hardened/ReceiptProofLib.sol:ReceiptProofLib",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "OpeningProofLib (retired 2026-12-06)",
+        "address": "0xb3d7d5d954b3ddb01b7020c34b669ac118113427",
+        "role": "Library that checks the opening proof that releases tokens locked by a one-way deposit.",
+        "group": "retired",
+        "source": "src/hardened/OpeningProofLib.sol:OpeningProofLib",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "BeaconLayoutLib (retired 2026-12-06)",
+        "address": "0xb8b1b2c701aff6bfc4538a958dd58abc4dea4eb6",
+        "role": "Library that checks the beacon state layout rows (block roots, block hashes, historical summaries) that a message proof relies on.",
+        "group": "retired",
+        "source": "src/hardened/BeaconLayoutLib.sol:BeaconLayoutLib",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "MediatorPayloads (retired 2026-12-06)",
+        "address": "0xc5962ccb5eb33d0af28ee0a187f6ffaff9967ecb",
+        "role": "Library that encodes and decodes the token messages that the mediator sends across the bridge.",
+        "group": "retired",
+        "source": "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "BridgedToken ztUSD (retired 2026-12-06)",
+        "address": "0xb1E86eAc7cC94f2b5EB6c6d5576565E264e1572b",
+        "role": "Bridged copy of tUSD from Sepolia, created by the token factory on the first transfer.",
+        "group": "retired",
+        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "BridgedToken ztTKN (retired 2026-12-06)",
+        "address": "0xd605a297b0b036E97f82cd306b8BDd6c55A53b83",
+        "role": "Bridged copy of tTKN from Sepolia, created by the token factory on the first transfer.",
+        "group": "retired",
+        "source": "src/hardened/mediator/BridgedToken.sol:BridgedToken",
+        "created_by": "factory",
+        "source_commit": "743ebb2e",
+        "deployed_on": "2026-11-21",
+        "verified": {
+          "blockscout": true,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
       }
     ],
-    "delivery_router": "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c",
-    "delivery_routers": [],
+    "delivery_router": "0xaF99a9F099b9AfACda5913BaD670163aAAa0fC39",
+    "delivery_routers": [
+      "0xdd78014c06b49d3056ffd5f15b41f8bad8bf047c"
+    ],
     "fork_registry": "0x0f094a965f280599b41f57a5182955f4afad063f",
     "gate": "0x85fbe4c5f7992fbd97a8e4dafc821fad3b0d20f3",
     "light_client": "0x1dbbcc0bc25de5f6ae122fb0009b3ee4931fd958",
     "light_client_start_block": 25767015,
-    "mediator": "0x1d04a3b144fb7c0392f1d5459134af87063513ea",
-    "start_block": 25958608,
-    "token_factory": "0x29cef591840d70fbb2024a705ab185e584516b85",
-    "verification_checked": "2026-11-21",
+    "mediator": "0xe6558E0Dc2803076e2bE1511D2E8f57d48D033e6",
+    "mediator_bound": {
+      "share_bps": 1000,
+      "window_seconds": 86400
+    },
+    "start_block": 26088351,
+    "token_factory": "0x7f2A7EE8cBc0E12cecE4C5B45672DC3a20993BF2",
+    "verification_checked": "2026-12-07",
     "wrapped_native": "0x70499adebb11efd915e3b69e700c331778628707"
   }
 }
