@@ -79,6 +79,11 @@ describe("sendAtOnceLines", () => {
     expect(lines.join(" ")).not.toContain("already");
   });
 
+  it("says that the destination releases nothing when the window allows nothing, in this window when the window is not a day", () => {
+    expect(planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ allowanceNow: 0n }), now: NOW })).toBe("PulseChain testnet can release nothing today (this token: 10% per day, at the floor).");
+    expect(planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ allowanceNow: 0n, windowSeconds: 3_600n }), now: NOW })).toMatch(/^PulseChain testnet can release nothing in this window \(this token: /);
+  });
+
   it("names the releases ahead in the status line, in the singular and the plural", () => {
     const one = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ length: 1n, total: usdc(40) }), now: NOW });
     expect(one).toBe("1 release already waits on PulseChain testnet (40 zUSDC in total), so yours would wait behind it (this token: 10% per day, at the floor).");
@@ -88,7 +93,7 @@ describe("sendAtOnceLines", () => {
 
   it("says what the destination can release now, with this token's share and next step", () => {
     const stepping = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ allowanceNow: usdc(1_240), shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY_SECONDS }), now: NOW });
-    expect(stepping).toBe("PulseChain testnet can release 1240 zUSDC today (this token: 25% per day, 24% from 2 March).");
+    expect(stepping).toBe("PulseChain testnet can release 1,240 zUSDC today (this token: 25% per day, 24% from 2 March).");
     const none = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ allowanceNow: 0n }), now: NOW });
     expect(none).toBe("PulseChain testnet can release nothing today (this token: 10% per day, at the floor).");
   });

@@ -6,7 +6,7 @@
  */
 import { cappedFromAt, nextStepOf, UNCAPPED_SHARE_BPS } from "@zkb/data";
 import { approximateDuration, estimateQueueWait, type QueueWait } from "@zk-bridge/shared";
-import { amountText } from "../bridge/bridge-model";
+import { groupedAmountText } from "../bridge/bridge-model";
 import type { QueueReading } from "./queue-port";
 
 /** A token as the sentences name it. */
@@ -24,7 +24,7 @@ export const windowName = (seconds: bigint): string => {
 /** The share of a window as a percentage text: 1000 basis points are "10%". */
 export const shareText = (shareBps: bigint): string => `${Number(shareBps) / 100}%`;
 
-const amountOf = (value: bigint, token: QueueToken): string => `${amountText(value, token.decimals)} ${token.symbol}`;
+const amountOf = (value: bigint, token: QueueToken): string => `${groupedAmountText(value, token.decimals)} ${token.symbol}`;
 
 /**
  * When `owed` is expected to be paid on a queue as read now.
@@ -50,24 +50,45 @@ export const waitPhrase = (wait: QueueWait): string => {
   return usual === latest ? `expected in ${usual}` : `expected in ${usual} (up to ${latest} if recent deposits are still counting in)`;
 };
 
-const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+const dayAndMonthFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+const dayMonthAndYearFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /**
- * A Unix time as a day and month, in UTC: "14 March".
+ * A Unix time as a day and month, in UTC: "14 March". The year is added when the date is not in the year of `nowSeconds`:
+ * "14 January 2027".
  *
  * @param unixSeconds The moment, in Unix seconds.
+ * @param nowSeconds The present moment, in Unix seconds, which says the current year.
  */
-export const dateText = (unixSeconds: bigint): string => dateFormat.format(new Date(Number(unixSeconds) * 1000));
+export const dateText = (unixSeconds: bigint, nowSeconds: number): string => {
+  const date = new Date(Number(unixSeconds) * 1000);
+  const sameYear = date.getUTCFullYear() === new Date(nowSeconds * 1000).getUTCFullYear();
+  return (sameYear ? dayAndMonthFormat : dayMonthAndYearFormat).format(date);
+};
 
 /**
  * What a young token says: no limit until its count of 30 windows ends. A token never relayed has no date yet.
  *
  * @param reading The queue of the token (its first relay and window).
+ * @param now Unix seconds now.
  */
-export const youngSentence = (reading: Pick<QueueReading, "firstRelayAt" | "windowSeconds">): string => {
+export const youngSentence = (reading: Pick<QueueReading, "firstRelayAt" | "windowSeconds">, now: number): string => {
   const cappedFrom = cappedFromAt(reading);
   if (cappedFrom === null) return "No limit yet: this token has not been relayed, and its count starts with its first relay.";
-  return `No limit until ${dateText(cappedFrom)}. From then the bridge lets out a share of the token each window.`;
+  return `No limit until ${dateText(cappedFrom, now)}. From then the bridge lets out a share of the token each window.`;
+};
+
+/**
+ * This token's share in a few words, for a row of Explore: "No limit until 14 January 2027" for a young token, "25% per day,
+ * 24% from 14 March" for a capped one, and "No limit yet" for a token never relayed.
+ *
+ * @param reading The queue of the token.
+ * @param now Unix seconds now.
+ */
+export const shareWordsOf = (reading: Pick<QueueReading, "shareBps" | "floorBps" | "firstRelayAt" | "windowSeconds">, now: number): string => {
+  if (reading.shareBps !== UNCAPPED_SHARE_BPS) return shareClause(reading, now);
+  const cappedFrom = cappedFromAt(reading);
+  return cappedFrom === null ? "No limit yet: not relayed yet" : `No limit until ${dateText(cappedFrom, now)}`;
 };
 
 /**
@@ -79,7 +100,7 @@ export const youngSentence = (reading: Pick<QueueReading, "firstRelayAt" | "wind
 export const shareClause = (reading: Pick<QueueReading, "shareBps" | "floorBps" | "firstRelayAt" | "windowSeconds">, now: number): string => {
   const share = `${shareText(reading.shareBps)} per ${windowName(reading.windowSeconds)}`;
   const step = nextStepOf({ firstRelayAt: reading.firstRelayAt, at: BigInt(now), windowSeconds: reading.windowSeconds, floorBps: reading.floorBps });
-  return step === null ? `${share}, at the floor` : `${share}, ${shareText(step.shareBps)} from ${dateText(step.at)}`;
+  return step === null ? `${share}, at the floor` : `${share}, ${shareText(step.shareBps)} from ${dateText(step.at, now)}`;
 };
 
 /**
@@ -90,9 +111,9 @@ export const shareClause = (reading: Pick<QueueReading, "shareBps" | "floorBps" 
  * @param now Unix seconds now.
  */
 export const boundSentence = (reading: Pick<QueueReading, "shareBps" | "floorBps" | "firstRelayAt" | "windowSeconds">, now: number): string => {
-  if (reading.shareBps === UNCAPPED_SHARE_BPS) return youngSentence(reading);
+  if (reading.shareBps === UNCAPPED_SHARE_BPS) return youngSentence(reading, now);
   const step = nextStepOf({ firstRelayAt: reading.firstRelayAt, at: BigInt(now), windowSeconds: reading.windowSeconds, floorBps: reading.floorBps });
-  const next = step === null ? "This token is at the floor, so its share does not fall further." : `It falls to ${shareText(step.shareBps)} from ${dateText(step.at)}.`;
+  const next = step === null ? "This token is at the floor, so its share does not fall further." : `It falls to ${shareText(step.shareBps)} from ${dateText(step.at, now)}.`;
   return `The bridge lets out at most ${shareText(reading.shareBps)} of a token per ${windowName(reading.windowSeconds)}. ${next} A release that is larger waits in a queue and is paid as each window passes. Nothing is lost, and anyone can pay the queue.`;
 };
 

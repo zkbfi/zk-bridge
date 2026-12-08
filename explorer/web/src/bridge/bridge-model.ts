@@ -180,6 +180,19 @@ export const amountText = (value: bigint, decimals: number): string => {
 };
 
 /**
+ * An amount as {@link amountText} gives it, with a comma between each three digits of the whole part: "25,000". For the
+ * sentences that name an amount; the amount field keeps the plain digits.
+ *
+ * @param value The amount in base units.
+ * @param decimals The token's decimals.
+ */
+export const groupedAmountText = (value: bigint, decimals: number): string => {
+  const [whole = "", fraction] = amountText(value, decimals).split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return fraction === undefined ? grouped : `${grouped}.${fraction}`;
+};
+
+/**
  * The symbol that a token has on the other chain, as the Bridge screen says it: the native symbol of a copy, the copy's
  * symbol (the prefix and the symbol) of a native token. Decided by what the token is, not by how its symbol starts, so
  * `ZRX` is native and arrives as `zZRX`.

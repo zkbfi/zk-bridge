@@ -3,7 +3,7 @@
  * and what the user can do. Nothing here blocks or limits a send. The planner informs and offers; the user picks.
  * Every time given is an estimate, because the windows of the bound are fixed and the share of a future window may change.
  */
-import { amountText } from "../bridge/bridge-model";
+import { groupedAmountText } from "../bridge/bridge-model";
 import type { PlanPiece, SplitPlan, TransferPlan } from "@zkb/data";
 import { shareClause } from "../queue/queue-model";
 import type { QueueReading } from "../queue/queue-port";
@@ -32,7 +32,7 @@ export const windowCount = (count: number, windowSeconds: number): string => {
  * @param value The amount in base units.
  * @param token The token.
  */
-export const amountWithSymbol = (value: bigint, token: PlanToken): string => `${amountText(value, token.decimals)} ${token.symbol}`;
+export const amountWithSymbol = (value: bigint, token: PlanToken): string => `${groupedAmountText(value, token.decimals)} ${token.symbol}`;
 
 /**
  * When a piece is sent, as a short label: "Today", "In 1 day", "In 3 days".

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundSentence, queuedDoneLine, queuedFailedLine, queuedLine, queueView, dateText, shareClause, shareText, youngSentence, waitOf, waitPhrase, windowName } from "../../src/queue/queue-model";
+import { boundSentence, queuedDoneLine, queuedFailedLine, queuedLine, queueView, dateText, shareClause, shareText, shareWordsOf, youngSentence, waitOf, waitPhrase, windowName } from "../../src/queue/queue-model";
 import type { QueueReading } from "../../src/queue/queue-port";
 
 const DAY = 86_400n;
@@ -48,19 +48,27 @@ describe("the words of the bound", () => {
   it("says no limit until the count of 30 windows ends for a young token, and never prints 0%", () => {
     // Five windows old: uncapped until 30 windows after the first relay, which is 25 days after NOW (5 February).
     const young = reading({ shareBps: 0n, firstRelayAt: BigInt(NOW) - 5n * DAY });
-    expect(youngSentence(young)).toBe("No limit until 5 February. From then the bridge lets out a share of the token each window.");
+    expect(youngSentence(young, NOW)).toBe("No limit until 5 February. From then the bridge lets out a share of the token each window.");
     expect(boundSentence(young, NOW)).toBe("No limit until 5 February. From then the bridge lets out a share of the token each window.");
     expect(boundSentence(young, NOW)).not.toContain("0%");
   });
 
   it("says no limit yet for a token never relayed", () => {
-    expect(youngSentence(reading({ shareBps: 0n, firstRelayAt: 0n }))).toBe("No limit yet: this token has not been relayed, and its count starts with its first relay.");
+    expect(youngSentence(reading({ shareBps: 0n, firstRelayAt: 0n }), NOW)).toBe("No limit yet: this token has not been relayed, and its count starts with its first relay.");
   });
 
   it("names the share, its next step and the date, or that the share is at the floor", () => {
     expect(shareClause(reading({ shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY }), NOW)).toBe("25% per day, 24% from 2 March");
     expect(shareClause(reading(), NOW)).toBe("10% per day, at the floor");
-    expect(dateText(BigInt(NOW) + 50n * DAY)).toBe("2 March");
+    expect(dateText(BigInt(NOW) + 50n * DAY, NOW)).toBe("2 March");
+    // A date in a later year names the year, so that a reader does not take it for this year.
+    expect(dateText(BigInt(NOW) + 415n * DAY, NOW)).toBe("2 March 1971");
+  });
+
+  it("says a token's share for Explore: its limit date while young, its share and next step once capped, nothing for a token never relayed", () => {
+    expect(shareWordsOf(reading({ shareBps: 0n, firstRelayAt: BigInt(NOW) - 2n * DAY }), NOW)).toBe("No limit until 8 February");
+    expect(shareWordsOf(reading({ shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY }), NOW)).toBe("25% per day, 24% from 2 March");
+    expect(shareWordsOf(reading({ shareBps: 0n, firstRelayAt: 0n }), NOW)).toBe("No limit yet: not relayed yet");
 
   });
 });
