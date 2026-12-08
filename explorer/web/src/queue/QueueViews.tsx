@@ -19,7 +19,7 @@ import type { QueuedReleaseRow } from "../explore/explore-source";
 import type { WebStep } from "../tx/bridge-steps";
 import { useWallet } from "../wallet/wallet-port";
 import { entriesToPay, planReleaseQueued } from "./plan-release";
-import { boundSentence, CALL_NOTE, queuedDoneLine, queuedFailedLine, queuedLine, queueView, RELEASE_NOTE, waitOf } from "./queue-model";
+import { boundSentence, CALL_NOTE, queuedDoneLine, queuedFailedLine, queuedLine, queueView, RELEASE_NOTE, shareWordsOf, waitOf } from "./queue-model";
 import { useQueueEntry, useQueuedReleases, useQueueReading } from "./use-queue";
 
 const chainOf = (pair: PairConfig, chainId: number) => (pair.first.chainId === chainId ? pair.first : pair.second);
@@ -122,25 +122,34 @@ export const QueuePage = () => {
       <div className="zb-col zb-xpage">
         {first === undefined ? (
           <p className="zb-small" data-testid="queue-none">{readings.isLoading ? "Reading the queues…" : "No queue could be read: the mediators of this pair have no forgery bound, or the chain did not answer."}</p>
-        ) : (
-          <p className="zb-small">{boundSentence(first.reading, now())} A large release that appears here is worth a look.</p>
-        )}
-        {waiting.map(({ token, reading }) => {
+        ) : null}
+        {read.map(({ token, reading }) => {
           const view = queueView(reading, { symbol: token.symbol, decimals: token.decimals }, now());
           const chain = chainOf(pair, reading.chainId);
+          const isWaiting = reading.length > 0n;
           return (
             <section key={`${reading.chainId}:${token.address}`} data-testid={`queue-${token.symbol}`}>
               <XGroup title={`${token.symbol} on ${chain.name}`} right={view.entries} />
-              <KV k="Waiting">{view.entries} {reading.length === 1n ? "release" : "releases"}, {view.total} in total</KV>
-              <KV k="First in line">{view.head}</KV>
-              <KV k="The window allows now">{view.allowance}</KV>
-              <KV k="Expected to clear">{view.clearance}</KV>
-              {releases.filter((row) => row.chainId === reading.chainId && row.token.toLowerCase() === token.address.toLowerCase()).map((row) => entryRow(row, token.symbol, token.decimals, reading.base))}
+              <KV k="Share now">{shareWordsOf(reading, now())}</KV>
+              {isWaiting ? (
+                <>
+                  <KV k="Waiting">{view.entries} {reading.length === 1n ? "release" : "releases"}, {view.total} in total</KV>
+                  <KV k="First in line">{view.head}</KV>
+                  <KV k="The window allows now">{view.allowance}</KV>
+                  <KV k="Expected to clear">{view.clearance}</KV>
+                  {releases.filter((row) => row.chainId === reading.chainId && row.token.toLowerCase() === token.address.toLowerCase()).map((row) => entryRow(row, token.symbol, token.decimals, reading.base))}
+                </>
+              ) : null}
             </section>
           );
         })}
-        {first !== undefined && waiting.length === 0 ? <p className="zb-small" data-testid="queue-empty">Nothing waits on any token right now.</p> : null}
-        {first === undefined ? null : <p className="zb-small">{read.length - waiting.length} of {read.length} tokens have nothing waiting.</p>}
+        {first === undefined || waiting.length > 0 ? null : <p className="zb-small" data-testid="queue-empty">Nothing waits on any token right now.</p>}
+        {waiting.length === 0 ? null : (
+          <>
+            <p className="zb-small">A large release that appears here is worth a look.</p>
+            <p className="zb-small">{read.length - waiting.length} of {read.length} tokens have nothing waiting.</p>
+          </>
+        )}
       </div>
     </>
   );

@@ -210,6 +210,17 @@ describe("the queue page of Explore", () => {
     expect(await screen.findByRole("link", { name: /250 zUSDC waiting for/ })).toHaveTextContent(/place 8$/);
   });
 
+  it("shows each token's share and next step, even when nothing waits on it", async () => {
+    const queue = queueOf({
+      [ZUSDC.address.toLowerCase()]: reading({ shareBps: 2_500n, firstRelayAt: BigInt(FIXTURE_NOW) - 40n * DAY }),
+      [USDC.address.toLowerCase()]: reading({ token: USDC.address, shareBps: 0n, firstRelayAt: BigInt(FIXTURE_NOW) - 2n * DAY }),
+    });
+    renderWithServices(<QueuePage />, { queue, explore: { ...buildTestServices().explore, queuedReleases: async () => [] } });
+    expect(await screen.findByTestId("queue-zUSDC")).toHaveTextContent(/Share now25% per day, 24% from \d+ [A-Za-z]+/);
+    expect(screen.getByTestId("queue-USDC")).toHaveTextContent(/Share nowNo limit until \d+ [A-Za-z]+/);
+    expect(screen.getByTestId("queue-empty")).toHaveTextContent("Nothing waits on any token right now.");
+  });
+
   it("says that nothing waits when every queue is empty", async () => {
     renderWithServices(<QueuePage />, { queue: queueOf({ [ZUSDC.address.toLowerCase()]: reading() }), explore: { ...buildTestServices().explore, queuedReleases: async () => [] } });
     expect(await screen.findByTestId("queue-empty")).toHaveTextContent("Nothing waits on any token right now.");
