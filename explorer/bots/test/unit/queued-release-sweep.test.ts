@@ -68,6 +68,8 @@ function harness(options: {
   simulation?: (request: CallRequest) => Simulation;
   send?: (request: SendRequest) => Promise<ReceiptSummary>;
   state?: StateStore<RunnerState> & { current: RunnerState };
+  /** Every read of the mediator fails once a call was sent: the read after the send fails. */
+  readAfterSendFails?: boolean;
 }) {
   const model = options.model ?? mediatorModel();
   const state = options.state ?? memoryState();
@@ -96,6 +98,7 @@ function harness(options: {
   } as unknown as TransactionPort;
   const client = {
     async readContract({ functionName }: { functionName: string }) {
+      if (options.readAfterSendFails === true && sends.length > 0) throw new Error("node unavailable");
       if (functionName === "queueLength") return model.queueLength;
       if (functionName === "queueHead") return model.queueHead;
       if (functionName === "allowanceRemaining") return model.allowance;
@@ -252,6 +255,21 @@ describe("queued-release sweep", () => {
     vi.mocked(run.indexer.listQueuedReleases).mockRejectedValueOnce(new Error("indexer down"));
     expect(await run.sweep.sweep()).toEqual({ calls: 0, skipped: {}, failed: 1 });
     expect(run.sends).toHaveLength(0);
+  });
+
+  it("skips an entry of the indexer listing that has no token", async () => {
+    const run = harness({ listing: [{ token: null }, { token: { address: TOKEN } }] as QueuedReleaseItem[] });
+    await run.sweep.sweep();
+    expect(run.sends).toHaveLength(1);
+  });
+
+  it("counts a call whose read after the send fails as not settled, and logs the failed read", async () => {
+    const run = harness({ readAfterSendFails: true, maximumEntriesPerCall: 4 });
+    const summary = await run.sweep.sweep();
+    expect(summary.calls).toBe(1);
+    expect(run.state.current.queuedReleases[`${CHAIN_ID}:${TOKEN}`]).toEqual({ windowIndex: "7", stoppedAtLimit: false });
+    expect(run.logs.events().some((event) => event.event === "queued_release_readback_failed")).toBe(true);
+    expect(run.logs.events().find((event) => event.event === "queued_release_sent")).toMatchObject({ headAfter: null });
   });
 });
 
