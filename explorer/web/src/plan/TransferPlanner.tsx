@@ -4,7 +4,7 @@
  * kept in this browser). It shows nothing when the amount fits, or when the token has no bound. It never blocks the send,
  * never limits the amount field, and never picks a choice for the user.
  */
-import { planTransfer, type TransferPlan } from "@zkb/data";
+import { planTransfer, scheduledWindowAllowance, type TransferPlan } from "@zkb/data";
 import { formatUnits } from "viem";
 import { useReducer, useState } from "react";
 import type { TokenInfo } from "@terminal/model/types";
@@ -135,7 +135,8 @@ export const TransferPlanner = (props: TransferPlannerProps) => {
   if (kept !== null) return <KeptPlan plan={kept} storage={storage} clock={clock} onFillAmount={onFillAmount} onChange={refresh} />;
   const queue: QueueReading | null = reading.data ?? null;
   if (amount === null || queue === null) return null;
-  const plan = planTransfer({ amount, allowanceNow: queue.allowanceNow, queuedAhead: queue.total, base: queue.base, shareBps: queue.shareBps });
+  const windowAllowance = scheduledWindowAllowance({ base: queue.base, shrinking: !queue.isCopy, firstRelayAt: queue.firstRelayAt, floorBps: queue.floorBps, windowSeconds: queue.windowSeconds, now: BigInt(clock) });
+  const plan = planTransfer({ amount, allowanceNow: queue.allowanceNow, queuedAhead: queue.total, base: queue.base, shareBps: queue.shareBps, windowAllowance });
   if (plan === null) return null;
   const copy: PlanCopyInput = { plan, token: { symbol: target.symbol, decimals: target.decimals }, destinationName: destination.name, queueEntries: Number(queue.length), windowSeconds: Number(queue.windowSeconds) };
   const start = (): void => {

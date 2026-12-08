@@ -33,7 +33,7 @@ const amountOf = (value: bigint, token: QueueToken): string => `${amountText(val
  * @param now Unix seconds now.
  */
 export const waitOf = (reading: QueueReading, owed: bigint, now: number): QueueWait =>
-  estimateQueueWait({ owed, allowanceNow: reading.allowanceNow, base: reading.base, shareBps: reading.shareBps, windowSeconds: reading.windowSeconds, now: BigInt(now), shrinking: !reading.isCopy });
+  estimateQueueWait({ owed, allowanceNow: reading.allowanceNow, base: reading.base, floorBps: reading.floorBps, firstRelayAt: reading.firstRelayAt, windowSeconds: reading.windowSeconds, now: BigInt(now), shrinking: !reading.isCopy });
 
 /**
  * The expected wait as one phrase, or null when it cannot be given: "paid as soon as someone releases it", "expected in

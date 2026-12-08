@@ -37,6 +37,8 @@ const reading = (patch: Partial<QueueReading> = {}): QueueReading => ({
   base: usdc(1_000),
   isCopy: true,
   shareBps: 1_000n,
+  floorBps: 1_000n,
+  firstRelayAt: 1n,
   windowSeconds: DAY,
   ...patch,
 });

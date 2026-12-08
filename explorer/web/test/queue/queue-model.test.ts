@@ -15,10 +15,14 @@ const reading = (patch: Partial<QueueReading> = {}): QueueReading => ({
   base: usdc(1_000),
   isCopy: false,
   shareBps: 1_000n,
+  floorBps: 1_000n,
+  firstRelayAt: MATURE_FIRST_RELAY,
   windowSeconds: DAY,
   ...patch,
 });
 const NOW = 10 * 86_400 + 3_600;
+/** A token relayed 600 windows before NOW: capped at the schedule's floor (10%), the phase these fixtures model. */
+const MATURE_FIRST_RELAY = BigInt(NOW) - 600n * DAY;
 
 describe("the words of the bound", () => {
   it("names the window and the share", () => {
