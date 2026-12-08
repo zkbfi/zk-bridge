@@ -231,8 +231,8 @@ contract BridgedTokenTest is MediatorFixture {
         vm.prank(address(mediatorB));
         address deployed = factory.deploy("Name", "SYM", 9, CHAIN_A, native);
         assertEq(deployed, predicted);
-        assertEq(BridgedToken(deployed).name(), "Name");
-        assertEq(BridgedToken(deployed).symbol(), "SYM");
+        assertEq(BridgedToken(deployed).name(), "Name from Chain A");
+        assertEq(BridgedToken(deployed).symbol(), "zSYM");
         assertEq(BridgedToken(deployed).decimals(), 9);
         assertEq(BridgedToken(deployed).bridgeContract(), address(mediatorB));
 

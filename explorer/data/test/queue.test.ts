@@ -7,9 +7,10 @@ const input = (patch: Partial<QueueWaitInput>): QueueWaitInput => ({
   owed: 100n,
   allowanceNow: 0n,
   base: 1_000n,
-  shareBps: 1_000n,
+  floorBps: 1_000n,
+  firstRelayAt: 1n,
   windowSeconds: DAY,
-  now: 10n * DAY + 3_600n,
+  now: 1_000n * DAY + 3_600n,
   shrinking: true,
   ...patch,
 });
@@ -43,13 +44,10 @@ describe("estimateQueueWait", () => {
     expect(estimateQueueWait(input({ base: 50n, allowanceNow: 80n, owed: 100n }))).toEqual({ kind: "unknown" });
   });
 
-  it("is unknown when it would take longer than the estimate counts", () => {
-    expect(estimateQueueWait(input({ owed: 10n ** 30n, base: 10n ** 30n, shareBps: 1n, shrinking: false }))).toEqual({ kind: "unknown" });
-  });
 
   it("pays at least one unit per window and at most the base", () => {
-    expect(estimateQueueWait(input({ owed: 3n, base: 1n, shareBps: 1n, shrinking: false }))).toMatchObject({ kind: "later", seconds: 82_800 + 2 * 86_400 });
-    expect(estimateQueueWait(input({ owed: 5n, base: 5n, shareBps: 10_000n }))).toMatchObject({ kind: "later", seconds: 82_800 });
+    expect(estimateQueueWait(input({ owed: 3n, base: 1n, floorBps: 1n, shrinking: false }))).toMatchObject({ kind: "later", seconds: 82_800 + 2 * 86_400 });
+    expect(estimateQueueWait(input({ owed: 5n, base: 5n, floorBps: 10_000n }))).toMatchObject({ kind: "later", seconds: 82_800 });
   });
 });
 

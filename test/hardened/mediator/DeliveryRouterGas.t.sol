@@ -31,6 +31,11 @@ contract DeliveryRouterGasTest is MediatorFixture {
     uint256 internal constant PROOF_CALLDATA_GAS = 35_020;
     /// @dev The default delivery gas of the explorer indexer (`EXPLORER_DEFAULT_DELIVERY_GAS`).
     uint256 internal constant EXPLORER_DEFAULT_DELIVERY_GAS = 650_000;
+    /// @dev The age of the copy when the deliveries are measured: 511 windows (the floor of the schedule, day 510). The
+    /// test mediators use one-second windows (`MediatorBuild`), so this is 511 seconds. A token younger than 30 windows
+    /// is uncapped and skips the bound (the route that measured 151,588 before this age was set), so the measures
+    /// below run on the capped path, as a delivery of an established token does.
+    uint256 internal constant MEASURED_AGE_WINDOWS = 511;
 
     MockERC20 internal tokenB;
     DeliveryRouter internal router;
@@ -49,6 +54,9 @@ contract DeliveryRouterGasTest is MediatorFixture {
         // copy a supply of 10,000, so the default forgery bound of the test mediators (the whole supply per window,
         // `MediatorBuild`) never queues a measured delivery.
         _deliverBtoA(_lastIndexB());
+        // The copy is young after its first relay, so it is uncapped. Age it to the floor of the schedule, so every
+        // measured delivery takes the capped path of the bound.
+        vm.warp(block.timestamp + MEASURED_AGE_WINDOWS);
     }
 
     function _send(uint256 settings, uint256 limit, uint256 multiplier) private returns (uint256) {
@@ -87,8 +95,9 @@ contract DeliveryRouterGasTest is MediatorFixture {
             EXPLORER_DEFAULT_DELIVERY_GAS,
             "the default of the explorer stays above a real delivery"
         );
-        // 150,679 measured on 2026-12-05: a delivery that opens a window of the bound reads the 8 inflow words of
-        // the 7-window maturity (it read 2 before).
+        // 151,592 measured on 2026-12-07 on the capped path of an aged copy (the fixed fee: 150,574). A delivery that
+        // opens a window of the bound reads the 8 inflow words of the 7-window maturity (it read 2 before). It was
+        // 150,679 on 2026-12-05, before the schedule added the read of the first relay.
         assertLt(gasBased, 160_000, "a delivery stays below 160,000 gas of call gas");
         assertGe(gasBased, fixedFee, "measuring the gas costs a little more than a fixed tip");
         assertLt(gasBased - fixedFee, 5_000, "the gas based tip is paid in the callback, so it costs about the same as a fixed tip");

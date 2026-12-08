@@ -701,3 +701,27 @@ export {
   type QueueWaitInput,
   type QueuedRow,
 } from "./queue.js";
+export {
+  MAXIMUM_PLAN_WINDOWS,
+  planTransfer,
+  releasableNow,
+  type PlanPiece,
+  type SplitPlan,
+  type TransferPlan,
+  type TransferPlanInput,
+} from "./transfer-plan.js";
+export {
+  ageWindowsAt,
+  cappedFromAt,
+  flatShareAllowance,
+  nextStepOf,
+  scheduledShareBps,
+  scheduledWindowAllowance,
+  type ScheduleStep,
+  shareAt,
+  UNCAPPED_SHARE_BPS,
+  UNCAPPED_WINDOW_ALLOWANCE,
+  windowsToClear,
+  type WindowAllowance,
+  type WindowsToClearInput,
+} from "./share-schedule.js";

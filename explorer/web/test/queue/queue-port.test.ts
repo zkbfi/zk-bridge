@@ -22,6 +22,8 @@ const portOf = (facts: { readonly native?: string; readonly head?: bigint; reado
       queueHead: facts.head ?? 4n,
       queuedTotal: facts.total ?? 900n,
       allowanceRemaining: 50n,
+      currentShareBps: 1_000n,
+      firstRelayAt: 1n,
       boundShareBps: 1_000n,
       boundWindowSeconds: 86_400n,
       nativeTokenAddress: facts.native ?? zeroAddress,
@@ -45,7 +47,7 @@ describe("the sample page", () => {
 describe("the reading of a queue", () => {
   it("reads the views of the mediator of the chain, and the base of a native token from its balance", async () => {
     const { port, calls } = portOf({});
-    expect(await port.reading(chainId, token)).toEqual({ chainId, token, length: 3n, head: 4n, total: 900n, allowanceNow: 50n, base: 5_000n, isCopy: false, shareBps: 1_000n, windowSeconds: 86_400n });
+    expect(await port.reading(chainId, token)).toEqual({ chainId, token, length: 3n, head: 4n, total: 900n, allowanceNow: 50n, base: 5_000n, isCopy: false, shareBps: 1_000n, floorBps: 1_000n, firstRelayAt: 1n, windowSeconds: 86_400n });
     expect(calls.find((call) => call.functionName === "queueLength")?.address).toBe(FIXTURE_PAIR.second.contracts.tokenMediator);
   });
 

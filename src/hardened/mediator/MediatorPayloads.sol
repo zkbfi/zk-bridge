@@ -31,6 +31,9 @@ uint256 constant CALLBACK_GAS_RESERVE_AMOUNT = 10_000;
 /// this library and the public constant of `TokenMediator` (`BOUND_MATURITY_WINDOWS`).
 uint256 constant MATURITY_WINDOWS = 7;
 
+/// @dev What `BoundScheduleLib.scheduledShareBps` returns for an uncapped age: no share, no cap.
+uint256 constant UNCAPPED_SHARE_BPS = 0;
+
 /// @title IMediatorHandlers
 /// @notice The handlers of `TokenMediator` that a message of the other mediator calls. `TokenMediator` implements this
 /// interface, so the selectors that `MediatorPayloads` encodes are checked against the mediator by the compiler.
@@ -142,13 +145,17 @@ library MediatorPayloads {
         uint64 windowPlusOne;
         uint64 head;
         uint64 tail;
+        /// @dev `block.timestamp` of the first relay of the token on this mediator (`TokenMediator` sets it), zero before
+        /// it. It is set once and never reset, so a token that burns to zero keeps its age.
+        uint64 firstSeen;
         uint256 allowanceLeft;
         uint256 queuedTotal;
         uint256[MATURITY_WINDOWS + 1] inflows;
         mapping(uint256 index => QueuedRelease) queue;
     }
 
-    /// @notice The immutable terms of the bound, and the token that a call is about.
+    /// @notice The bound of one token now, and the token that a call is about. `shareBps` is the share in force for the
+    /// token at this time (`BoundScheduleLib` reads the schedule), or `UNCAPPED_SHARE_BPS` while the token is young.
     struct Bound {
         uint256 shareBps;
         uint256 windowSeconds;
@@ -701,10 +708,12 @@ library MediatorPayloads {
         Bound memory bound,
         uint256 firstValue
     ) private view returns (uint256) {
+        uint256 share = bound.shareBps;
+        if (share == UNCAPPED_SHARE_BPS) return type(uint256).max;
         (uint256 base, bool empty) = _base(b, native, bound);
         if (base == 0) return bound.bridged && empty ? firstValue : 0;
-        uint256 rest = base % BPS * bound.shareBps;
-        return base / BPS * bound.shareBps + (rest + BPS - 1) / BPS;
+        uint256 rest = base % BPS * share;
+        return base / BPS * share + (rest + BPS - 1) / BPS;
     }
 
     /// @dev The name, the symbol and the decimals of a native token for its first message. A token with neither a name

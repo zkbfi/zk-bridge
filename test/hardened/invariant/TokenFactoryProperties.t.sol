@@ -15,9 +15,9 @@ contract TokenFactoryPropertiesTest is Test {
         factory = new TokenFactory(address(this), "Home Chain");
     }
 
-    /// Claim: the copy is deployed where the factory says it will be, with the metadata that was asked for. Shows: for any
+    /// Claim: the copy is deployed where the factory says it will be, with the names that were asked for. Shows: for any
     /// native token, chain, name, symbol and decimals, `deploy` returns `predictAddress`, the address holds code, and the
-    /// token reports the name, symbol and decimals, obeys the mediator, and starts with no supply. Matters: the other
+    /// token reports the composed name, the composed symbol, the decimals, the mediator, and no supply. Matters: the other
     /// chain and the dashboard compute the copy address without a call, so a mismatch hides the copy.
     function testFuzz_theCopyIsAtThePredictedAddressWithTheAskedMetadata(
         uint256 chainId,
@@ -30,12 +30,58 @@ contract TokenFactoryPropertiesTest is Test {
         address copy = factory.deploy(name, symbol, decimals, chainId, nativeToken);
         assertEq(copy, predicted, "deployed away from the prediction");
         assertGt(copy.code.length, 0, "no code at the copy");
-        assertEq(BridgedToken(copy).name(), name, "name");
-        assertEq(BridgedToken(copy).symbol(), symbol, "symbol");
+        assertEq(BridgedToken(copy).name(), _expectedName(name, symbol), "name");
+        assertEq(BridgedToken(copy).symbol(), _expectedSymbol(name, symbol), "symbol");
         assertEq(BridgedToken(copy).decimals(), decimals, "decimals");
         assertEq(BridgedToken(copy).bridgeContract(), address(this), "mediator");
         assertEq(BridgedToken(copy).totalSupply(), 0, "supply");
         assertEq(factory.homeChainName(), "Home Chain", "home chain name");
+    }
+
+    /// Claim: a copy with a name and a symbol keeps both, with the connector and the prefix. Shows: "Token" and "TKN"
+    /// give "Token from Home Chain" and "zTKN". Matters: the copy names say where the token comes from.
+    function test_copyWithNameAndSymbol_namesItFromTheHomeChainAndPrefixesTheSymbol() public {
+        address copy = factory.deploy("Token", "TKN", 18, 1, makeAddr("native"));
+        assertEq(BridgedToken(copy).name(), "Token from Home Chain", "name");
+        assertEq(BridgedToken(copy).symbol(), "zTKN", "symbol");
+    }
+
+    /// Claim: a copy with no name takes its symbol as the base name. Shows: an empty name and "TKN" give
+    /// "TKN from Home Chain" and "zTKN". Matters: a native token that only has a symbol still gets a readable name.
+    function test_copyWithNoName_takesTheSymbolAsItsBaseName() public {
+        address copy = factory.deploy("", "TKN", 18, 1, makeAddr("native"));
+        assertEq(BridgedToken(copy).name(), "TKN from Home Chain", "name");
+        assertEq(BridgedToken(copy).symbol(), "zTKN", "symbol");
+    }
+
+    /// Claim: a copy with no symbol takes its name as the base symbol. Shows: "Token" and an empty symbol give
+    /// "Token from Home Chain" and "zToken". Matters: a native token with only a name still gets a symbol.
+    function test_copyWithNoSymbol_takesTheNameAsItsBaseSymbol() public {
+        address copy = factory.deploy("Token", "", 18, 1, makeAddr("native"));
+        assertEq(BridgedToken(copy).name(), "Token from Home Chain", "name");
+        assertEq(BridgedToken(copy).symbol(), "zToken", "symbol");
+    }
+
+    /// Claim: the fallbacks hold for any name and symbol that the mediator passes on. Shows: when the name is empty the
+    /// name of the copy is the symbol, and when the symbol is empty the symbol of the copy is the name. Matters: the
+    /// mediator refuses a token with neither, and every other token gets the naming it was promised.
+    function testFuzz_nameFallbacksHoldForAnyNonEmptyPair(string calldata name, string calldata symbol) public {
+        vm.assume(bytes(name).length > 0 || bytes(symbol).length > 0);
+        address copy = factory.deploy(name, symbol, 18, 1, makeAddr("native"));
+        assertEq(BridgedToken(copy).name(), _expectedName(name, symbol), "name");
+        assertEq(BridgedToken(copy).symbol(), _expectedSymbol(name, symbol), "symbol");
+    }
+
+    /// @dev The name the copy gets: the name, or the symbol when the name is empty, then " from Home Chain".
+    function _expectedName(string calldata name, string calldata symbol) private pure returns (string memory) {
+        string memory base = bytes(name).length == 0 ? symbol : name;
+        return string.concat(base, " from ", "Home Chain");
+    }
+
+    /// @dev The symbol the copy gets: "z" and the symbol, or the name when the symbol is empty.
+    function _expectedSymbol(string calldata name, string calldata symbol) private pure returns (string memory) {
+        string memory base = bytes(symbol).length == 0 ? name : symbol;
+        return string.concat("z", base);
     }
 
     /// Claim: a copy exists once for each pair of chain and native token, and two pairs never share an address. Shows: a

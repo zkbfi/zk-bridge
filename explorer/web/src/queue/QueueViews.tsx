@@ -2,7 +2,7 @@
  * The queue surfaces of the forgery bound. A release that is larger than the window of its token allows waits in a queue on
  * the destination mediator and is paid as the windows pass (docs/decisions/2026-11-25-forgery-bound-design.md).
  * Three places show it: the message page ("Queued: 40 of 100 USDT paid, expected in about 3 days" with a button that pays
- * the queue), the Bridge screen before a send, and Explore's queue page. All of it is information: nothing here blocks or
+ * the queue), the planner on the Bridge screen (src/plan/TransferPlanner.tsx), and Explore's queue page. All of it is information: nothing here blocks or
  * limits a send, a delivery or a payout. (Owner, 2026-11-10: "no, no caps in the uis. otherwise you are just shackling the user".)
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,7 +19,7 @@ import type { QueuedReleaseRow } from "../explore/explore-source";
 import type { WebStep } from "../tx/bridge-steps";
 import { useWallet } from "../wallet/wallet-port";
 import { entriesToPay, planReleaseQueued } from "./plan-release";
-import { boundSentence, CALL_NOTE, queuedDoneLine, queuedFailedLine, queuedLine, queueView, RELEASE_NOTE, sendNotice, waitOf } from "./queue-model";
+import { boundSentence, CALL_NOTE, queuedDoneLine, queuedFailedLine, queuedLine, queueView, RELEASE_NOTE, shareWordsOf, waitOf } from "./queue-model";
 import { useQueueEntry, useQueuedReleases, useQueueReading } from "./use-queue";
 
 const chainOf = (pair: PairConfig, chainId: number) => (pair.first.chainId === chainId ? pair.first : pair.second);
@@ -61,7 +61,7 @@ export const QueuedDelivery = ({ queued, chainId }: { readonly queued: DetailQue
   return (
     <div className="zb-small zb-xsummary" data-testid="queued-delivery">
       <p data-testid="queued-line">{line}{wait === null ? " The expected time needs a read of the chain, which did not answer." : ""}</p>
-      {queue === null ? null : <p>{boundSentence(queue)}</p>}
+      {queue === null ? null : <p>{boundSentence(queue, now())}</p>}
       {withCall ? <p>{CALL_NOTE}</p> : null}
       <p>{RELEASE_NOTE}</p>
       <button type="button" className="zb-pill" data-testid="queued-release" onClick={pay}>
@@ -78,26 +78,6 @@ export const QueuedDelivery = ({ queued, chainId }: { readonly queued: DetailQue
         />
       )}
     </div>
-  );
-};
-
-/**
- * The notice under the send button when the transfer would queue on the destination: what limits the release, how long the
- * wait is expected to be, and that the send is still allowed. Nothing when the release would be paid at once, or when the
- * destination mediator has no bound.
- *
- * @param props The token, the amount, the token list and the destination chain.
- */
-export const QueueSendNotice = ({ token, amount, tokens, destination }: { readonly token: TokenInfo | null; readonly amount: bigint | null; readonly tokens: readonly TokenInfo[]; readonly destination: { readonly chainId: number; readonly name: string } }) => {
-  const { pair, now } = useServices();
-  const target = token === null ? null : counterpartOf(token, tokens, pair);
-  const reading = useQueueReading(destination.chainId, target?.address ?? null, { enabled: amount !== null && amount > 0n });
-  if (target === null || amount === null || amount <= 0n || reading.data == null) return null;
-  const text = sendNotice({ amount, reading: reading.data, token: { symbol: target.symbol, decimals: target.decimals }, destination: destination.name, now: now() });
-  return text === null ? null : (
-    <p className="zb-verdict" role="status" data-testid="queue-notice">
-      {text}
-    </p>
   );
 };
 
@@ -142,25 +122,34 @@ export const QueuePage = () => {
       <div className="zb-col zb-xpage">
         {first === undefined ? (
           <p className="zb-small" data-testid="queue-none">{readings.isLoading ? "Reading the queues…" : "No queue could be read: the mediators of this pair have no forgery bound, or the chain did not answer."}</p>
-        ) : (
-          <p className="zb-small">{boundSentence(first.reading)} A large release that appears here is worth a look.</p>
-        )}
-        {waiting.map(({ token, reading }) => {
+        ) : null}
+        {read.map(({ token, reading }) => {
           const view = queueView(reading, { symbol: token.symbol, decimals: token.decimals }, now());
           const chain = chainOf(pair, reading.chainId);
+          const isWaiting = reading.length > 0n;
           return (
             <section key={`${reading.chainId}:${token.address}`} data-testid={`queue-${token.symbol}`}>
               <XGroup title={`${token.symbol} on ${chain.name}`} right={view.entries} />
-              <KV k="Waiting">{view.entries} {reading.length === 1n ? "release" : "releases"}, {view.total} in total</KV>
-              <KV k="First in line">{view.head}</KV>
-              <KV k="The window allows now">{view.allowance}</KV>
-              <KV k="Expected to clear">{view.clearance}</KV>
-              {releases.filter((row) => row.chainId === reading.chainId && row.token.toLowerCase() === token.address.toLowerCase()).map((row) => entryRow(row, token.symbol, token.decimals, reading.base))}
+              <KV k="Share now">{shareWordsOf(reading, now())}</KV>
+              {isWaiting ? (
+                <>
+                  <KV k="Waiting">{view.entries} {reading.length === 1n ? "release" : "releases"}, {view.total} in total</KV>
+                  <KV k="First in line">{view.head}</KV>
+                  <KV k="The window allows now">{view.allowance}</KV>
+                  <KV k="Expected to clear">{view.clearance}</KV>
+                  {releases.filter((row) => row.chainId === reading.chainId && row.token.toLowerCase() === token.address.toLowerCase()).map((row) => entryRow(row, token.symbol, token.decimals, reading.base))}
+                </>
+              ) : null}
             </section>
           );
         })}
-        {first !== undefined && waiting.length === 0 ? <p className="zb-small" data-testid="queue-empty">Nothing waits on any token right now.</p> : null}
-        {first === undefined ? null : <p className="zb-small">{read.length - waiting.length} of {read.length} tokens have nothing waiting.</p>}
+        {first === undefined || waiting.length > 0 ? null : <p className="zb-small" data-testid="queue-empty">Nothing waits on any token right now.</p>}
+        {waiting.length === 0 ? null : (
+          <>
+            <p className="zb-small">A large release that appears here is worth a look.</p>
+            <p className="zb-small">{read.length - waiting.length} of {read.length} tokens have nothing waiting.</p>
+          </>
+        )}
       </div>
     </>
   );

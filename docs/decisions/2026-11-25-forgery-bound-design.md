@@ -159,3 +159,54 @@ Unchanged in form: a copy whose `totalSupply` and counted-unminted head part are
   - The five earlier tests that pinned the one-window lag now pin the 7-window one; the terms test reads `BOUND_MATURITY_WINDOWS`.
 - `invariant/ForgeryBoundInvariant.t.sol`: the handler's model leaves out the inflows of the window and the 7 before; the handler also steps by 1 to 9 whole windows (`waitWindows`), so inflows land on the edges of the ring; a second invariant, `invariant_aWindowNeverCountsMoreThanTheShareOfTheSmallestBaseOverSevenWindows`, checks the owner's words as written: before every action the handler samples `base1` from its own books, and no window counts more than the share of the smallest sample of that window (up to its opening) and of the 6 before. Both failed on the code before.
 - The test bridges (`MockAMB`, `WorldSupport`) move the clock 8 seconds around each delivery instead of 2 (`MediatorBuild.MATURE_SECONDS`), and `ForgedMessageMutants.t.sol` matures its deposits 8 windows ahead.
+
+## Amendment 2026-12-07: per-token schedule
+
+Built in commit `f9e5709e` (`feat(mediator): cap each token by its age in the bound`) on branch `worktree-agent-a666649b5dba21da2`. Not audited, not deployed. The owner's words and decisions are in [`2026-12-04-forgery-bound-decision.md`](2026-12-04-forgery-bound-decision.md), section "Amendment 2026-12-07: per-token schedule".
+
+### The rule
+
+A token's share depends on its age. The age is the number of whole windows (86,400 seconds each) since the token's first relay on that mediator. The first relay sets the clock once. A token that burns to zero keeps its age.
+
+| Age (days) | Share of the matured base |
+|---|---|
+| 0 to 29 | uncapped (no share) |
+| 30 to 89 | 25% |
+| 90 | 24% |
+| 120 | 23% |
+| 210 | 20% |
+| 510 onward | 10% (the floor of the schedule) |
+
+From day 90 the share falls one point for each whole 30 days after day 90.
+
+- The mediator's constructor term `boundShareBps` is a floor under every phase. It can raise the late phases; the schedule never goes below it.
+- Unlocks and copy mints both follow the schedule. Each side keeps its own clock.
+- The queue stays strictly first in first out. While a queue waits, a new release queues whole.
+- The runner pays queued releases each window (`releaseQueued`). See the decision file.
+
+### Where it lives
+
+- `src/hardened/mediator/BoundScheduleLib.sol`: the constants, `markFirstRelay`, `shareBps`, and `scheduledShareBps`. The functions are internal, so they compile into `TokenMediator`.
+- `src/hardened/mediator/TokenMediator.sol`: the views `firstRelayAt(token)` and `currentShareBps(token)`. A token that was never relayed reads as uncapped.
+- `src/hardened/mediator/TokenFactory.sol`: `deploy` builds the copy's name ("<name> from <home chain>" and "z<symbol>") from the factory's own home chain name. Before, the mediator built it.
+
+### Why
+
+- One share for every token lets one party hold a token at that share for as long as it likes. The owner named the risk: one could poison a particular token by only allowing it to grow at 10%. A schedule by age gives each token a cap that depends on its own history.
+- The 7-window maturity rule (2026-12-05) holds a new token's first deposits back for about a week, since one window is one day. The owner set the cap aside for the first 30 days. A new token is therefore not held by a cap on top of that wait.
+
+### The reading of the 1-point steps
+
+The owner wrote "30-90d is 25% cap, then after that, a reduction of 5% every 90d until 10% is reached", then "or, maybe even better, reduce it by 1% every 30d". The build reads this as: 25% until day 90, then 24% at day 90, falling one point every 30 days, so 10% at day 510. The other reading starts the steps right after day 30: 25% from day 30, 24% from day 60, and 10% at day 480. That reading changes one constant (`STEP_START_WINDOW`, 90 to 60) and no logic. The owner was told of both on 2026-12-07 and has not asked for the other one.
+
+### Factory naming
+
+The copy's name moved from the mediator into `TokenFactory.deploy`, so that the mediator fits the creation gas cap. The code size of `TokenMediator` went from 9,247 to 9,173 bytes. The code size of `TokenFactory` went from 7,272 to 7,577 bytes.
+
+### Gas
+
+A delivery call on the capped path costs about 151,600 gas.
+
+### Residuals
+
+See `docs/audit/known-issues.md` 1.3 for the list: the unbounded first 30 days, dust that starts the clock, separate clocks per side, the zero-supply first mint of a copy, the slow drain, and the tipless queue that the runner now pays.

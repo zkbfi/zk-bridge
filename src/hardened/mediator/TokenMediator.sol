@@ -8,7 +8,9 @@ import {IAMB} from "../IAMB.sol";
 import {ITokenMediator} from "./ITokenMediator.sol";
 import {IBurnableMintableERC677Token} from "./IBurnableMintableERC677Token.sol";
 import {TokenFactory} from "./TokenFactory.sol";
+import {BoundScheduleLib} from "./BoundScheduleLib.sol";
 import {
+    UNCAPPED_SHARE_BPS,
     MediatorPayloads,
     IMediatorHandlers,
     COPY_NAME_CONNECTOR,
@@ -452,6 +454,18 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         return _native[token].balance;
     }
 
+    /// @notice When this mediator saw the first relay of `token` (a lock or burn sent, or a release delivered), as a
+    /// timestamp. Zero means never. The age of the token, and so its share of the bound, counts from it.
+    function firstRelayAt(address token) external view returns (uint256) {
+        return _bound[token].firstSeen;
+    }
+
+    /// @notice The share of the bound for `token` now, in basis points, or `UNCAPPED_SHARE_BPS` while the token is
+    /// young. A token never relayed reads as uncapped, because its first relay starts its age.
+    function currentShareBps(address token) external view returns (uint256) {
+        return _shareOf(token);
+    }
+
     /// @notice What the current window may still release of `token` before a release queues, as a release now would
     /// see it. A bridged copy with no supply returns the largest number. A release also queues whole while the queue of
     /// its token is not empty (`queueLength`).
@@ -550,6 +564,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// message asks the bridge for no gas. A lock of a native token is an inflow of the bound: it counts toward the base
     /// only once it is `BOUND_MATURITY_WINDOWS` full windows old (`MediatorPayloads.send` records it).
     function _bridge(MediatorPayloads.Relay memory relay, address from, uint256 value) private {
+        _markFirstRelay(relay.token);
         MediatorPayloads.send(
             _native,
             _bound[relay.token],
@@ -604,16 +619,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         copy = bridgedTokenAddress[nativeToken];
         if (copy != address(0)) return copy;
         if (bytes(name).length == 0 && bytes(symbol).length == 0) revert NoTokenName(nativeToken);
-        string memory baseName = bytes(name).length == 0 ? symbol : name;
-        string memory baseSymbol = bytes(symbol).length == 0 ? name : symbol;
-        TokenFactory factory = tokenFactory;
-        copy = factory.deploy(
-            string.concat(baseName, COPY_NAME_CONNECTOR, factory.homeChainName()),
-            string.concat(COPY_SYMBOL_PREFIX, baseSymbol),
-            decimals,
-            remoteChainId,
-            nativeToken
-        );
+        copy = tokenFactory.deploy(name, symbol, decimals, remoteChainId, nativeToken);
         bridgedTokenAddress[nativeToken] = copy;
         nativeTokenAddress[copy] = nativeToken;
         emit NewTokenRegistered(nativeToken, copy);
@@ -622,6 +628,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @dev Admits a release under the bound and pays what fits (`MediatorPayloads.deliverRelease`: what fits pays now,
     /// the rest queues; a refusal is recorded with `ReleaseFailed`, a lack of gas reverts).
     function _receive(Side side, address token, Delivery memory delivery) private {
+        _markFirstRelay(token);
         MediatorPayloads.deliverRelease(
             _bound,
             _native,
@@ -637,9 +644,19 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         );
     }
 
-    /// @dev The terms of the bound for one token.
+    /// @dev The share in force for a token now, from its age (`BoundScheduleLib.shareBps`).
+    function _shareOf(address token) private view returns (uint256) {
+        return BoundScheduleLib.shareBps(_bound[token], boundWindowSeconds, boundShareBps);
+    }
+
+    /// @dev Records the first relay of a token on this mediator (`BoundScheduleLib.markFirstRelay`).
+    function _markFirstRelay(address token) private {
+        BoundScheduleLib.markFirstRelay(_bound[token]);
+    }
+
+    /// @dev The terms of the bound for one token, with the share in force for it now (its age decides, `_shareOf`).
     function _boundOf(address token, Side side) private view returns (MediatorPayloads.Bound memory) {
-        return MediatorPayloads.Bound(boundShareBps, boundWindowSeconds, token, side == Side.Bridged);
+        return MediatorPayloads.Bound(_shareOf(token), boundWindowSeconds, token, side == Side.Bridged);
     }
 
     /// @dev Takes the release guard. A release is refused while the mediator pulls tokens from a sender (the pull

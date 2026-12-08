@@ -4,8 +4,9 @@
  * queue and is paid as the windows pass. Everything here is information: it describes what will happen and never decides
  * whether a user may send, deliver or pay. (Owner, 2026-11-10: "no caps in the uis".)
  */
+import { cappedFromAt, nextStepOf, UNCAPPED_SHARE_BPS } from "@zkb/data";
 import { approximateDuration, estimateQueueWait, type QueueWait } from "@zk-bridge/shared";
-import { amountText } from "../bridge/bridge-model";
+import { groupedAmountText } from "../bridge/bridge-model";
 import type { QueueReading } from "./queue-port";
 
 /** A token as the sentences name it. */
@@ -23,7 +24,7 @@ export const windowName = (seconds: bigint): string => {
 /** The share of a window as a percentage text: 1000 basis points are "10%". */
 export const shareText = (shareBps: bigint): string => `${Number(shareBps) / 100}%`;
 
-const amountOf = (value: bigint, token: QueueToken): string => `${amountText(value, token.decimals)} ${token.symbol}`;
+const amountOf = (value: bigint, token: QueueToken): string => `${groupedAmountText(value, token.decimals)} ${token.symbol}`;
 
 /**
  * When `owed` is expected to be paid on a queue as read now.
@@ -33,7 +34,7 @@ const amountOf = (value: bigint, token: QueueToken): string => `${amountText(val
  * @param now Unix seconds now.
  */
 export const waitOf = (reading: QueueReading, owed: bigint, now: number): QueueWait =>
-  estimateQueueWait({ owed, allowanceNow: reading.allowanceNow, base: reading.base, shareBps: reading.shareBps, windowSeconds: reading.windowSeconds, now: BigInt(now), shrinking: !reading.isCopy });
+  estimateQueueWait({ owed, allowanceNow: reading.allowanceNow, base: reading.base, floorBps: reading.floorBps, firstRelayAt: reading.firstRelayAt, windowSeconds: reading.windowSeconds, now: BigInt(now), shrinking: !reading.isCopy });
 
 /**
  * The expected wait as one phrase, or null when it cannot be given: "paid as soon as someone releases it", "expected in
@@ -49,9 +50,72 @@ export const waitPhrase = (wait: QueueWait): string => {
   return usual === latest ? `expected in ${usual}` : `expected in ${usual} (up to ${latest} if recent deposits are still counting in)`;
 };
 
-/** What the bound is, in a sentence that a reader can follow. */
-export const boundSentence = (reading: Pick<QueueReading, "shareBps" | "windowSeconds">): string =>
-  `The bridge lets out at most ${shareText(reading.shareBps)} of a token per ${windowName(reading.windowSeconds)}. A release that is larger waits in a queue and is paid as each window passes. Nothing is lost, and anyone can pay the queue.`;
+const dayAndMonthFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+const dayMonthAndYearFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+/**
+ * A Unix time as a day and month, in UTC: "14 March". The year is added when the date is not in the year of `nowSeconds`:
+ * "14 January 2027".
+ *
+ * @param unixSeconds The moment, in Unix seconds.
+ * @param nowSeconds The present moment, in Unix seconds, which says the current year.
+ */
+export const dateText = (unixSeconds: bigint, nowSeconds: number): string => {
+  const date = new Date(Number(unixSeconds) * 1000);
+  const sameYear = date.getUTCFullYear() === new Date(nowSeconds * 1000).getUTCFullYear();
+  return (sameYear ? dayAndMonthFormat : dayMonthAndYearFormat).format(date);
+};
+
+/**
+ * What a young token says: no limit until its count of 30 windows ends. A token never relayed has no date yet.
+ *
+ * @param reading The queue of the token (its first relay and window).
+ * @param now Unix seconds now.
+ */
+export const youngSentence = (reading: Pick<QueueReading, "firstRelayAt" | "windowSeconds">, now: number): string => {
+  const cappedFrom = cappedFromAt(reading);
+  if (cappedFrom === null) return "No limit yet: this token has not been relayed, and its count starts with its first relay.";
+  return `No limit until ${dateText(cappedFrom, now)}. From then the bridge lets out a share of the token each window.`;
+};
+
+/**
+ * This token's share in a few words, for a row of Explore: "No limit until 14 January 2027" for a young token, "25% per day,
+ * 24% from 14 March" for a capped one, and "No limit yet" for a token never relayed.
+ *
+ * @param reading The queue of the token.
+ * @param now Unix seconds now.
+ */
+export const shareWordsOf = (reading: Pick<QueueReading, "shareBps" | "floorBps" | "firstRelayAt" | "windowSeconds">, now: number): string => {
+  if (reading.shareBps !== UNCAPPED_SHARE_BPS) return shareClause(reading, now);
+  const cappedFrom = cappedFromAt(reading);
+  return cappedFrom === null ? "No limit yet: not relayed yet" : `No limit until ${dateText(cappedFrom, now)}`;
+};
+
+/**
+ * This token's share and its next step, as a clause: "25% per day, 24% from 14 March", or "10% per day, at the floor".
+ *
+ * @param reading The queue of the token (a capped one).
+ * @param now Unix seconds now.
+ */
+export const shareClause = (reading: Pick<QueueReading, "shareBps" | "floorBps" | "firstRelayAt" | "windowSeconds">, now: number): string => {
+  const share = `${shareText(reading.shareBps)} per ${windowName(reading.windowSeconds)}`;
+  const step = nextStepOf({ firstRelayAt: reading.firstRelayAt, at: BigInt(now), windowSeconds: reading.windowSeconds, floorBps: reading.floorBps });
+  return step === null ? `${share}, at the floor` : `${share}, ${shareText(step.shareBps)} from ${dateText(step.at, now)}`;
+};
+
+/**
+ * What the bound is for a capped token, in sentences a reader can follow: the share, the next step down and its date (or
+ * that the share is at the floor). A young token is described by {@link youngSentence}.
+ *
+ * @param reading The queue of the token.
+ * @param now Unix seconds now.
+ */
+export const boundSentence = (reading: Pick<QueueReading, "shareBps" | "floorBps" | "firstRelayAt" | "windowSeconds">, now: number): string => {
+  if (reading.shareBps === UNCAPPED_SHARE_BPS) return youngSentence(reading, now);
+  const step = nextStepOf({ firstRelayAt: reading.firstRelayAt, at: BigInt(now), windowSeconds: reading.windowSeconds, floorBps: reading.floorBps });
+  const next = step === null ? "This token is at the floor, so its share does not fall further." : `It falls to ${shareText(step.shareBps)} from ${dateText(step.at, now)}.`;
+  return `The bridge lets out at most ${shareText(reading.shareBps)} of a token per ${windowName(reading.windowSeconds)}. ${next} A release that is larger waits in a queue and is paid as each window passes. Nothing is lost, and anyone can pay the queue.`;
+};
 
 /** The facts of the message page's line. */
 export type QueuedLineFacts = {
@@ -97,28 +161,6 @@ export const queuedFailedLine = "Queued, then the token refused the payout. The 
 
 /** What the button does and why it is there. */
 export const RELEASE_NOTE = "Anyone can pay the queue, and a relayer earns no tip for it, so pressing this finishes the delivery. It pays what the current window allows, first in line first.";
-
-/**
- * The notice before a send: whether the transfer would queue on the destination, and for how long. Null when it would be
- * paid at once. It never says the send cannot be made.
- *
- * @param input.amount The amount sent, in base units of the token on the destination (the same number of base units).
- * @param input.reading The queue of the destination token now.
- * @param input.token The token's symbol and decimals.
- * @param input.destination The destination chain's name.
- * @param input.now Unix seconds now.
- */
-export const sendNotice = (input: { readonly amount: bigint; readonly reading: QueueReading; readonly token: QueueToken; readonly destination: string; readonly now: number }): string | null => {
-  const { amount, reading, token, destination } = input;
-  const behind = reading.length > 0n;
-  if (!behind && amount <= reading.allowanceNow) return null;
-  const owed = reading.total + amount;
-  const phrase = waitPhrase(waitOf(reading, owed, input.now));
-  const why = behind
-    ? `${reading.length.toString()} ${reading.length === 1n ? "release is" : "releases are"} already waiting on ${destination} (${amountOf(reading.total, token)} in total), and yours would queue behind ${reading.length === 1n ? "it" : "them"}.`
-    : `${destination} lets out at most ${amountOf(reading.allowanceNow, token)} right now, and this transfer is larger.`;
-  return `${why} The part above the limit waits in a queue on ${destination}; ${phrase}. ${boundSentence(reading)} You can still send.`;
-};
 
 /** The rows of a token's queue view. */
 export type QueueView = {

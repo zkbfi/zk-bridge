@@ -627,6 +627,9 @@ importers:
       '@zk-bridge/shared':
         specifier: workspace:*
         version: link:../shared
+      '@zkb/data':
+        specifier: workspace:*
+        version: link:../data
       '@zkb/react':
         specifier: workspace:*
         version: link:../react

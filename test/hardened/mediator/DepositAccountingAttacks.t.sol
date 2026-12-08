@@ -244,7 +244,7 @@ contract DepositAccountingAttacksTest is MediatorFixture {
 
         vm.startPrank(attacker);
         TokenFactory fakeFactory = new TokenFactory(attacker, "Chain A");
-        address lookalike = fakeFactory.deploy("Token A from Chain A", "zTKA", 18, CHAIN_A, address(tokenA));
+        address lookalike = fakeFactory.deploy("Token A", "TKA", 18, CHAIN_A, address(tokenA));
         BridgedToken(lookalike).mint(attacker, 1_000_000 ether);
         IERC20(lookalike).approve(address(mediatorB), type(uint256).max);
         vm.stopPrank();

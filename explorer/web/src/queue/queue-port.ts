@@ -25,8 +25,12 @@ export type QueueReading = {
   readonly base: bigint;
   /** True for a bridged copy: its base is not lowered by a release. */
   readonly isCopy: boolean;
-  /** `boundShareBps`. */
+  /** `currentShareBps(token)`: the token's share now, in basis points. Zero means uncapped (a young token). */
   readonly shareBps: bigint;
+  /** `boundShareBps()`: the mediator's floor under every capped phase of the schedule. */
+  readonly floorBps: bigint;
+  /** `firstRelayAt(token)` in Unix seconds, zero when never relayed: the schedule counts the token's age from it. */
+  readonly firstRelayAt: bigint;
   /** `boundWindowSeconds`. */
   readonly windowSeconds: bigint;
 };
@@ -77,18 +81,20 @@ export const createQueuePort = (input: { readonly pair: PairConfig; readonly con
   return {
     reading: async (chainId, token) => {
       try {
-        const [length, head, total, allowanceNow, shareBps, windowSeconds, native] = (await Promise.all([
+        const [length, head, total, allowanceNow, shareBps, floorBps, firstRelayAt, windowSeconds, native] = (await Promise.all([
           mediatorCall(chainId, "queueLength", [token]),
           mediatorCall(chainId, "queueHead", [token]),
           mediatorCall(chainId, "queuedTotal", [token]),
           mediatorCall(chainId, "allowanceRemaining", [token]),
+          mediatorCall(chainId, "currentShareBps", [token]),
           mediatorCall(chainId, "boundShareBps"),
+          mediatorCall(chainId, "firstRelayAt", [token]),
           mediatorCall(chainId, "boundWindowSeconds"),
           mediatorCall(chainId, "nativeTokenAddress", [token]),
-        ])) as [bigint, bigint, bigint, bigint, bigint, bigint, Address];
+        ])) as [bigint, bigint, bigint, bigint, bigint, bigint, bigint, bigint, Address];
         const isCopy = native !== zeroAddress;
         const base = (await (isCopy ? call(chainId, token, erc20Abi as Abi, "totalSupply") : mediatorCall(chainId, "mediatorBalance", [token]))) as bigint;
-        return { chainId, token, length, head, total, allowanceNow, base, isCopy, shareBps, windowSeconds };
+        return { chainId, token, length, head, total, allowanceNow, base, isCopy, shareBps, floorBps, firstRelayAt, windowSeconds };
       } catch {
         return null;
       }

@@ -1,4 +1,5 @@
 import { amountOf, numberOf, tokenView, type TokenIndex } from "./api-views.js";
+import { scheduledWindowAllowance, windowsToClear } from "./share-schedule.js";
 
 /**
  * The queue of the forgery bound, as the explorer and the dapp show it (docs/decisions/2026-11-25-forgery-bound-design.md,
@@ -25,8 +26,10 @@ export type QueueWaitInput = {
   readonly allowanceNow: bigint;
   /** The base of the bound now: `mediatorBalance` of a native token, `totalSupply` of a bridged copy. */
   readonly base: bigint;
-  /** `boundShareBps()`. */
-  readonly shareBps: bigint;
+  /** `boundShareBps()`: the floor under every capped phase of the schedule (the mediator's own floor, not the token's share). */
+  readonly floorBps: bigint;
+  /** `firstRelayAt(token)` in Unix seconds, zero when never relayed. The schedule measures the age of the token from it. */
+  readonly firstRelayAt: bigint;
   /** `boundWindowSeconds()`. */
   readonly windowSeconds: bigint;
   /** Unix seconds now. */
@@ -41,33 +44,36 @@ export type QueueWait =
   | { readonly kind: "now" }
   /** `seconds` from now at the usual pace, and `latestSeconds` when recent deposits are still maturing. */
   | { readonly kind: "later"; readonly seconds: number; readonly latestSeconds: number }
-  /** The base allows nothing (zero base, or too many windows). */
+  /** The schedule allows nothing within the look-ahead (zero base, or too many windows). */
   | { readonly kind: "unknown" };
 
 /**
  * When `owed` is expected to be paid. The current window pays what `allowanceRemaining` says. Each following window pays
- * `shareBps` of the base, rounded up (at least one unit), and on a native token the base falls by what was paid
- * (`ln(1 - f) / ln(1 - s)` windows to unlock the fraction `f`, rule 9). Windows are fixed, so the second one starts at the
- * next multiple of the window length. It is an estimate: it takes the base now as the matured base.
+ * what the schedule of the token allows at the start of that window (see `scheduledWindowAllowance`), so a token that
+ * becomes capped later, or steps down, is paid at its later pace. Windows are fixed, so the first future window starts at
+ * the next multiple of the window length. It is an estimate: it takes the base now as the matured base.
  *
  * @param input The amounts, the bound and the clock.
  */
 export const estimateQueueWait = (input: QueueWaitInput): QueueWait => {
   if (input.owed <= input.allowanceNow) return { kind: "now" };
-  let rest = input.owed - input.allowanceNow;
-  let base = input.shrinking ? (input.base > input.allowanceNow ? input.base - input.allowanceNow : 0n) : input.base;
+  const windows = windowsToClear({
+    owed: input.owed,
+    allowanceNow: input.allowanceNow,
+    windowAllowance: scheduledWindowAllowance({
+      base: input.base,
+      shrinking: input.shrinking,
+      firstRelayAt: input.firstRelayAt,
+      floorBps: input.floorBps,
+      windowSeconds: input.windowSeconds,
+      now: input.now,
+    }),
+    maximumWindows: MAXIMUM_WINDOWS,
+  });
+  if (windows === null) return { kind: "unknown" };
   const untilBoundary = input.windowSeconds - (input.now % input.windowSeconds);
-  for (let windows = 1; windows <= MAXIMUM_WINDOWS; windows += 1) {
-    const paid = (base * input.shareBps + 9_999n) / 10_000n;
-    if (paid === 0n) return { kind: "unknown" };
-    rest -= paid;
-    if (input.shrinking) base -= paid;
-    if (rest <= 0n) {
-      const seconds = Number(untilBoundary + BigInt(windows - 1) * input.windowSeconds);
-      return { kind: "later", seconds, latestSeconds: seconds + QUEUE_MATURITY_WINDOWS * Number(input.windowSeconds) };
-    }
-  }
-  return { kind: "unknown" };
+  const seconds = Number(untilBoundary + BigInt(windows - 1) * input.windowSeconds);
+  return { kind: "later", seconds, latestSeconds: seconds + QUEUE_MATURITY_WINDOWS * Number(input.windowSeconds) };
 };
 
 /**

@@ -41,7 +41,7 @@ import { routerWarningOf } from "../tx/tip-copy";
 import { ForkCutoverLine, forkPauseOf } from "../fork/ForkCutoverLine";
 import { useForkCutover } from "../fork/use-fork";
 import { RouteNotice } from "../route/RouteNotice";
-import { QueueSendNotice } from "../queue/QueueViews";
+import { BridgeTransferPlanner } from "../plan/BridgeTransferPlanner";
 import "../route/route.css";
 
 /** Names every field a link filled beyond the route, the token and the amount. */
@@ -883,7 +883,7 @@ export const BridgeScreen = ({ route, onRoute, fixture, linked = [] }: BridgeScr
           {verdict.detail === null ? null : <p className="zb-verdict">{verdict.detail}</p>}
           <ForkCutoverLine view={forkCutover} />
           <RouteNotice />
-          <QueueSendNotice token={token} amount={amount} tokens={tokens} destination={destination} />
+          <BridgeTransferPlanner token={token} amount={amount} tokens={tokens} destination={destination} form={form} write={write} />
           {hardOver && raisePercent !== null ? (
             <button type="button" className="zb-pill zb-pill-outline zb-raise" onClick={() => setHardCap(raisePercent)}>
               Raise cap to {raisePercent}%

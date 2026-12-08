@@ -5,7 +5,7 @@ import { FIXTURE_NOW, FIXTURE_PAIR, FIXTURE_TOKENS } from "@terminal/data/fixtur
 import type { DetailQueued } from "../../src/data/message-detail";
 import type { QueuedReleaseRow } from "../../src/explore/explore-source";
 import type { Services } from "../../src/app/services";
-import { QueueCount, QueuedDelivery, QueuePage, QueueSendNotice } from "../../src/queue/QueueViews";
+import { QueueCount, QueuedDelivery, QueuePage } from "../../src/queue/QueueViews";
 import type { EntryReading, QueuePort, QueueReading } from "../../src/queue/queue-port";
 import { buildTestServices } from "../render";
 import { renderWithServices } from "../views/support";
@@ -37,6 +37,8 @@ const reading = (patch: Partial<QueueReading> = {}): QueueReading => ({
   base: usdc(1_000),
   isCopy: true,
   shareBps: 1_000n,
+  floorBps: 1_000n,
+  firstRelayAt: 1n,
   windowSeconds: DAY,
   ...patch,
 });
@@ -146,44 +148,6 @@ describe("the queued delivery on the message page", () => {
   });
 });
 
-describe("the notice before a send", () => {
-  const destination = { chainId: CHAIN, name: FIXTURE_PAIR.second.name };
-  const tokens = FIXTURE_TOKENS;
-
-  it("says that a larger transfer queues, with the wait, and that the send is still allowed", async () => {
-    const queue = port({ reading: reading({ allowanceNow: usdc(100) }) });
-    renderWithServices(<QueueSendNotice token={USDC} amount={usdc(250)} tokens={tokens} destination={destination} />, withQueue(queue));
-    const notice = await screen.findByTestId("queue-notice");
-    expect(notice).toHaveTextContent(/lets out at most 100 zUSDC right now, and this transfer is larger/);
-    expect(notice).toHaveTextContent(/You can still send\.$/);
-    expect(queue.reading).toHaveBeenCalledWith(CHAIN, ZUSDC.address);
-  });
-
-  it("says that it queues behind the releases that already wait", async () => {
-    renderWithServices(<QueueSendNotice token={USDC} amount={usdc(1)} tokens={tokens} destination={destination} />, withQueue(port({ reading: reading({ length: 2n, total: usdc(400) }) })));
-    expect(await screen.findByTestId("queue-notice")).toHaveTextContent(/2 releases are already waiting/);
-  });
-
-  it("shows nothing when the release would be paid at once, when the mediator has no bound, or with no amount", async () => {
-    const paidAtOnce = port({ reading: reading() });
-    const first = renderWithServices(<QueueSendNotice token={USDC} amount={usdc(50)} tokens={tokens} destination={destination} />, withQueue(paidAtOnce));
-    await waitFor(() => expect(paidAtOnce.reading).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(first.container).toBeEmptyDOMElement();
-    first.unmount();
-    const noBound = port({});
-    const second = renderWithServices(<QueueSendNotice token={USDC} amount={usdc(500)} tokens={tokens} destination={destination} />, withQueue(noBound));
-    await waitFor(() => expect(noBound.reading).toHaveBeenCalled());
-    expect(second.container).toBeEmptyDOMElement();
-    second.unmount();
-    const idle = port({ reading: reading() });
-    const third = renderWithServices(<QueueSendNotice token={USDC} amount={null} tokens={tokens} destination={destination} />, withQueue(idle));
-    third.unmount();
-    renderWithServices(<QueueSendNotice token={null} amount={usdc(5)} tokens={tokens} destination={destination} />, withQueue(idle));
-    expect(idle.reading).not.toHaveBeenCalled();
-  });
-});
-
 describe("the queue count of Explore", () => {
   it("shows the number of releases that wait, and a dash while the indexer cannot say", async () => {
     const rows = [{ messageId: "0x01" }, { messageId: "0x02" }] as unknown as readonly QueuedReleaseRow[];
@@ -244,6 +208,17 @@ describe("the queue page of Explore", () => {
     const queue = queueOf({ [ZUSDC.address.toLowerCase()]: reading({ length: 1n, total: usdc(250), base: 0n }) });
     renderWithServices(<QueuePage />, { queue, explore: { ...buildTestServices().explore, queuedReleases: async () => [row()] } });
     expect(await screen.findByRole("link", { name: /250 zUSDC waiting for/ })).toHaveTextContent(/place 8$/);
+  });
+
+  it("shows each token's share and next step, even when nothing waits on it", async () => {
+    const queue = queueOf({
+      [ZUSDC.address.toLowerCase()]: reading({ shareBps: 2_500n, firstRelayAt: BigInt(FIXTURE_NOW) - 40n * DAY }),
+      [USDC.address.toLowerCase()]: reading({ token: USDC.address, shareBps: 0n, firstRelayAt: BigInt(FIXTURE_NOW) - 2n * DAY }),
+    });
+    renderWithServices(<QueuePage />, { queue, explore: { ...buildTestServices().explore, queuedReleases: async () => [] } });
+    expect(await screen.findByTestId("queue-zUSDC")).toHaveTextContent(/Share now25% per day, 24% from \d+ [A-Za-z]+/);
+    expect(screen.getByTestId("queue-USDC")).toHaveTextContent(/Share nowNo limit until \d+ [A-Za-z]+/);
+    expect(screen.getByTestId("queue-empty")).toHaveTextContent("Nothing waits on any token right now.");
   });
 
   it("says that nothing waits when every queue is empty", async () => {
