@@ -44,8 +44,8 @@ contract TokenFactory is ITokenParameters {
         _homeChainNameLength = length;
     }
 
-    /// @notice The name of the chain where the native tokens of this factory live. The mediator adds it to the name of
-    /// each copy. It is set in the constructor and nothing changes it.
+    /// @notice The name of the chain where the native tokens of this factory live. `deploy` adds it to the name of
+    /// each copy, so a copy reads "<name> from <home chain>". It is set in the constructor and nothing changes it.
     function homeChainName() external view returns (string memory) {
         return _homeChainName();
     }

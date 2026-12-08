@@ -40,7 +40,8 @@ library BoundScheduleLib {
     }
 
     /// @notice The share of the bound for a token now, in basis points, or `UNCAPPED_SHARE_BPS` while
-    /// the token is young. A token never relayed (`firstSeen` zero) reads as very old here; every relay marks the token first, so a release never sees zero (`TokenMediator.currentShareBps` reads such a token as uncapped).
+    /// the token is young. A token never relayed (`firstSeen` zero) reads as very old here; every relay marks the
+    /// token first, so a release never sees zero (`TokenMediator.currentShareBps` reads such a token as uncapped).
     /// @param record The `TokenBound` record of the token, in the storage of the mediator.
     /// @param windowSeconds The length of a window, in seconds.
     /// @param floorBps The lowest share the mediator allows, in basis points (`boundShareBps`).
