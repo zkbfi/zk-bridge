@@ -703,13 +703,22 @@ export {
 } from "./queue.js";
 export {
   MAXIMUM_PLAN_WINDOWS,
-  estimateWindowAllowance,
   planTransfer,
   releasableNow,
   type PlanPiece,
   type SplitPlan,
   type TransferPlan,
   type TransferPlanInput,
-  type WindowAllowance,
-  type WindowAllowanceInput,
 } from "./transfer-plan.js";
+export {
+  ageWindowsAt,
+  flatShareAllowance,
+  scheduledShareBps,
+  scheduledWindowAllowance,
+  shareAt,
+  UNCAPPED_SHARE_BPS,
+  UNCAPPED_WINDOW_ALLOWANCE,
+  windowsToClear,
+  type WindowAllowance,
+  type WindowsToClearInput,
+} from "./share-schedule.js";

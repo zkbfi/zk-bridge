@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { estimateWindowAllowance, MAXIMUM_PLAN_WINDOWS, planTransfer, releasableNow, type TransferPlanInput, type WindowAllowanceInput } from "../src/transfer-plan.js";
+import { flatShareAllowance } from "../src/share-schedule.js";
+import { MAXIMUM_PLAN_WINDOWS, planTransfer, releasableNow, type TransferPlanInput } from "../src/transfer-plan.js";
 
 const UINT256_MAXIMUM = 2n ** 256n - 1n;
 const input = (patch: Partial<TransferPlanInput>): TransferPlanInput => ({
@@ -24,13 +25,13 @@ describe("releasableNow", () => {
   });
 });
 
-describe("estimateWindowAllowance", () => {
+describe("flatShareAllowance", () => {
   it("is the share of the base, rounded up to the next base unit", () => {
-    expect(estimateWindowAllowance({ windowsAhead: 1, base: 1_000_001n, shareBps: 1_000n })).toBe(100_001n);
+    expect(flatShareAllowance({ base: 1_000_001n, shareBps: 1_000n })).toBe(100_001n);
   });
 
   it("is zero when the base is zero", () => {
-    expect(estimateWindowAllowance({ windowsAhead: 1, base: 0n, shareBps: 1_000n })).toBe(0n);
+    expect(flatShareAllowance({ base: 0n, shareBps: 1_000n })).toBe(0n);
   });
 });
 
@@ -158,9 +159,9 @@ describe("planTransfer", () => {
   });
 
   it("asks the window allowance for each future window, and uses its numbers in place of the estimate", () => {
-    const windowAllowance = vi.fn((window: { readonly windowsAhead: number }) => (window.windowsAhead === 1 ? 50n : 0n));
+    const windowAllowance = vi.fn((windowsAhead: number, _paidBefore: bigint) => (windowsAhead === 1 ? 50n : 0n));
     const plan = planTransfer(input({ amount: 120n, allowanceNow: 0n, base: 7n, shareBps: 3n, windowAllowance }));
-    expect(windowAllowance).toHaveBeenCalledWith({ windowsAhead: 1, base: 7n, shareBps: 3n });
+    expect(windowAllowance).toHaveBeenCalledWith(1, 0n);
     // The window after today allows 50, then nothing: 70 is never paid, so no pieces are listed for a plan that cannot finish.
     expect(plan?.split.pace).toBe("too-long");
     expect(plan?.split.pieces).toEqual([]);
@@ -168,9 +169,9 @@ describe("planTransfer", () => {
   });
 
   it("never looks past the maximum number of windows", () => {
-    const windowAllowance = vi.fn((_window: WindowAllowanceInput) => 1n);
+    const windowAllowance = vi.fn((_windowsAhead: number, _paidBefore: bigint) => 1n);
     planTransfer(input({ amount: 10n ** 9n, allowanceNow: 0n, windowAllowance }));
-    const largest = Math.max(...windowAllowance.mock.calls.map((call) => call[0].windowsAhead));
+    const largest = Math.max(...windowAllowance.mock.calls.map((call) => call[0]));
     expect(largest).toBe(MAXIMUM_PLAN_WINDOWS);
   });
 });

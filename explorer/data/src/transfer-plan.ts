@@ -1,3 +1,4 @@
+import { flatShareAllowance, windowsToClear, type WindowAllowance } from "./share-schedule.js";
 /**
  * The transfer planner: how a transfer that is larger than the destination can release now can be sent. The forgery bound
  * (docs/decisions/2026-11-25-forgery-bound-design.md) lets out a fixed share of a token per window. A release that is larger
@@ -12,39 +13,21 @@
  * that share is found.
  */
 
-const WHOLE_BPS = 10_000n;
-
 /**
  * The most windows the planner looks ahead. A plan that needs more is reported as too long to give, and no pieces are
  * listed for it. With a one day window this is about ten years.
  */
 export const MAXIMUM_PLAN_WINDOWS = 3_650;
 
-/** What a {@link WindowAllowance} is told about a future window. */
-export type WindowAllowanceInput = {
-  /** How many windows come after the current one: 1 is the next window. */
-  readonly windowsAhead: number;
-  /** The base of the bound now: `mediatorBalance` of a native token, `totalSupply` of a bridged copy. */
-  readonly base: bigint;
-  /** `boundShareBps()`: the share of the base that one window lets out, in basis points (1000 is 10%). */
-  readonly shareBps: bigint;
-};
+export type { WindowAllowance } from "./share-schedule.js";
 
 /**
- * The amount (in base units of the token) that a future window allows. The default is {@link estimateWindowAllowance}. A
- * per-token schedule replaces it by passing its own function to {@link planTransfer}.
- */
-export type WindowAllowance = (input: WindowAllowanceInput) => bigint;
-
-/**
- * The estimate used until a schedule exists: each window after the current one allows `shareBps` of the base, rounded up.
- * The chain views give what is left in the current window (`allowanceRemaining`), not its full size, so the current window
- * is never estimated this way: the planner uses the live `allowanceRemaining` for it. The base is taken as it is now, which
- * is an estimate for a native token, whose base falls with each release.
+ * The allowance of every future window at one flat share of the base. It is the default until a schedule is passed to
+ * {@link planTransfer}, and it ignores the age of the token.
  *
- * @param input The window and the bound.
+ * @param input The base and the share, in basis points.
  */
-export const estimateWindowAllowance: WindowAllowance = ({ base, shareBps }) => (base * shareBps + WHOLE_BPS - 1n) / WHOLE_BPS;
+const flatWindowAllowance = (input: { readonly base: bigint; readonly shareBps: bigint }): WindowAllowance => () => flatShareAllowance(input);
 
 /**
  * The amount that can arrive now as one release. While any queue of the token waits, a new release queues whole behind it
@@ -125,26 +108,6 @@ export type TransferPlanInput = {
 };
 
 /**
- * How many windows after today the whole queue plus `owed` takes to be paid: the first window whose allowance covers what
- * is left. Null when no window within {@link MAXIMUM_PLAN_WINDOWS} covers it.
- *
- * @param owed What is owed in total, in base units.
- * @param allowanceNow The current window's remaining allowance.
- * @param windowAllowance The allowance of a future window.
- * @param base The base of the bound (passed to the allowance function).
- * @param shareBps The share of the bound (passed to the allowance function).
- */
-const windowsToDrain = (owed: bigint, input: Pick<TransferPlanInput, "allowanceNow" | "base" | "shareBps"> & { readonly windowAllowance: WindowAllowance }): number | null => {
-  let left = owed;
-  for (let windowsAhead = 0; windowsAhead <= MAXIMUM_PLAN_WINDOWS; windowsAhead += 1) {
-    const allowance = windowsAhead === 0 ? input.allowanceNow : input.windowAllowance({ windowsAhead, base: input.base, shareBps: input.shareBps });
-    left -= allowance;
-    if (left <= 0n) return windowsAhead;
-  }
-  return null;
-};
-
-/**
  * The split of the amount into pieces, one per window. The queue ahead is paid first in each window. A piece is sent only
  * once no queue waits, so it takes what is left of a window after the queue is paid, up to the rest of the amount. A window
  * that still owes queue, or that pays the queue and leaves nothing, sends no piece. So the pieces start in the window that
@@ -152,14 +115,15 @@ const windowsToDrain = (owed: bigint, input: Pick<TransferPlanInput, "allowanceN
  *
  * @param input The amounts, the bound and the future-window allowance.
  */
-const splitAmount = (input: Required<Pick<TransferPlanInput, "amount" | "allowanceNow" | "queuedAhead" | "base" | "shareBps" | "windowAllowance">>): SplitPlan => {
+const splitAmount = (input: Required<Pick<TransferPlanInput, "amount" | "allowanceNow" | "queuedAhead" | "windowAllowance">>): SplitPlan => {
   const pieces: PlanPiece[] = [];
   let lastDayOffset = 0;
   let remaining = input.amount;
   let queueLeft = input.queuedAhead;
   let futureRoomSeen = false;
   for (let windowsAhead = 0; windowsAhead <= MAXIMUM_PLAN_WINDOWS && remaining > 0n; windowsAhead += 1) {
-    const allowance = windowsAhead === 0 ? input.allowanceNow : input.windowAllowance({ windowsAhead, base: input.base, shareBps: input.shareBps });
+    const paidBefore = input.queuedAhead - queueLeft + (input.amount - remaining);
+    const allowance = windowsAhead === 0 ? input.allowanceNow : input.windowAllowance(windowsAhead, paidBefore);
     const paidAhead = queueLeft < allowance ? queueLeft : allowance;
     queueLeft -= paidAhead;
     const room = allowance - paidAhead;
@@ -183,11 +147,16 @@ const splitAmount = (input: Required<Pick<TransferPlanInput, "amount" | "allowan
  */
 export const planTransfer = (input: TransferPlanInput): TransferPlan | null => {
   if (input.amount <= 0n || input.shareBps === 0n) return null;
-  const windowAllowance = input.windowAllowance ?? estimateWindowAllowance;
+  const windowAllowance = input.windowAllowance ?? flatWindowAllowance({ base: input.base, shareBps: input.shareBps });
   const arrivesNow = releasableNow({ allowanceNow: input.allowanceNow, queuedAhead: input.queuedAhead });
   if (input.amount <= arrivesNow) return null;
   const queuedRest = input.amount - arrivesNow;
-  const windowsToPaidInFull = windowsToDrain(input.queuedAhead + input.amount, { allowanceNow: input.allowanceNow, base: input.base, shareBps: input.shareBps, windowAllowance });
-  const split = splitAmount({ amount: input.amount, allowanceNow: input.allowanceNow, queuedAhead: input.queuedAhead, base: input.base, shareBps: input.shareBps, windowAllowance });
+  const windowsToPaidInFull = windowsToClear({
+    owed: input.queuedAhead + input.amount,
+    allowanceNow: input.allowanceNow,
+    windowAllowance,
+    maximumWindows: MAXIMUM_PLAN_WINDOWS,
+  });
+  const split = splitAmount({ amount: input.amount, allowanceNow: input.allowanceNow, queuedAhead: input.queuedAhead, windowAllowance });
   return { amount: input.amount, arrivesNow, queuedRest, queuedAhead: input.queuedAhead, windowsToPaidInFull, split };
 };
