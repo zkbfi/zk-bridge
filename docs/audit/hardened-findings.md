@@ -129,3 +129,14 @@ Found by a review of the forgery bound (branch `worktree-agent-a10c0a929d763bdf5
 - **Gas** (`--isolate`, before → after): a later lock 78,662 → 84,278; a token's first lock 130,013 → 152,729; an unlock 145,212 → 150,027; a copy mint 104,962 → 117,656; a mint with a callback 232,678 → 245,372. `MediatorPayloads` runtime 8,982 → 9,399 bytes, under the creation budget of 9,437.
 
 **Residual.** An attacker who locks `X` at least one full window ahead raises that window's take to `s × (P + X)`; with `X ≥ P × (1 - s) / s` one forgery takes the whole honest pool in one window. The lock is on chain for one to two windows first. Forged copy mints compound across windows. See `known-issues.md` 1.3. (Narrowed on 2026-12-05 by the owner's decision of 2026-12-04, item 2: an inflow now counts only once it is 7 full windows old, so the capital must sit in the pool for 7 full windows before it raises any take; with one window ahead the windows after the lock pay a forgery at most the share of the honest pool left.)
+
+### Amendment 2026-12-07: the forger's take by phase
+
+The forger's take depends on the age of the token (per-token schedule, design file amendment of 2026-12-07). Each phase has tests in `test/hardened/ForgedMessageMutants.t.sol`, one set per mutant: B1 (no emitter check), B2 (no trie hash link), and B3 (no block hash position rule).
+
+- **Before day 30 (uncapped).** The forger takes the whole record. This is an accepted residual: `test_B1_phaseBeforeDay30_theForgeryTakesTheWholeRecordAsAcceptedResidual`, and the B2 and B3 counterparts.
+- **Day 30 to 89 (25%).** The forger takes one quarter: `test_B1_phase25Percent_theForgeryTakesAQuarter`, and the B2 and B3 counterparts.
+- **The step at 20% (day 210 by the schedule in `BoundScheduleLib.sol`).** The forger takes one fifth: `test_B1_phase20Percent_theForgeryTakesAFifth`, and the B2 and B3 counterparts.
+- **The floor at 10% (day 510).** The forger takes one tenth: `test_B2_phaseFloor_theForgeryTakesATenth` and `test_B3_phaseFloor_theForgeryTakesATenth`. The B1 mutant has no floor test.
+
+A forger still takes the phase share each window until users stop depositing. See `known-issues.md` 1.3 (the slow drain).

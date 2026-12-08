@@ -66,3 +66,33 @@ Not now: Option D (anchor delay plus a halt on conflicting light-client updates)
 3. Dapp and explorer: show the queue.
 4. Push `main`, redeploy the testnet route with the bound, and run it for at least two weeks before the audit freeze.
 5. Known-issues 1.3: status line updated, residual list updated after item 2.
+
+## Amendment 2026-12-07: per-token schedule
+
+Recorded 2026-12-07. The schedule is built in commit `f9e5709e` (design: [`2026-11-25-forgery-bound-design.md`](2026-11-25-forgery-bound-design.md), "Amendment 2026-12-07: per-token schedule"). Not audited, not deployed.
+
+### The owner's words
+
+Owner, 2026-12-07, verbatim:
+
+- "the reason i do not like this solution is because one could poison a particular token by only allowing it to grow at 10%"
+- "perhaps caps should only be applied a week or 2 after launch? and then a higher cap later? so, for each token, it starts out uncapped, after a week, it reduces down to 25% changes, after a month, 10%?"
+- "and i prefer something like capping that amount in a day. not a week"
+- "zero cap for the first 30 days. then 30-90d is 25% cap, then after that, a reduction of 5% every 90d until 10% is reached"
+- "or, maybe even better, reduce it by 1% every 30d"
+- "go with option 2, have the runner do it"
+- "we will have to write a helper then, for anyone who wishes to bridge a single large bridge (help them break it up over time)"
+- "yes build the planner, cap both sides"
+
+Asked whether small transfers may use a reserved lane, the owner answered: "No, keep strict line order"
+
+Asked whether a timestamp must travel in the message so that both clocks start together, the owner wrote: "i think because it is timestamp based, that it also requires that we have the timestamp somewhere either in the derived data or in the message itself? that way we can start the timer at the same point?"
+
+### Decisions
+
+1. **Schedule by age.** Uncapped for the first 30 days. 25% from day 30 to day 89. From day 90, 24%, falling one point every 30 days to 10% at day 510. The reading of the steps is in the design file. The owner has not confirmed the reading.
+2. **The runner pays the queue.** The runner calls `releaseQueued` for each token with a waiting queue, once each window, so that no user has to press a button. This is option 2 of the owner's choice above. Its gas counts as unpaid spend against the daily cap (`docs/bots.md`).
+3. **The planner.** The bridge screen offers two choices: send the whole amount at once, or split it over time. The planner never blocks a send. It serves anyone who bridges a large amount.
+4. **Cap both sides.** Unlocks on the native side and mints of copies both follow the schedule.
+5. **Strict line order.** No reserved lane for small transfers. A new release queues behind any queue that waits.
+6. **Separate clocks.** Each side counts age from its own first relay. The copy side's clock lags by the first delivery's delay. A synchronized clock is possible: take the source block time from the header that the bridge already checks, and cap it at the destination's time. That option costs an interface change and contract space. Recommendation: keep separate clocks. The owner has not asked to change this.
