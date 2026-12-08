@@ -197,7 +197,7 @@ From day 90 the share falls one point for each whole 30 days after day 90.
 
 ### The reading of the 1-point steps
 
-The owner wrote "30-90d is 25% cap, then after that, a reduction of 5% every 90d until 10% is reached", then "or, maybe even better, reduce it by 1% every 30d". The build reads this as: 25% until day 90, then 24% at day 90, falling one point every 30 days, so 10% at day 510. The other reading holds 25% until day 120 and reaches 10% at day 540. That reading changes two constants (`STEP_START_WINDOW` and `STEP_START_BPS`) and no logic. The owner has not chosen between them.
+The owner wrote "30-90d is 25% cap, then after that, a reduction of 5% every 90d until 10% is reached", then "or, maybe even better, reduce it by 1% every 30d". The build reads this as: 25% until day 90, then 24% at day 90, falling one point every 30 days, so 10% at day 510. The other reading starts the steps right after day 30: 25% from day 30, 24% from day 60, and 10% at day 480. That reading changes one constant (`STEP_START_WINDOW`, 90 to 60) and no logic. The owner was told of both on 2026-12-07 and has not asked for the other one.
 
 ### Factory naming
 
