@@ -58,12 +58,22 @@ BRIDGE=$(at "$MEDIATOR" 'bridgeContract()(address)')
 FACTORY=$(at "$MEDIATOR" 'tokenFactory()(address)')
 REMOTE_MEDIATOR=$(at "$REMOTE_NEW" 'bridge()(address)' "$REMOTE_RPC")
 REMOTE_BRIDGE=$(at "$REMOTE_MEDIATOR" 'bridgeContract()(address)' "$REMOTE_RPC")
-for pair in "mediator $MEDIATOR $OLD_MEDIATOR" "bridge $BRIDGE $OLD_BRIDGE" "factory $FACTORY $OLD_FACTORY"; do
+for pair in "mediator $MEDIATOR $OLD_MEDIATOR" "factory $FACTORY $OLD_FACTORY"; do
   set -- $pair
   [[ "$2" != "$3" ]] || fail "the new $1 is the old one ($2)"
   has_code "$2" "$RPC" "new $1"
 done
-echo "new bridge $BRIDGE, mediator $MEDIATOR, factory $FACTORY"
+# A kept bridge (REDEPLOY_MODE=mediator) is the old bridge itself. That is allowed only when the run said so, so a
+# layers run that reused the bridge by mistake still fails.
+BRIDGE_KEPT=false
+if [[ "$BRIDGE" == "$OLD_BRIDGE" ]]; then
+  [[ "${EXPECT_BRIDGE_KEPT:-}" == 1 ]] || fail "the new bridge is the old one ($BRIDGE): set EXPECT_BRIDGE_KEPT=1 if the bridge is kept on purpose"
+  BRIDGE_KEPT=true
+  echo "note the bridge is kept: the new mediator runs over the bridge of the old mediator"
+else
+  has_code "$BRIDGE" "$RPC" "new bridge"
+fi
+echo "bridge $BRIDGE, mediator $MEDIATOR, factory $FACTORY"
 
 # Router
 for getter in 'wNative()(address)' 'rewardAddress()(address)' 'failedDeliveryAddress()(address)'; do
@@ -147,16 +157,21 @@ done
 # 2. A relay through the new mediator.
 AMOUNT=10000000000000000
 send "$FUNDER" "$TOKEN" 'approve(address,uint256)' "$MEDIATOR" 1000000000000000000
-if out=$(cast call --from "$FUNDER" "$MEDIATOR" 'relayTokens(address,address,uint256)' "$TOKEN" "$RECIPIENT" "$AMOUNT" --rpc-url "$RPC" 2>&1); then
-  fail "a relay through the new mediator passed while its bridge is locked"
-fi
-[[ "$out" == *"$(cast sig 'DepositsNotOpen()')"* || "$out" == *DepositsNotOpen* ]] || fail "the locked relay failed with something else: $out"
-echo "ok   relay refused while the new bridge is locked (DepositsNotOpen)"
 # Slot 0 packs `_nonce` (uint64, bytes 0 to 7) and `depositsOpen` (byte 8). The words are 256 bit, so python does the
 # arithmetic.
 word() { python3 -I -c "import sys; print($1)" "$(cast storage "$BRIDGE" 0 --rpc-url "$RPC")"; }
-cast rpc anvil_setStorageAt "$BRIDGE" 0x0 "$(word '"0x%064x" % (int(sys.argv[1], 16) | (1 << 64))')" --rpc-url "$RPC" >/dev/null
-same "bridge.depositsOpen (set on the fork)" "true" "$(at "$BRIDGE" 'depositsOpen()(bool)')"
+if [[ "$BRIDGE_KEPT" == true ]]; then
+  # The kept bridge is open already (the runner opened it on the old route), so a relay is not refused.
+  same "bridge.depositsOpen (kept bridge, open)" "true" "$(at "$BRIDGE" 'depositsOpen()(bool)')"
+else
+  if out=$(cast call --from "$FUNDER" "$MEDIATOR" 'relayTokens(address,address,uint256)' "$TOKEN" "$RECIPIENT" "$AMOUNT" --rpc-url "$RPC" 2>&1); then
+    fail "a relay through the new mediator passed while its bridge is locked"
+  fi
+  [[ "$out" == *"$(cast sig 'DepositsNotOpen()')"* || "$out" == *DepositsNotOpen* ]] || fail "the locked relay failed with something else: $out"
+  echo "ok   relay refused while the new bridge is locked (DepositsNotOpen)"
+  cast rpc anvil_setStorageAt "$BRIDGE" 0x0 "$(word '"0x%064x" % (int(sys.argv[1], 16) | (1 << 64))')" --rpc-url "$RPC" >/dev/null
+  same "bridge.depositsOpen (set on the fork)" "true" "$(at "$BRIDGE" 'depositsOpen()(bool)')"
+fi
 locked_before=$(balance "$MEDIATOR")
 nonce_before=$(word 'int(sys.argv[1], 16) & 0xffffffffffffffff')
 send "$FUNDER" "$MEDIATOR" 'relayTokens(address,address,uint256)' "$TOKEN" "$RECIPIENT" "$AMOUNT"
