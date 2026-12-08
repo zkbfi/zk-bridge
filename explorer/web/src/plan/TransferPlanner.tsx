@@ -42,13 +42,16 @@ export type TransferPlannerProps = {
  */
 const pieceText = (plan: StoredPlan, amount: string): string => formatUnits(BigInt(amount), plan.decimals);
 
+/** The look of both planner blocks: left-aligned, with a gap between the status, the choices and the details. */
+const PLANNER_BLOCK_STYLE = { textAlign: "left", display: "grid", gap: "0.5rem" } as const;
+
 /** The kept plan of a token: its next piece, the way to send it, and how to drop it. */
 const KeptPlan = ({ plan, storage, clock, onFillAmount, onChange }: { readonly plan: StoredPlan; readonly storage: PlanStorage | null; readonly clock: number; readonly onFillAmount: (text: string) => void; readonly onChange: () => void }) => {
   const next = nextPieceOf(plan, clock);
   const token = { symbol: plan.symbol, decimals: plan.decimals };
   const rows = pieceRows(plan.pieces.map((piece) => ({ dayOffset: piece.dayOffset, amount: BigInt(piece.amount) })), token, plan.windowSeconds);
   return (
-    <section className="zb-verdict" data-testid="plan-resume">
+    <section className="zb-verdict" style={PLANNER_BLOCK_STYLE} data-testid="plan-resume">
       <p>{resumeHeading(plan)}</p>
       <p>{dueLine(next, plan.windowSeconds)}</p>
       <ul>
@@ -149,7 +152,7 @@ export const TransferPlanner = (props: TransferPlannerProps) => {
     refresh();
   };
   return (
-    <section className="zb-verdict" style={{ textAlign: "left" }} data-testid="transfer-planner">
+    <section className="zb-verdict" style={PLANNER_BLOCK_STYLE} data-testid="transfer-planner">
       <p data-testid="planner-status">{planStatusLine({ destinationName: destination.name, token: sent, reading: queue, now: clock })}</p>
       <div role="group" aria-label="How to send this amount">
         <button type="button" className="zb-pill" aria-pressed={choice === "at-once"} data-testid="choice-at-once" onClick={() => setChoice("at-once")}>

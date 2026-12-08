@@ -76,6 +76,12 @@ describe("the transfer planner", () => {
     expect(view.container).toBeEmptyDOMElement();
   });
 
+  it("shows nothing for a young token, however large the amount: it has no limit to plan around", async () => {
+    const view = renderPlanner({ reading: reading({ shareBps: 0n, firstRelayAt: 0n }), amount: usdc(250) });
+    await settle(view.queue);
+    expect(view.container).toBeEmptyDOMElement();
+  });
+
   it("shows nothing when there is no amount, or the amount is zero", async () => {
     const none = renderPlanner({ reading: reading(), amount: null });
     await new Promise((resolve) => setTimeout(resolve, 50));
