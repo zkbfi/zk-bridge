@@ -72,6 +72,9 @@ proving policy. The **bot configuration** adds what only a bot needs. A sample i
 | `runner.maximumPrerequisiteSpendPerDayWei` | Required. The most wei that layout calls may cost in a rolling 24 hours. The runner keeps the spend in its state file, so a restart does not reset it. At the limit the runner sends no layout call until the window rolls. The example file uses 0.2 of the native coin. |
 | `runner.maximumUnrecoveredPrerequisiteLossWei` | Required. The loss at which the runner stops sending layout calls, over a rolling 24 hours. A loss is the layout spend on an item that was then not delivered. The example file uses 0.1 of the native coin. |
 | `runner.openDeposits` | Open the bridge on the destination chain while it is closed (see "Opening the bridges" below). Default `true`. |
+| `runner.queuedReleases.enabled` | Call `releaseQueued` on the destination mediator when a queue of the forgery bound would pay now (see "Queued releases" below). Default `true`. |
+| `runner.queuedReleases.maximumEntriesPerCall` | The most entries that one `releaseQueued` call pays. Default 5. |
+| `runner.queuedReleases.maximumGasPerCall` | The gas cap of one `releaseQueued` call, by chain id. A chain with no entry uses 6000000. A call above the cap pays fewer entries. |
 | `runner.prerequisiteLossRefusalSeconds` | After layout calls were paid for an item and the delivery did not follow, the runner does not try the item for this long. Default 1800. |
 
 A secret is a reference: `env:NAME`, `op://vault/item/field`, or `{ "source": "store", "name": "..." }`. A secret value in
@@ -373,6 +376,23 @@ entry for the block of the stored head before it asks a node (`proof_cache_hit`,
 cached answer against the state root of the header exactly as it verifies a live one: the cache is not trusted. An entry
 that does not verify is logged as `proof_cache_refused` and the prover asks the node as before. A head whose block was
 never prefetched (the runner was down at that epoch) still depends on the node's window; a later head is prefetched.
+
+### Queued releases
+
+The forgery bound holds back a release that exceeds the allowance of its window. The release waits in a queue on the destination mediator, and anyone may pay the queue with `releaseQueued(token, maxEntries)`. Such a release carries no relayer tip, so no one else has a reason to make the call. The runner makes it.
+
+Each sweep of a direction, after its deliveries, the runner:
+
+1. Lists the tokens that have waiting entries, from the indexer (`GET /api/queued-releases?chainId=...`).
+2. Reads each queue on the destination mediator: `queueLength`, `queueHead`, `allowanceRemaining`, the window from the timestamp of the latest block and `boundWindowSeconds`.
+3. Calls only when the call would pay something: an entry waits, the window allows a release of the token, and the runner has not called this queue in this window. A second call in the same window happens only when the last call paid as many entries as it asked for (the head moved by that count and entries still wait). A new window allows a call at once.
+4. Estimates the gas of the call with `eth_estimateGas`. A revert skips the queue. A gas estimate above `runner.queuedReleases.maximumGasPerCall` for the chain halves the entry count until the call fits; one entry above the cap skips the queue.
+5. Checks the daily cap of unpaid spend of the chain (`runner.maximumUnpaidSpendPerDayWei`). A call is unpaid spend. A chain with no cap sends no call.
+6. Sends the call from the runner's signer, waits for the receipt, and records the call in the `queuedReleases` list of the state file (by `chainId:token`, with the window and whether it stopped at its entry limit) and its cost in the `unpaidSpend` list.
+
+Logs: `queued_release_sent` (with the gas used and the cost), `queued_release_reverted`, `queued_release_skipped` (with the reason), `queued_release_idle` (debug, one line per queue the sweep did not call), `queued_release_failed`. A failure of the indexer listing is logged and the sweep sends nothing that pass. Set `runner.queuedReleases.enabled` to `false` to turn the sweep off.
+
+Known limit: the list of tokens comes from the indexer. A queue that the indexer has not yet indexed waits until it has.
 
 ## The traffic bot
 

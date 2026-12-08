@@ -37,6 +37,18 @@ export type PrerequisiteLossEntry = z.infer<typeof prerequisiteLossEntrySchema>;
 export type PrerequisiteAttempt = z.infer<typeof prerequisiteAttemptSchema>;
 
 /** The state of the runner for one pair and direction: the items that need no second look, and the rolling spend. */
+/**
+ * What the runner remembers of its last `releaseQueued` call on one queue. `windowIndex` is the window of that call, as
+ * text. `stoppedAtLimit` is true when the call paid exactly as many entries as it asked for and entries still wait.
+ */
+export const queuedReleaseRecordSchema = z.object({
+  windowIndex: z.string().regex(/^\d+$/, "must be a window index, as text"),
+  stoppedAtLimit: z.boolean(),
+});
+
+/** One `releaseQueued` call on a queue, as the state file keeps it. */
+export type QueuedReleaseRecord = z.infer<typeof queuedReleaseRecordSchema>;
+
 export const runnerStateSchema = z.object({
   schemaVersion: z.literal(1),
   /** Items that are delivered, by message identifier. The value is the transaction hash, or "elsewhere" when another runner delivered. */
@@ -71,6 +83,11 @@ export const runnerStateSchema = z.object({
    * A restart keeps it, so a restart does not cut the refusal window after a loss short.
    */
   retryAfter: z.record(z.string(), z.number().int().nonnegative()).default({}),
+  /**
+   * The last `releaseQueued` call of the runner on each queue, by `queuedReleaseKey`. A restart keeps it, so a restart
+   * does not make a second call in the same window. A state file from before this field existed parses with none.
+   */
+  queuedReleases: z.record(z.string(), queuedReleaseRecordSchema).default({}),
 });
 
 /** The state of the runner for one pair and direction. */
@@ -80,4 +97,4 @@ export type RunnerState = z.infer<typeof runnerStateSchema>;
 export type PrerequisiteBudgetState = Pick<RunnerState, "prerequisiteSpend" | "deliverySpend" | "prerequisiteLosses">;
 
 /** The state of a runner that has done nothing yet. */
-export const INITIAL_RUNNER_STATE: RunnerState = { schemaVersion: 1, finished: {}, prerequisiteSpend: [], deliverySpend: [], unpaidSpend: [], prerequisiteLosses: [], depositsOpen: false, prerequisiteAttempts: {}, retryAfter: {} };
+export const INITIAL_RUNNER_STATE: RunnerState = { schemaVersion: 1, finished: {}, prerequisiteSpend: [], deliverySpend: [], unpaidSpend: [], prerequisiteLosses: [], depositsOpen: false, prerequisiteAttempts: {}, retryAfter: {}, queuedReleases: {} };
