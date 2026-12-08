@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {TokenMediator} from "../../../src/hardened/mediator/TokenMediator.sol";
 import {ExactGasCall} from "../../../src/hardened/mediator/ExactGasCall.sol";
+import {BoundScheduleLib} from "../../../src/hardened/mediator/BoundScheduleLib.sol";
 import {DeliveryRouter} from "../../../src/hardened/mediator/DeliveryRouter.sol";
 import {ITokenMediator} from "../../../src/hardened/mediator/ITokenMediator.sol";
 import {IWETH} from "../../../src/hardened/mediator/IWETH.sol";
@@ -17,6 +18,13 @@ import {
     HookToken,
     TEST_CALLBACK_GAS
 } from "./utils/MediatorSupport.sol";
+
+/// @notice Exposes the schedule of the forgery bound (`BoundScheduleLib.scheduledShareBps`) to the tests.
+contract ScheduleHarness {
+    function shareAt(uint256 ageWindows, uint256 floorBps) external pure returns (uint256) {
+        return BoundScheduleLib.scheduledShareBps(ageWindows, floorBps);
+    }
+}
 
 /// @notice A receiver whose callback executes a pending message on the bridge of the mediator, so the release of that
 /// message would run inside the payout of a queued release.
@@ -58,6 +66,8 @@ contract QueuePayingReceiver {
 contract TokenMediatorBoundTest is MediatorFixture {
     uint256 internal constant SHARE_BPS = 1_000; // 10%
     uint256 internal constant WINDOW = 1 days;
+    /// @dev Old enough for the floor share (day 510 on the schedule), so the floor is the share in force.
+    uint256 internal constant SEED_AGE_WINDOWS = 511;
     /// @dev K of the decision of 2026-12-04: an inflow counts toward the base once it is 7 full windows old.
     uint256 internal constant MATURITY_WINDOWS = 7;
 
@@ -69,6 +79,24 @@ contract TokenMediatorBoundTest is MediatorFixture {
         tokenA.mint(alice, 1_000_000 ether);
         vm.prank(alice);
         tokenA.approve(address(mediatorA), type(uint256).max);
+        _seedAges();
+    }
+
+    /// @dev The schedule caps a token by its age from its first relay, so every token here starts 511 days old, at the
+    /// floor share of 10% that these tests assume. Both sides are seeded with one unit: the native token is locked and
+    /// released back, the copy is minted and burned back, so the balances the tests see are unchanged.
+    function _seedAges() private {
+        uint256 start = block.timestamp;
+        _lockNow(1);
+        _mint(address(tokenA), alice, 1);
+        vm.warp(start + SEED_AGE_WINDOWS * WINDOW);
+        _release(address(tokenA), alice, 1);
+        address copy = mediatorB.bridgedTokenAddress(address(tokenA));
+        vm.startPrank(alice);
+        MockERC20(copy).approve(address(mediatorB), type(uint256).max);
+        mediatorB.relayTokens(copy, 1);
+        vm.stopPrank();
+        _nextWindow();
     }
 
     function _boundTerms() internal pure returns (TokenMediator.MediatorTerms memory terms) {
@@ -197,11 +225,15 @@ contract TokenMediatorBoundTest is MediatorFixture {
 
     function _denyToken(uint256 locked) internal returns (DenyListToken deny) {
         deny = new DenyListToken();
-        deny.mint(alice, locked);
+        deny.mint(alice, locked + 1);
         vm.startPrank(alice);
         deny.approve(address(mediatorA), type(uint256).max);
-        mediatorA.relayTokens(address(deny), alice, locked);
+        mediatorA.relayTokens(address(deny), alice, 1);
         vm.stopPrank();
+        vm.warp(block.timestamp + SEED_AGE_WINDOWS * WINDOW);
+        _release(address(deny), alice, 1);
+        vm.prank(alice);
+        mediatorA.relayTokens(address(deny), alice, locked);
         _mature();
     }
 
@@ -995,5 +1027,222 @@ contract TokenMediatorBoundTest is MediatorFixture {
         emit log_named_uint("plain release, opens the window", opening);
         emit log_named_uint("plain release, window open", open);
         emit log_named_uint("releaseQueued, one entry", payout);
+    }
+
+    // ---------------------------------------------------------------- schedule (decision of 2026-12-07)
+
+    /// @dev A new native token, alice's, approved on mediator A. Its age starts at its first lock in the test.
+    function _freshToken() private returns (address token) {
+        MockERC20 fresh = new MockERC20("Fresh", "FRS");
+        fresh.mint(alice, 1_000_000 ether);
+        vm.prank(alice);
+        fresh.approve(address(mediatorA), type(uint256).max);
+        return address(fresh);
+    }
+
+    function _lockOf(address token, uint256 value) private {
+        vm.prank(alice);
+        mediatorA.relayTokens(token, alice, value);
+    }
+
+    /// Claim: the share of a token by its age is the schedule of the amendment: uncapped below 30 windows, 25% from
+    /// 30, 24% from 90, one point less every 30 windows, the floor from 510. Shows: each boundary the owner named (29/30,
+    /// 89/90, 119/120, 479/480, 509/510) and far future. Matters: the cap of a token is what the decision says at each age.
+    function test_schedule_theShareAtEachBoundary() public {
+        ScheduleHarness harness = new ScheduleHarness();
+        assertEq(harness.shareAt(0, SHARE_BPS), 0, "day 0 uncapped");
+        assertEq(harness.shareAt(29, SHARE_BPS), 0, "day 29 uncapped");
+        assertEq(harness.shareAt(30, SHARE_BPS), 2_500, "day 30 starts at 25%");
+        assertEq(harness.shareAt(89, SHARE_BPS), 2_500, "day 89 still 25%");
+        assertEq(harness.shareAt(90, SHARE_BPS), 2_400, "day 90 starts at 24%");
+        assertEq(harness.shareAt(119, SHARE_BPS), 2_400, "day 119 still 24%");
+        assertEq(harness.shareAt(120, SHARE_BPS), 2_300, "day 120 is 23%");
+        assertEq(harness.shareAt(479, SHARE_BPS), 1_200, "day 479 is 12%");
+        assertEq(harness.shareAt(480, SHARE_BPS), 1_100, "day 480 is 11%");
+        assertEq(harness.shareAt(509, SHARE_BPS), 1_100, "day 509 still 11%");
+        assertEq(harness.shareAt(510, SHARE_BPS), 1_000, "day 510 reaches the 10% floor");
+        assertEq(harness.shareAt(5_000, SHARE_BPS), 1_000, "far future stays at the floor");
+    }
+
+    /// Claim: the floor of the mediator is the lowest share, whatever the phase. Shows: a floor of 20% lifts the far
+    /// future and the first capped phase, and a floor of 5% leaves the schedule's own floor of 10%. Matters:
+    /// `boundShareBps` is the final floor, so a test chain with another floor keeps a schedule that never goes below it.
+    function test_schedule_theFloorIsTheLowestShare() public {
+        ScheduleHarness harness = new ScheduleHarness();
+        assertEq(harness.shareAt(600, 2_000), 2_000, "the floor lifts the far future");
+        assertEq(harness.shareAt(40, 2_600), 2_600, "the floor lifts the first capped phase");
+        assertEq(harness.shareAt(600, 500), 1_000, "a lower floor leaves the schedule's own 10% floor");
+    }
+
+    /// Claim: a native token's allowance follows its age from its first relay. Shows: a 10,000 lock, then the view of
+    /// the allowance at each boundary. Matters: the phase a token is in is read from its first relay, not from the clock.
+    function test_schedule_nativeAllowanceFollowsTheAgeFromTheFirstRelay() public {
+        address token = _freshToken();
+        uint256 start = block.timestamp;
+        _lockOf(token, 10_000 ether);
+        vm.warp(start + 29 * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(token), type(uint256).max, "day 29 is uncapped");
+        vm.warp(start + 30 * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(token), 2_500 ether, "day 30: 25%");
+        vm.warp(start + 89 * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(token), 2_500 ether, "day 89: 25%");
+        vm.warp(start + 90 * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(token), 2_400 ether, "day 90: 24%");
+        vm.warp(start + 120 * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(token), 2_300 ether, "day 120: 23%");
+        vm.warp(start + 510 * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(token), 1_000 ether, "day 510: 10%");
+        vm.warp(start + 5_000 * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(token), 1_000 ether, "far future: 10%");
+    }
+
+    /// Claim: in the uncapped days a release pays at once, whole, and nothing queues. Shows: 10,000 locked on day 0 and
+    /// released whole on day 29. This is the residual of the decision: a false release of a young token is unbounded
+    /// for its first 30 days.
+    function test_schedule_aYoungNativeTokenPaysWholeAtOnce() public {
+        address token = _freshToken();
+        uint256 start = block.timestamp;
+        _lockOf(token, 10_000 ether);
+        vm.warp(start + 29 * WINDOW);
+        _release(token, bob, 10_000 ether);
+        assertEq(MockERC20(token).balanceOf(bob), 10_000 ether, "day 29 pays the whole record at once");
+        assertEq(mediatorA.queueLength(token), 0, "nothing queues while uncapped");
+        assertEq(mediatorA.mediatorBalance(token), 0, "the record is paid out");
+    }
+
+    /// Claim: the first relay sets the age once and nothing resets it, a native record emptied to zero included. Shows:
+    /// a token relayed on day 0, emptied on day 5, relayed again on day 40 is still aged 40 days, so its share is 25%
+    /// (a reset would make it uncapped). Matters: "first relay sets age once (never reset)".
+    function test_schedule_theFirstRelayIsNeverReset() public {
+        address token = _freshToken();
+        uint256 start = block.timestamp;
+        _lockOf(token, 10_000 ether);
+        vm.warp(start + 5 * WINDOW);
+        _release(token, bob, 10_000 ether);
+        assertEq(mediatorA.mediatorBalance(token), 0, "the record is empty");
+        vm.warp(start + 40 * WINDOW);
+        _lockOf(token, 10_000 ether);
+        vm.warp(start + 48 * WINDOW);
+        assertEq(mediatorA.allowanceRemaining(token), 2_500 ether, "aged 40 days at the lock: 25%, not uncapped");
+    }
+
+    /// Claim: a copy's age starts at its first counted mint, and a burn that leaves a supply does not reset it. Shows:
+    /// two holders mint on day 0, one burns on day 5, and on day 40 the supply of 1,000 has an allowance of 25% (250).
+    /// Matters: the copy side uses the same schedule, and burns do not reset the copy's age.
+    function test_schedule_aCopysAgeStartsAtItsFirstMintAndBurnsDoNotResetIt() public {
+        address native = _freshToken();
+        uint256 start = block.timestamp;
+        _mint(native, bob, 1_000 ether);
+        _mint(native, carol, 1_000 ether);
+        address copy = mediatorB.bridgedTokenAddress(native);
+        vm.warp(start + 5 * WINDOW);
+        vm.startPrank(bob);
+        MockERC20(copy).approve(address(mediatorB), type(uint256).max);
+        mediatorB.relayTokens(copy, 1_000 ether);
+        vm.stopPrank();
+        vm.warp(start + 40 * WINDOW);
+        assertEq(mediatorB.allowanceRemaining(copy), 250 ether, "aged 40 days: 25% of the supply of 1,000");
+    }
+
+    /// Claim: a queue made in the 25% phase is paid in line order when the share falls to 24%. Shows: 2,500 paid and
+    /// 7,500 queued on day 30; on day 90 the queue pays 24% of the 7,500 that the record still holds (1,800), and 5,700
+    /// remains. Matters: the queue carries across the phase boundary.
+    function test_schedule_aQueueCarriesAcrossThePhaseBoundary() public {
+        address token = _freshToken();
+        uint256 start = block.timestamp;
+        _lockOf(token, 10_000 ether);
+        vm.warp(start + 30 * WINDOW);
+        _release(token, bob, 10_000 ether);
+        assertEq(mediatorA.queuedTotal(token), 7_500 ether, "the rest queues");
+
+        vm.warp(start + 90 * WINDOW);
+        mediatorA.releaseQueued(token, 10);
+        assertEq(mediatorA.queuedTotal(token), 5_700 ether, "day 90 pays 1,800 of the queue; 5,700 still owed");
+    }
+
+    // ---------------------------------------------------------------- the views of the schedule
+
+    /// Claim: a token that was never relayed has no first relay and reads as uncapped. Shows: `firstRelayAt` is zero and
+    /// `currentShareBps` is zero (uncapped) for a fresh address. Matters: a view that reads a stranger's token as capped
+    /// would mislead the explorer, and the first relay of a token is what starts its age.
+    function test_views_aNeverRelayedTokenHasNoFirstRelayAndIsUncapped() public {
+        address stranger = makeAddr("never relayed");
+        assertEq(mediatorA.firstRelayAt(stranger), 0, "no first relay");
+        assertEq(mediatorA.currentShareBps(stranger), 0, "uncapped");
+    }
+
+    /// Claim: `firstRelayAt` is the time of the first lock, and later locks do not move it. Shows: a lock at day 0 and a
+    /// lock at day 20 give the time of day 0. Matters: the age of a token counts from its first relay, and only from it.
+    function test_views_firstRelayAtIsTheFirstLockAndLaterLocksDoNotMoveIt() public {
+        address token = _freshToken();
+        uint256 start = block.timestamp;
+        _lockOf(token, 1_000 ether);
+        assertEq(mediatorA.firstRelayAt(token), start, "the first lock");
+        vm.warp(start + 20 * WINDOW);
+        _lockOf(token, 1_000 ether);
+        assertEq(mediatorA.firstRelayAt(token), start, "a later lock keeps the first");
+    }
+
+    /// Claim: a copy's first relay is its first mint, and a later mint does not move it. Shows: a copy first minted at
+    /// day 0 has `firstRelayAt` of day 0, and a second mint on day 5 does not move it. Matters: the copy side starts its
+    /// age at its first counted mint, not at a later one.
+    function test_views_aCopysFirstRelayIsItsFirstMint() public {
+        address native = _freshToken();
+        uint256 start = block.timestamp;
+        _mint(native, bob, 1_000 ether);
+        address copy = mediatorB.bridgedTokenAddress(native);
+        assertEq(mediatorB.firstRelayAt(copy), start, "the first mint");
+        vm.warp(start + 5 * WINDOW);
+        _mint(native, carol, 1_000 ether);
+        assertEq(mediatorB.firstRelayAt(copy), start, "a later mint keeps the first");
+    }
+
+    /// Claim: `currentShareBps` follows the schedule by the age of the token, and reads uncapped while it is young. Shows:
+    /// 0 on day 0 and day 29, then 2,500 on day 30, 2,400 on day 90, and 1,000 on day 510. Matters: the explorer shows
+    /// the share that the mediator applies, so the view and the release must agree at every boundary.
+    function test_views_currentShareBpsFollowsTheScheduleByAge() public {
+        address token = _freshToken();
+        uint256 start = block.timestamp;
+        _lockOf(token, 1_000 ether);
+        assertEq(mediatorA.currentShareBps(token), 0, "day 0 uncapped");
+        vm.warp(start + 29 * WINDOW);
+        assertEq(mediatorA.currentShareBps(token), 0, "day 29 uncapped");
+        vm.warp(start + 30 * WINDOW);
+        assertEq(mediatorA.currentShareBps(token), 2_500, "day 30");
+        vm.warp(start + 90 * WINDOW);
+        assertEq(mediatorA.currentShareBps(token), 2_400, "day 90");
+        vm.warp(start + 510 * WINDOW);
+        assertEq(mediatorA.currentShareBps(token), 1_000, "day 510 is the floor");
+    }
+
+    /// Claim: `currentShareBps` of a copy is the same schedule, read from the copy's own first mint. Shows: a copy minted
+    /// on day 0 reads uncapped on day 0 and 2,500 on day 30. Matters: the copy side is capped by the same rule.
+    function test_views_currentShareBpsOfACopyUsesItsOwnFirstMint() public {
+        address native = _freshToken();
+        uint256 start = block.timestamp;
+        _mint(native, bob, 1_000 ether);
+        address copy = mediatorB.bridgedTokenAddress(native);
+        assertEq(mediatorB.currentShareBps(copy), 0, "day 0 uncapped");
+        vm.warp(start + 30 * WINDOW);
+        assertEq(mediatorB.currentShareBps(copy), 2_500, "day 30");
+    }
+
+    /// Claim: a burn that empties a copy does not reset its first relay. Shows: a copy minted on day 0, emptied on day 5,
+    /// still has `firstRelayAt` of day 0 and reads 2,500 on day 40 (a reset would read uncapped). Matters: the age of a
+    /// copy is its history, not its supply.
+    function test_views_aBurnToZeroDoesNotResetTheFirstRelayOfACopy() public {
+        address native = _freshToken();
+        uint256 start = block.timestamp;
+        _mint(native, bob, 1_000 ether);
+        address copy = mediatorB.bridgedTokenAddress(native);
+        vm.warp(start + 5 * WINDOW);
+        vm.startPrank(bob);
+        MockERC20(copy).approve(address(mediatorB), type(uint256).max);
+        mediatorB.relayTokens(copy, 1_000 ether);
+        vm.stopPrank();
+        assertEq(MockERC20(copy).totalSupply(), 0, "the copy is empty");
+        assertEq(mediatorB.firstRelayAt(copy), start, "the first relay stays");
+        vm.warp(start + 40 * WINDOW);
+        assertEq(mediatorB.currentShareBps(copy), 2_500, "aged 40 days after the burn to zero");
     }
 }

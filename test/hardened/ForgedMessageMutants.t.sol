@@ -41,6 +41,13 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     uint256 internal constant EXTRA = 200 ether;
     /// @dev The honest release that queues before the forgery: 150, of which the first window pays 120.
     uint256 internal constant HONEST = 150 ether;
+    /// @dev Ages of the token (in windows since its first relay) at which the forgery arrives, one per phase of the
+    /// schedule of 2026-12-07: before day 30 uncapped (the forgery lands at day 8, once the deposit matures), day 40 in the
+    /// 25% phase, day 210 at the 20% step, day 511 at the 10% floor. The floor is the default of the tests.
+    uint256 internal constant UNCAPPED_AGE_WINDOWS = 0;
+    uint256 internal constant QUARTER_AGE_WINDOWS = 40;
+    uint256 internal constant TWENTY_PERCENT_AGE_WINDOWS = 210;
+    uint256 internal constant FLOOR_AGE_WINDOWS = 511;
 
     MockERC20 internal token;
     LookalikeEmitter internal lookalike;
@@ -55,8 +62,9 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     // ---------------------------------------------------------------- helpers
 
     /// @dev A mutant on chain B with the same terms as the real destination bridge, and a token mediator that trusts it
-    /// and holds `LOCKED` tokens that alice locked on chain B (as if on their way to chain A).
-    function _mutantWithMediator(MutantMessageBridge.Mutation mutation)
+    /// and holds `LOCKED` tokens that alice locked on chain B (as if on their way to chain A). The token is `ageWindows`
+    /// old at the end of the set-up (its first relay is the lock), so the share in force is the one of that age.
+    function _mutantWithMediator(MutantMessageBridge.Mutation mutation, uint256 ageWindows)
         internal
         returns (MutantMessageBridge mutant, TokenMediator mediator)
     {
@@ -85,6 +93,7 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         mediator.relayTokens(address(token), alice, LOCKED);
         vm.stopPrank();
         assertEq(mediator.mediatorBalance(address(token)), LOCKED, "the mediator holds the locked tokens");
+        vm.warp(block.timestamp + ageWindows * BOUND_WINDOW);
         _matureDeposits();
     }
 
@@ -166,7 +175,7 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     /// of B1 and B2 with the same errors as the real bridge, and the graffiti position of B3 with `LayoutPositionInvalid`.
     /// Matters: so the acceptances below come from the one removed check, not from a difference in the harness.
     function test_B0_harness_unmutatedCopyDeliversHonestMessagesAndRefusesForgeries() public {
-        (MutantMessageBridge mutant, TokenMediator mediator) = _mutantWithMediator(MutantMessageBridge.Mutation.None);
+        (MutantMessageBridge mutant, TokenMediator mediator) = _mutantWithMediator(MutantMessageBridge.Mutation.None, FLOOR_AGE_WINDOWS);
 
         vm.chainId(CHAIN_A);
         vm.recordLogs();
@@ -220,7 +229,7 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     /// Real bridge: `WrongEmitter(remoteBridge, lookalike)`. Mutant: accepts, because the bridge tells the mediator the
     /// message came from the remote mediator on chain A; with the bound the forgery queues behind the honest release.
     function test_B1_withoutTheEmitterCheck_aLookalikeLogIsBoundedBehindAnHonestRelease() public {
-        (MutantMessageBridge mutant, TokenMediator mediator, bytes32 id) = _deliverB1(true);
+        (MutantMessageBridge mutant, TokenMediator mediator, bytes32 id) = _deliverB1(true, FLOOR_AGE_WINDOWS);
         assertTrue(mutant.delivered(id), "the mutant delivered the forged message");
         _assertBounded(mediator);
     }
@@ -229,18 +238,43 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     /// window (100, 10% of 1,000) and the other 900 waits in the queue; the mediator still holds 900. Matters: the take
     /// of a forgery in the first window is at most the allowance, whatever waits.
     function test_B1b_withoutTheEmitterCheck_withNoQueueTheForgeryTakesOneAllowance() public {
-        (, TokenMediator mediator,) = _deliverB1(false);
+        (, TokenMediator mediator,) = _deliverB1(false, FLOOR_AGE_WINDOWS);
         assertEq(token.balanceOf(attacker), 100 ether, "one allowance");
         assertEq(mediator.queuedTotal(address(token)), 900 ether, "the rest waits");
         assertEq(token.balanceOf(address(mediator)), 900 ether);
         assertEq(mediator.mediatorBalance(address(token)), 900 ether, "the record covers the queue");
     }
 
-    function _deliverB1(bool honestFirst)
+    /// Residual of the schedule, not a defence: before day 30 a young token is uncapped, so a forgery with no queue takes
+    /// the whole record of 1,000 in one call. Shows: the take is the whole record and nothing queues. Matters: this is
+    /// the accepted residual of the decision of 2026-12-07 (docs/audit/known-issues.md, 1.3).
+    function test_B1_phaseBeforeDay30_theForgeryTakesTheWholeRecordAsAcceptedResidual() public {
+        (, TokenMediator mediator,) = _deliverB1(false, UNCAPPED_AGE_WINDOWS);
+        assertEq(token.balanceOf(attacker), LOCKED, "uncapped: the whole record goes at once");
+        assertEq(mediator.queueLength(address(token)), 0, "nothing queues while uncapped");
+    }
+
+    /// Claim: in the 25% phase (day 30 to day 89) the forgery takes a quarter of the record in the first window. Shows:
+    /// 250 of 1,000 goes to the attacker and 750 waits. Matters: the take of a young token is 25%, not the whole record.
+    function test_B1_phase25Percent_theForgeryTakesAQuarter() public {
+        (, TokenMediator mediator,) = _deliverB1(false, QUARTER_AGE_WINDOWS);
+        assertEq(token.balanceOf(attacker), 250 ether, "25% of the record");
+        assertEq(mediator.queuedTotal(address(token)), 750 ether, "the rest waits");
+    }
+
+    /// Claim: at the 20% step (day 210) the forgery takes a fifth of the record in the first window. Shows: 200 of 1,000
+    /// goes to the attacker and 800 waits. Matters: the middle step of the schedule is applied, not the floor.
+    function test_B1_phase20Percent_theForgeryTakesAFifth() public {
+        (, TokenMediator mediator,) = _deliverB1(false, TWENTY_PERCENT_AGE_WINDOWS);
+        assertEq(token.balanceOf(attacker), 200 ether, "20% of the record");
+        assertEq(mediator.queuedTotal(address(token)), 800 ether, "the rest waits");
+    }
+
+    function _deliverB1(bool honestFirst, uint256 ageWindows)
         internal
         returns (MutantMessageBridge mutant, TokenMediator mediator, bytes32 id)
     {
-        (mutant, mediator) = _mutantWithMediator(MutantMessageBridge.Mutation.NoEmitterCheck);
+        (mutant, mediator) = _mutantWithMediator(MutantMessageBridge.Mutation.NoEmitterCheck, ageWindows);
         if (honestFirst) _queueHonestRelease(mutant, mediator);
         bytes memory encoded;
         (id, encoded) = _forgedRelease(77, mediator);
@@ -295,7 +329,7 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     /// Real bridge: `MerkleTrie: invalid large internal hash`. Mutant: accepts; with the bound the mediator queues the release behind the honest one (see `_assertBounded`).
     function test_B2_withoutTheTrieHashLink_anInventedReceiptIsBoundedBehindAnHonestRelease() public {
         (MutantMessageBridge mutant, TokenMediator mediator) =
-            _mutantWithMediator(MutantMessageBridge.Mutation.NoInnerTrieHashCheck);
+            _mutantWithMediator(MutantMessageBridge.Mutation.NoInnerTrieHashCheck, FLOOR_AGE_WINDOWS);
         _queueHonestRelease(mutant, mediator);
         (bytes32 id, bytes memory encoded) = _forgedRelease(78, mediator);
 
@@ -308,6 +342,34 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         mutant.executeMessage(proof);
         assertTrue(mutant.delivered(id), "the mutant delivered the forged message");
         _assertBounded(mediator);
+    }
+
+    /// @dev The take of the B2 forgery with no honest release queued, for a token of `ageWindows` windows.
+    function _b2Take(uint256 ageWindows) internal returns (uint256) {
+        (MutantMessageBridge mutant, TokenMediator mediator) =
+            _mutantWithMediator(MutantMessageBridge.Mutation.NoInnerTrieHashCheck, ageWindows);
+        (bytes32 id, bytes memory encoded) = _forgedRelease(78, mediator);
+        MessageBridge.MessageProof memory proof = _splicedReceiptProof(_targets(mutant), id, encoded);
+        vm.chainId(CHAIN_B);
+        mutant.executeMessage(proof);
+        return token.balanceOf(attacker);
+    }
+
+    /// Phase cases of B2 (no honest release queued): the take of the forgery at each phase of the schedule.
+    function test_B2_phaseBeforeDay30_theForgeryTakesTheWholeRecordAsAcceptedResidual() public {
+        assertEq(_b2Take(UNCAPPED_AGE_WINDOWS), LOCKED, "uncapped: the whole record, the accepted residual");
+    }
+
+    function test_B2_phase25Percent_theForgeryTakesAQuarter() public {
+        assertEq(_b2Take(QUARTER_AGE_WINDOWS), 250 ether, "25% of the record");
+    }
+
+    function test_B2_phase20Percent_theForgeryTakesAFifth() public {
+        assertEq(_b2Take(TWENTY_PERCENT_AGE_WINDOWS), 200 ether, "20% of the record");
+    }
+
+    function test_B2_phaseFloor_theForgeryTakesATenth() public {
+        assertEq(_b2Take(FLOOR_AGE_WINDOWS), 100 ether, "10% of the record");
     }
 
     // ---------------------------------------------------------------- B3: the block hash position rule
@@ -327,15 +389,10 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
     /// attacker.
     function test_B3_withoutTheBlockHashPositionRule_graffitiIsBoundedBehindAnHonestRelease() public {
         (MutantMessageBridge mutant, TokenMediator mediator) =
-            _mutantWithMediator(MutantMessageBridge.Mutation.NoBlockHashPositionRule);
+            _mutantWithMediator(MutantMessageBridge.Mutation.NoBlockHashPositionRule, FLOOR_AGE_WINDOWS);
         _queueHonestRelease(mutant, mediator);
         (bytes32 id, bytes memory encoded) = _forgedRelease(79, mediator);
-        ReceiptBuilder.Block memory forged = _blockAt3(
-            _successReceipt(_one(_requestLog(MessageFixtures.REMOTE_BRIDGE, id, encoded))),
-            ReceiptBuilder.transaction(2, "made-up transaction")
-        );
-        bytes memory forgedHeader = _executionHeaderRlp(forged.receiptsRoot, forged.transactionsRoot, 17);
-        GraffitiWorld memory world = _graffitiWorld(forgedHeader, forged, 3, 0);
+        GraffitiWorld memory world = _b3World(id, encoded);
 
         vm.expectRevert(abi.encodeWithSelector(BeaconProofVerifier.LayoutPositionInvalid.selector, GRAFFITI_GINDEX));
         bridge.addBlockHashLayout(GRAFFITI_GINDEX, world.graffitiBefore);
@@ -345,9 +402,7 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         _expectRefusal(world.proof, abi.encodeWithSelector(SSZ.BranchLengthMismatch.selector, 9, 4));
         assertFalse(bridge.messageCallStatus(id), "the real bridge delivered nothing");
 
-        mutant.addBlockRootsLayout(69, world.rootsEvidence);
-        mutant.addBlockHashLayoutWithoutPositionRule(GRAFFITI_GINDEX, world.graffitiBefore);
-        mutant.addBlockHashLayoutWithoutPositionRule(GRAFFITI_GINDEX, world.graffitiAfter);
+        _registerGraffitiOnMutant(mutant, world);
         BeaconProofVerifier.SlotRange[] memory rows = mutant.bodyLayouts();
         assertEq(rows.length, 1, "one body row");
         assertEq(rows[0].gindex, GRAFFITI_GINDEX, "the row points at graffiti");
@@ -356,5 +411,52 @@ contract ForgedMessageMutantsTest is ForgedMessageBase {
         mutant.executeMessage(world.proof);
         assertTrue(mutant.delivered(id), "the mutant delivered the forged message");
         _assertBounded(mediator);
+    }
+
+    /// @dev The graffiti forgery of B3 for the forged release `id`: the middle block carries the invented execution
+    /// header, and the proof is the one of that block.
+    function _b3World(bytes32 id, bytes memory encoded) internal returns (GraffitiWorld memory world) {
+        ReceiptBuilder.Block memory forged = _blockAt3(
+            _successReceipt(_one(_requestLog(MessageFixtures.REMOTE_BRIDGE, id, encoded))),
+            ReceiptBuilder.transaction(2, "made-up transaction")
+        );
+        bytes memory forgedHeader = _executionHeaderRlp(forged.receiptsRoot, forged.transactionsRoot, 17);
+        return _graffitiWorld(forgedHeader, forged, 3, 0);
+    }
+
+    /// @dev Gives the mutant the two stored blocks and the graffiti layout rows of the forgery (no position rule).
+    function _registerGraffitiOnMutant(MutantMessageBridge mutant, GraffitiWorld memory world) internal {
+        mutant.addBlockRootsLayout(69, world.rootsEvidence);
+        mutant.addBlockHashLayoutWithoutPositionRule(GRAFFITI_GINDEX, world.graffitiBefore);
+        mutant.addBlockHashLayoutWithoutPositionRule(GRAFFITI_GINDEX, world.graffitiAfter);
+    }
+
+    /// @dev The take of the B3 forgery with no honest release queued, for a token of `ageWindows` windows.
+    function _b3Take(uint256 ageWindows) internal returns (uint256) {
+        (MutantMessageBridge mutant, TokenMediator mediator) =
+            _mutantWithMediator(MutantMessageBridge.Mutation.NoBlockHashPositionRule, ageWindows);
+        (bytes32 id, bytes memory encoded) = _forgedRelease(79, mediator);
+        GraffitiWorld memory world = _b3World(id, encoded);
+        _registerGraffitiOnMutant(mutant, world);
+        vm.chainId(CHAIN_B);
+        mutant.executeMessage(world.proof);
+        return token.balanceOf(attacker);
+    }
+
+    /// Phase cases of B3 (no honest release queued): the take of the forgery at each phase of the schedule.
+    function test_B3_phaseBeforeDay30_theForgeryTakesTheWholeRecordAsAcceptedResidual() public {
+        assertEq(_b3Take(UNCAPPED_AGE_WINDOWS), LOCKED, "uncapped: the whole record, the accepted residual");
+    }
+
+    function test_B3_phase25Percent_theForgeryTakesAQuarter() public {
+        assertEq(_b3Take(QUARTER_AGE_WINDOWS), 250 ether, "25% of the record");
+    }
+
+    function test_B3_phase20Percent_theForgeryTakesAFifth() public {
+        assertEq(_b3Take(TWENTY_PERCENT_AGE_WINDOWS), 200 ether, "20% of the record");
+    }
+
+    function test_B3_phaseFloor_theForgeryTakesATenth() public {
+        assertEq(_b3Take(FLOOR_AGE_WINDOWS), 100 ether, "10% of the record");
     }
 }

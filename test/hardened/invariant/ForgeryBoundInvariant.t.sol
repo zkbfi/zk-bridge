@@ -4,13 +4,17 @@ pragma solidity ^0.8.24;
 import {StdInvariant} from "forge-std/StdInvariant.sol";
 import {Test} from "forge-std/Test.sol";
 import {TokenMediator} from "../../../src/hardened/mediator/TokenMediator.sol";
+import {BoundScheduleLib} from "../../../src/hardened/mediator/BoundScheduleLib.sol";
+import {UNCAPPED_SHARE_BPS} from "../../../src/hardened/mediator/MediatorPayloads.sol";
 import {MockERC20} from "../../mocks/MockERC20.sol";
 import {MediatorBuild} from "../utils/MediatorBuild.sol";
 import {MockAMB} from "../mediator/utils/MediatorSupport.sol";
 
 /// @notice Random locks, releases (plain and with a call), queue payouts, burns and time steps against one mediator
 /// with the forgery bound, for one native token (unlocks) and one bridged copy (mints). Every release goes to a fresh
-/// recipient, so what a recipient holds (plus what it burned) is what its release paid.
+/// recipient, so what a recipient holds (plus what it burned) is what its release paid. The share of each token follows
+/// the schedule by its age (`BoundScheduleLib`, amendment of 2026-12-07): the handler starts each token's age at its
+/// first relay, as the mediator does, and takes the share in force at the window's first counting action.
 /// @dev The model of the allowance is the handler's own, kept from its own books, not read from the mediator: what was
 /// locked and paid out of the native token, what was counted and burned of the copy, and the inflow of each window (the
 /// locks of the native token, the counts of the copy). The matured base of a window is what the books hold less the
@@ -32,6 +36,10 @@ contract ForgeryBoundHandler is Test {
 
     /// @dev The books and the model of one token.
     struct Model {
+        /// @dev `block.timestamp` of the first relay of the token (zero before it), as the mediator records it.
+        uint256 firstSeen;
+        /// @dev The share in force for the open window, from the age of the token (`UNCAPPED_SHARE_BPS`: no cap).
+        uint256 shareBps;
         mapping(uint256 window => uint256) inflow;
         /// @dev One plus the smallest one-window-lag base sampled in a window (zero: no sample).
         mapping(uint256 window => uint256) sampleMinPlusOne;
@@ -110,6 +118,7 @@ contract ForgeryBoundHandler is Test {
         token.mint(alice, amount);
         vm.prank(alice);
         mediator.relayTokens(address(token), alice, amount);
+        if (_nativeModel.firstSeen == 0) _nativeModel.firstSeen = block.timestamp;
         locked += amount;
         _nativeModel.inflow[_now()] += amount;
     }
@@ -147,6 +156,7 @@ contract ForgeryBoundHandler is Test {
             );
         _execute(call, 1_000_000 + copyRecipients.length);
         if (copy == address(0)) copy = mediator.bridgedTokenAddress(REMOTE_TOKEN);
+        if (_copyModel.firstSeen == 0) _copyModel.firstSeen = block.timestamp;
         _count(_copyModel, books, value + before - uncounted(copy), true);
     }
 
@@ -250,6 +260,7 @@ contract ForgeryBoundHandler is Test {
                 young += model.inflow[current - i];
             }
             model.base = booksBefore > young ? booksBefore - young : 0;
+            model.shareBps = _shareInForce(model.firstSeen);
             (model.literalMin, model.literalKnown) = _literalMin(model);
             model.empty = booksBefore == 0;
             model.counted = 0;
@@ -261,16 +272,24 @@ contract ForgeryBoundHandler is Test {
         }
         model.counted += counted;
         model.countingActions += 1;
+        if (model.shareBps == UNCAPPED_SHARE_BPS) return;
         if (isCopy && model.empty) {
             if (model.countingActions > 1) model.violated = true;
             return;
         }
         // The share of the base, plus one for the rounding up.
-        if (model.counted > model.base * SHARE_BPS / 10_000 + 1) model.violated = true;
+        if (model.counted > model.base * model.shareBps / 10_000 + 1) model.violated = true;
         // The owner's words: the share of the smallest matured base over the last 7 windows.
-        if (model.literalKnown && model.counted > model.literalMin * SHARE_BPS / 10_000 + 1) {
+        if (model.literalKnown && model.counted > model.literalMin * model.shareBps / 10_000 + 1) {
             model.literalViolated = true;
         }
+    }
+
+    /// @dev The share of the schedule for a token first relayed at `firstSeen`, at the time of this action. Ages count
+    /// whole windows from the first relay, as the mediator counts them (`BoundScheduleLib.shareBps`).
+    function _shareInForce(uint256 firstSeen) internal view returns (uint256) {
+        uint256 ageWindows = (block.timestamp - firstSeen) / WINDOW;
+        return BoundScheduleLib.scheduledShareBps(ageWindows, SHARE_BPS);
     }
 
     function _execute(bytes memory call, uint256 salt) internal {

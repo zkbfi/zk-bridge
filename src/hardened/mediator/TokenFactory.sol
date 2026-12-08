@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {BridgedToken} from "./BridgedToken.sol";
 import {ITokenParameters} from "./ITokenParameters.sol";
+import {COPY_NAME_CONNECTOR, COPY_SYMBOL_PREFIX} from "./MediatorPayloads.sol";
 
 /// @title TokenFactory
 /// @notice Deploys the bridged copies of native tokens at addresses that can be computed. Only the mediator may call
@@ -46,6 +47,10 @@ contract TokenFactory is ITokenParameters {
     /// @notice The name of the chain where the native tokens of this factory live. The mediator adds it to the name of
     /// each copy. It is set in the constructor and nothing changes it.
     function homeChainName() external view returns (string memory) {
+        return _homeChainName();
+    }
+
+    function _homeChainName() private view returns (string memory) {
         bytes memory name = abi.encodePacked(_homeChainNameWord);
         uint256 length = _homeChainNameLength;
         assembly ("memory-safe") {
@@ -54,23 +59,33 @@ contract TokenFactory is ITokenParameters {
         return string(name);
     }
 
-    /// @notice Deploys the copy of `nativeToken`. It reverts when the copy exists.
-    /// @dev This is the OmniBridge signature `deploy(string,string,uint8,uint256)` with one more argument. A
-    /// deterministic address needs the native token, and OmniBridge does not pass it. Its `chainId` argument is the
-    /// chain of the permit domain. Here `chainId` is the home chain of the native token, which is the other half of
-    /// the salt. The token reads `block.chainid` for its own permit domain.
-    /// @param name The name of the copy.
-    /// @param symbol The symbol of the copy.
+    /// @notice Deploys the copy of `nativeToken` with the names the mediator gives a copy: "<name> from <home chain>"
+    /// and "z<symbol>". An empty name takes the symbol, and an empty symbol takes the name. It reverts when the copy
+    /// exists. The mediator refuses a token with neither name nor symbol before it calls.
+    /// @dev The address is deterministic: the salt is `keccak256(abi.encode(chainId, nativeToken))`, so the name, the
+    /// symbol and the decimals stay out of it. `chainId` is the home chain of the native token, the other half of the
+    /// salt. The token reads `block.chainid` for its own permit domain. Only the mediator may call it.
+    /// @param name The name of the native token (may be empty).
+    /// @param symbol The symbol of the native token (may be empty).
     /// @param decimals The decimals of the copy.
     /// @param chainId The home chain of the native token.
     /// @param nativeToken The native token, on the home chain.
-    /// @return token The address of the copy.
-    function deploy(string calldata name, string calldata symbol, uint8 decimals, uint256 chainId, address nativeToken)
-        external
-        returns (address token)
-    {
+    /// @return token The address of the new copy (`predictAddress`).
+    function deploy(
+        string calldata name,
+        string calldata symbol,
+        uint8 decimals,
+        uint256 chainId,
+        address nativeToken
+    ) external returns (address token) {
         if (msg.sender != mediator) revert NotMediator(msg.sender);
-        _pending = Parameters(name, symbol, decimals);
+        string memory baseName = bytes(name).length == 0 ? symbol : name;
+        string memory baseSymbol = bytes(symbol).length == 0 ? name : symbol;
+        _pending = Parameters(
+            string.concat(baseName, COPY_NAME_CONNECTOR, _homeChainName()),
+            string.concat(COPY_SYMBOL_PREFIX, baseSymbol),
+            decimals
+        );
         token = address(new BridgedToken{salt: _salt(chainId, nativeToken)}());
         delete _pending;
     }
