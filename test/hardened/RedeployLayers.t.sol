@@ -184,6 +184,80 @@ contract RedeployLayersTest is WorldSupport {
     /// Claim: a router can be replaced alone. Shows: `deployRouter` puts a router for the running mediator at the
     /// deployer nonce, with the kept wrapped token, reward address and failed delivery address. Matters: layer 3 is
     /// swappable with no change to layers 1 and 2.
+    /// Claim: the `mediator` mode replaces the mediator layer and keeps the message bridge of each chain. Shows: four
+    /// creations per chain at the planned addresses, no new bridge (the new mediator names the running bridge, which
+    /// still names the running light clients), and a token relayed through the new mediator on chain A arrives through
+    /// the kept bridge on chain B at the new mediator. Matters: the bridge stays as it is, so nothing in flight on it
+    /// changes and no deposit gate reopens.
+    function test_theMediatorModeKeepsTheBridgeAndCarriesAToken() public {
+        RedeployLayers.ChainConfig memory chainA = _chain(uint64(CHAIN_A), NONCE_A, bridgeA, mediatorA, routerA);
+        RedeployLayers.ChainConfig memory chainB = _chain(uint64(CHAIN_B), NONCE_B, bridgeB, mediatorB, routerB);
+        vm.chainId(CHAIN_A);
+        RedeployLayers.Kept memory keptA = script.readKept(chainA);
+        vm.chainId(CHAIN_B);
+        RedeployLayers.Kept memory keptB = script.readKept(chainB);
+        RedeployLayers.PlannedMediator memory planA = script.planMediator(deployer, NONCE_A);
+        RedeployLayers.PlannedMediator memory planB = script.planMediator(deployer, NONCE_B);
+        assertEq(planA.router, vm.computeCreateAddress(deployer, NONCE_A + 3), "the router is the fourth creation");
+
+        vm.chainId(CHAIN_A);
+        vm.setNonce(deployer, uint64(NONCE_A));
+        script.deployMediatorLayers(deployer, chainA, keptA, planA, uint64(CHAIN_B), planB.mediator);
+        assertEq(vm.getNonce(deployer), NONCE_A + script.MEDIATOR_CREATIONS(), "four creations on chain A");
+        vm.chainId(CHAIN_B);
+        vm.setNonce(deployer, uint64(NONCE_B));
+        script.deployMediatorLayers(deployer, chainB, keptB, planB, uint64(CHAIN_A), planA.mediator);
+        assertEq(vm.getNonce(deployer), NONCE_B + script.MEDIATOR_CREATIONS(), "four creations on chain B");
+
+        assertEq(address(TokenMediator(planA.mediator).bridgeContract()), address(bridgeA), "the kept bridge of A");
+        assertEq(address(TokenMediator(planB.mediator).bridgeContract()), address(bridgeB), "the kept bridge of B");
+        assertEq(TokenMediator(planA.mediator).mediatorContractOnOtherSide(), planB.mediator, "the new mediators");
+        assertEq(address(TokenMediator(planA.mediator).tokenFactory()), planA.factory, "the new factory");
+        assertEq(TokenFactory(planA.factory).mediator(), planA.mediator, "which names the new mediator");
+
+        mediatorA = TokenMediator(planA.mediator);
+        mediatorB = TokenMediator(planB.mediator);
+        MockERC20 token = new MockERC20("Token", "TKN");
+        token.mint(alice, 10 ether);
+        vm.chainId(CHAIN_A);
+        vm.startPrank(alice);
+        token.approve(address(mediatorA), 10 ether);
+        vm.recordLogs();
+        mediatorA.relayTokens(address(token), bob, 10 ether);
+        vm.stopPrank();
+        Transit memory transit = _deliverToB(vm.getRecordedLogs());
+        assertTrue(bridgeB.messageCallStatus(transit.messageId), "the kept bridge on chain B delivers");
+        assertEq(BridgedToken(mediatorB.bridgedTokenAddress(address(token))).balanceOf(bob), 10 ether);
+    }
+
+    /// Claim: the configuration of the redeploy of 2026-12-08 names the contracts live since 2026-12-06 and the owner's
+    /// bound, and both chains use the nonce read on 2026-12-07. Shows: the previous bridge is the bridge the running
+    /// mediator names, and the plan of the mediator mode puts the four creations at consecutive nonces. Matters: a wrong
+    /// nonce or previous address moves every predicted address.
+    function test_theMediatorConfigurationOf8DecemberNamesTheLiveContracts() public {
+        string memory json = vm.readFile("script/testnet/redeploy-2026-12-08.config.testnet.json");
+        RedeployLayers.ChainConfig memory chainA = script.readChain(json, ".chainA");
+        RedeployLayers.ChainConfig memory chainB = script.readChain(json, ".chainB");
+        assertEq(vm.parseJsonAddress(json, ".deployer"), 0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc);
+        assertEq(chainA.chainId, 11155111);
+        assertEq(chainB.chainId, 943);
+        assertEq(chainA.deployerNonce, 62);
+        assertEq(chainB.deployerNonce, 62);
+        assertEq(chainA.previousBridge, 0xa58a852F79E12aE9A9bd463d870f6A3D8dAF5c41);
+        assertEq(chainA.previousMediator, 0xe6558E0Dc2803076e2bE1511D2E8f57d48D033e6);
+        assertEq(chainA.previousRouter, 0xaF99a9F099b9AfACda5913BaD670163aAAa0fC39);
+        assertEq(chainB.previousBridge, chainA.previousBridge, "one bridge address on both chains");
+        assertEq(chainA.boundShareBps, 1000);
+        assertEq(chainA.boundWindowSeconds, 86_400);
+        assertEq(chainB.boundShareBps, 1000);
+        assertEq(chainB.boundWindowSeconds, 86_400);
+
+        RedeployLayers.PlannedMediator memory planned = script.planMediator(vm.parseJsonAddress(json, ".deployer"), 62);
+        assertEq(planned.mediatorPayloadsLib, vm.computeCreateAddress(vm.parseJsonAddress(json, ".deployer"), 62));
+        assertEq(planned.router, vm.computeCreateAddress(vm.parseJsonAddress(json, ".deployer"), 65));
+        assertEq(script.MEDIATOR_CREATIONS(), 4);
+    }
+
     function test_aRouterIsReplacedAlone() public {
         RedeployLayers.ChainConfig memory chainA = _chain(uint64(CHAIN_A), NONCE_A, bridgeA, mediatorA, routerA);
         vm.chainId(CHAIN_A);
