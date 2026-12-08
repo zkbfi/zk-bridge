@@ -5,7 +5,7 @@ import { FIXTURE_NOW, FIXTURE_PAIR, FIXTURE_TOKENS } from "@terminal/data/fixtur
 import type { DetailQueued } from "../../src/data/message-detail";
 import type { QueuedReleaseRow } from "../../src/explore/explore-source";
 import type { Services } from "../../src/app/services";
-import { QueueCount, QueuedDelivery, QueuePage, QueueSendNotice } from "../../src/queue/QueueViews";
+import { QueueCount, QueuedDelivery, QueuePage } from "../../src/queue/QueueViews";
 import type { EntryReading, QueuePort, QueueReading } from "../../src/queue/queue-port";
 import { buildTestServices } from "../render";
 import { renderWithServices } from "../views/support";
@@ -145,44 +145,6 @@ describe("the queued delivery on the message page", () => {
     await waitFor(() => expect(vi.mocked(queue.entry).mock.calls.length).toBeGreaterThan(calls));
     await userEvent.click(screen.getByRole("button", { name: "close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-});
-
-describe("the notice before a send", () => {
-  const destination = { chainId: CHAIN, name: FIXTURE_PAIR.second.name };
-  const tokens = FIXTURE_TOKENS;
-
-  it("says that a larger transfer queues, with the wait, and that the send is still allowed", async () => {
-    const queue = port({ reading: reading({ allowanceNow: usdc(100) }) });
-    renderWithServices(<QueueSendNotice token={USDC} amount={usdc(250)} tokens={tokens} destination={destination} />, withQueue(queue));
-    const notice = await screen.findByTestId("queue-notice");
-    expect(notice).toHaveTextContent(/lets out at most 100 zUSDC right now, and this transfer is larger/);
-    expect(notice).toHaveTextContent(/You can still send\.$/);
-    expect(queue.reading).toHaveBeenCalledWith(CHAIN, ZUSDC.address);
-  });
-
-  it("says that it queues behind the releases that already wait", async () => {
-    renderWithServices(<QueueSendNotice token={USDC} amount={usdc(1)} tokens={tokens} destination={destination} />, withQueue(port({ reading: reading({ length: 2n, total: usdc(400) }) })));
-    expect(await screen.findByTestId("queue-notice")).toHaveTextContent(/2 releases are already waiting/);
-  });
-
-  it("shows nothing when the release would be paid at once, when the mediator has no bound, or with no amount", async () => {
-    const paidAtOnce = port({ reading: reading() });
-    const first = renderWithServices(<QueueSendNotice token={USDC} amount={usdc(50)} tokens={tokens} destination={destination} />, withQueue(paidAtOnce));
-    await waitFor(() => expect(paidAtOnce.reading).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(first.container).toBeEmptyDOMElement();
-    first.unmount();
-    const noBound = port({});
-    const second = renderWithServices(<QueueSendNotice token={USDC} amount={usdc(500)} tokens={tokens} destination={destination} />, withQueue(noBound));
-    await waitFor(() => expect(noBound.reading).toHaveBeenCalled());
-    expect(second.container).toBeEmptyDOMElement();
-    second.unmount();
-    const idle = port({ reading: reading() });
-    const third = renderWithServices(<QueueSendNotice token={USDC} amount={null} tokens={tokens} destination={destination} />, withQueue(idle));
-    third.unmount();
-    renderWithServices(<QueueSendNotice token={null} amount={usdc(5)} tokens={tokens} destination={destination} />, withQueue(idle));
-    expect(idle.reading).not.toHaveBeenCalled();
   });
 });
 

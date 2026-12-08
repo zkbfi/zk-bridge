@@ -100,7 +100,7 @@ describe("the transfer planner", () => {
   it("shows two equal choices, and opens neither of them for the user", async () => {
     const view = renderPlanner({ reading: reading(), amount: usdc(250) });
     const planner = await screen.findByTestId("transfer-planner");
-    expect(planner).toHaveTextContent("This amount is more than PulseChain can release now.");
+    expect(within(planner).getByTestId("planner-status")).toHaveTextContent(`${destination.name} can release 100 USDC today (this token: 10% per day, at the floor).`);
     const atOnce = within(planner).getByTestId("choice-at-once");
     const split = within(planner).getByTestId("choice-split");
     expect(atOnce).toHaveTextContent("Send at once");
@@ -117,8 +117,8 @@ describe("the transfer planner", () => {
     const view = renderPlanner({ reading: reading(), amount: usdc(250) });
     await user.click(await screen.findByTestId("choice-at-once"));
     const detail = screen.getByTestId("choice-at-once-detail");
-    expect(detail).toHaveTextContent("100 zUSDC arrives on PulseChain now.");
-    expect(detail).toHaveTextContent("150 zUSDC waits in the queue on PulseChain.");
+    expect(detail).toHaveTextContent("100 USDC arrives on PulseChain now.");
+    expect(detail).toHaveTextContent("150 USDC waits in the queue on PulseChain.");
     expect(detail).toHaveTextContent("The queued part cannot be cancelled.");
     expect(screen.getByTestId("choice-at-once")).toHaveAttribute("aria-pressed", "true");
     expect(readStoredPlans(view.storage)).toEqual([]);
@@ -130,13 +130,13 @@ describe("the transfer planner", () => {
     await user.click(await screen.findByTestId("choice-split"));
     const detail = screen.getByTestId("choice-split-detail");
     expect(detail).toHaveTextContent("Send it in 3 pieces, one each window.");
-    expect(detail).toHaveTextContent("Today: 100 zUSDC");
-    expect(detail).toHaveTextContent("In 2 days: 50 zUSDC");
+    expect(detail).toHaveTextContent("Today: 100 USDC");
+    expect(detail).toHaveTextContent("In 2 days: 50 USDC");
     await user.click(screen.getByTestId("plan-start"));
     const stored = readStoredPlans(view.storage);
     expect(stored).toHaveLength(1);
-    expect(stored[0]).toMatchObject({ symbol: "zUSDC", amount: "250000000", sentCount: 0 });
-    expect(await screen.findByTestId("plan-resume")).toHaveTextContent("Your plan for zUSDC: 0 of 3 pieces sent.");
+    expect(stored[0]).toMatchObject({ symbol: "USDC", amount: "250000000", sentCount: 0 });
+    expect(await screen.findByTestId("plan-resume")).toHaveTextContent("Your plan for USDC: 0 of 3 pieces sent.");
     expect(screen.queryByTestId("transfer-planner")).toBeNull();
   });
 
@@ -152,10 +152,10 @@ describe("the transfer planner", () => {
     const user = userEvent.setup();
     const onFillAmount = vi.fn();
     const storage = memoryStorage();
-    saveStoredPlan(storage, storedPlanOf({ tokenAddress: ZUSDC.address, symbol: "zUSDC", decimals: 6, destinationChainId: CHAIN, amount: usdc(250), pieces: [{ dayOffset: 0, amount: usdc(100) }, { dayOffset: 1, amount: usdc(150) }], windowSeconds: DAY, now: FIXTURE_NOW }), FIXTURE_NOW);
+    saveStoredPlan(storage, storedPlanOf({ tokenAddress: ZUSDC.address, symbol: "USDC", decimals: 6, destinationChainId: CHAIN, amount: usdc(250), pieces: [{ dayOffset: 0, amount: usdc(100) }, { dayOffset: 1, amount: usdc(150) }], windowSeconds: DAY, now: FIXTURE_NOW }), FIXTURE_NOW);
     renderPlanner({ reading: null, amount: null, storage, onFillAmount });
     const resume = await screen.findByTestId("plan-resume");
-    expect(resume).toHaveTextContent("Your plan for zUSDC: 0 of 2 pieces sent.");
+    expect(resume).toHaveTextContent("Your plan for USDC: 0 of 2 pieces sent.");
     expect(resume).toHaveTextContent("The next piece is due now.");
     await user.click(screen.getByTestId("plan-use-piece"));
     expect(onFillAmount).toHaveBeenCalledWith("100");
@@ -169,7 +169,7 @@ describe("the transfer planner", () => {
 
   it("says that every piece is sent once they are all marked, and offers no next piece", async () => {
     const storage = memoryStorage();
-    const stored = storedPlanOf({ tokenAddress: ZUSDC.address, symbol: "zUSDC", decimals: 6, destinationChainId: CHAIN, amount: usdc(100), pieces: [{ dayOffset: 0, amount: usdc(100) }], windowSeconds: DAY, now: FIXTURE_NOW });
+    const stored = storedPlanOf({ tokenAddress: ZUSDC.address, symbol: "USDC", decimals: 6, destinationChainId: CHAIN, amount: usdc(100), pieces: [{ dayOffset: 0, amount: usdc(100) }], windowSeconds: DAY, now: FIXTURE_NOW });
     saveStoredPlan(storage, { ...stored, sentCount: 1 }, FIXTURE_NOW);
     renderPlanner({ reading: null, amount: null, storage });
     const resume = await screen.findByTestId("plan-resume");
@@ -183,7 +183,7 @@ describe("the transfer planner", () => {
     renderPlanner({ reading: reading({ length: 1n, total: usdc(30) }), amount: usdc(250) });
     await user.click(await screen.findByTestId("choice-at-once"));
     expect(screen.getByTestId("choice-at-once-detail")).toHaveTextContent("Nothing arrives on PulseChain now.");
-    expect(screen.getByTestId("choice-at-once-detail")).toHaveTextContent("1 release already waits on PulseChain (30 zUSDC in total)");
+    expect(screen.getByTestId("planner-status")).toHaveTextContent(`1 release already waits on ${destination.name} (30 USDC in total), so yours would wait behind it`);
   });
 
   it("says that the windows allow nothing, and offers no piece plan, when no window lets anything out", async () => {

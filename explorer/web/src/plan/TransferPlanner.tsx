@@ -4,7 +4,7 @@
  * kept in this browser). It shows nothing when the amount fits, or when the token has no bound. It never blocks the send,
  * never limits the amount field, and never picks a choice for the user.
  */
-import { planTransfer, scheduledWindowAllowance, type TransferPlan } from "@zkb/data";
+import { planTransfer, scheduledWindowAllowance, UNCAPPED_SHARE_BPS, type TransferPlan } from "@zkb/data";
 import { formatUnits } from "viem";
 import { useReducer, useState } from "react";
 import type { TokenInfo } from "@terminal/model/types";
@@ -12,7 +12,7 @@ import { useServices } from "../app/services";
 import { counterpartOf } from "../bridge/bridge-model";
 import type { QueueReading } from "../queue/queue-port";
 import { useQueueReading } from "../queue/use-queue";
-import { canStartSplit, CHOICE_LABELS, DROP_NOTE, dueLine, PLAN_KEPT_NOTE, PLAN_NOT_KEPT_NOTE, pieceRows, resumeHeading, sendAtOnceLines, splitLines, type PlanCopyInput } from "./plan-copy";
+import { canStartSplit, CHOICE_LABELS, DROP_NOTE, dueLine, PLAN_KEPT_NOTE, PLAN_NOT_KEPT_NOTE, pieceRows, planStatusLine, resumeHeading, sendAtOnceLines, splitLines, type PlanCopyInput } from "./plan-copy";
 import { dropStoredPlan, findLivePlan, markNextPieceSent, nextPieceOf, planKeyOf, saveStoredPlan, storedPlanOf, type PlanStorage, type StoredPlan } from "./plan-store";
 
 /** Which of the two choices the user opened. Null until the user picks one. */
@@ -129,24 +129,28 @@ export const TransferPlanner = (props: TransferPlannerProps) => {
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const target = token === null ? null : counterpartOf(token, tokens, pair);
   const reading = useQueueReading(destination.chainId, target?.address ?? null, { enabled: amount !== null && amount > 0n });
-  if (target === null) return null;
+  if (token === null || target === null) return null;
   const clock = now();
   const kept = findLivePlan(storage, planKeyOf({ tokenAddress: target.address, destinationChainId: destination.chainId }), clock);
   if (kept !== null) return <KeptPlan plan={kept} storage={storage} clock={clock} onFillAmount={onFillAmount} onChange={refresh} />;
   const queue: QueueReading | null = reading.data ?? null;
   if (amount === null || queue === null) return null;
+  // A young token has no limit, so there is nothing to plan and no line to show.
+  if (queue.shareBps === UNCAPPED_SHARE_BPS) return null;
   const windowAllowance = scheduledWindowAllowance({ base: queue.base, shrinking: !queue.isCopy, firstRelayAt: queue.firstRelayAt, floorBps: queue.floorBps, windowSeconds: queue.windowSeconds, now: BigInt(clock) });
   const plan = planTransfer({ amount, allowanceNow: queue.allowanceNow, queuedAhead: queue.total, base: queue.base, shareBps: queue.shareBps, windowAllowance });
   if (plan === null) return null;
-  const copy: PlanCopyInput = { plan, token: { symbol: target.symbol, decimals: target.decimals }, destinationName: destination.name, queueEntries: Number(queue.length), windowSeconds: Number(queue.windowSeconds) };
+  // The amounts are in the token the user sends; the destination token is only where the queue is read.
+  const sent = { symbol: token.symbol, decimals: token.decimals };
+  const copy: PlanCopyInput = { plan, token: sent, destinationName: destination.name, queueEntries: Number(queue.length), windowSeconds: Number(queue.windowSeconds) };
   const start = (): void => {
-    const saved = saveStoredPlan(storage, storedPlanOf({ tokenAddress: target.address, symbol: target.symbol, decimals: target.decimals, destinationChainId: destination.chainId, amount: plan.amount, pieces: plan.split.pieces, windowSeconds: copy.windowSeconds, now: clock }), clock);
+    const saved = saveStoredPlan(storage, storedPlanOf({ tokenAddress: target.address, symbol: sent.symbol, decimals: sent.decimals, destinationChainId: destination.chainId, amount: plan.amount, pieces: plan.split.pieces, windowSeconds: copy.windowSeconds, now: clock }), clock);
     setNotKept(!saved);
     refresh();
   };
   return (
-    <section className="zb-verdict" data-testid="transfer-planner">
-      <p>{`This amount is more than ${destination.name} can release now.`}</p>
+    <section className="zb-verdict" style={{ textAlign: "left" }} data-testid="transfer-planner">
+      <p data-testid="planner-status">{planStatusLine({ destinationName: destination.name, token: sent, reading: queue, now: clock })}</p>
       <div role="group" aria-label="How to send this amount">
         <button type="button" className="zb-pill" aria-pressed={choice === "at-once"} data-testid="choice-at-once" onClick={() => setChoice("at-once")}>
           {CHOICE_LABELS.atOnce}

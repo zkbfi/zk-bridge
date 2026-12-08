@@ -5,6 +5,8 @@
  */
 import { amountText } from "../bridge/bridge-model";
 import type { PlanPiece, SplitPlan, TransferPlan } from "@zkb/data";
+import { shareClause } from "../queue/queue-model";
+import type { QueueReading } from "../queue/queue-port";
 import type { NextPiece, StoredPlan } from "./plan-store";
 
 /** How many pieces the split detail lists before it says how many more there are. */
@@ -58,16 +60,42 @@ export type PlanCopyInput = {
 export const sendAtOnceLines = (input: PlanCopyInput): readonly string[] => {
   const { plan, token, destinationName, windowSeconds } = input;
   const arrives = plan.arrivesNow === 0n ? `Nothing arrives on ${destinationName} now.` : `${amountWithSymbol(plan.arrivesNow, token)} arrives on ${destinationName} now.`;
-  const ahead =
-    plan.queuedAhead === 0n
-      ? null
-      : `${input.queueEntries} ${input.queueEntries === 1 ? "release" : "releases"} already ${input.queueEntries === 1 ? "waits" : "wait"} on ${destinationName} (${amountWithSymbol(plan.queuedAhead, token)} in total), so the rest of your transfer waits behind ${input.queueEntries === 1 ? "it" : "them"}.`;
   const waiting = `${amountWithSymbol(plan.queuedRest, token)} waits in the queue on ${destinationName}.`;
   const timing =
     plan.windowsToPaidInFull === null
       ? "No time can be given: the bound allows nothing in the windows that come, so no estimate is possible."
       : `The queue is expected to pay the rest in about ${windowCount(plan.windowsToPaidInFull, windowSeconds)} (an estimate).`;
-  return [arrives, ...(ahead === null ? [] : [ahead]), waiting, timing, "A runner pays the queue each window, so you do not need to do anything. The queued part cannot be cancelled."];
+  return [arrives, waiting, timing, "A runner pays the queue each window, so you do not need to do anything. The queued part cannot be cancelled."];
+};
+
+/** The inputs of the one status line above the planner's choices. */
+export type PlanStatusInput = {
+  readonly destinationName: string;
+  /** The token the user sends: every amount in the line is in this token. */
+  readonly token: PlanToken;
+  /** The queue of the token on the destination, as read now. */
+  readonly reading: QueueReading;
+  /** Unix seconds now. */
+  readonly now: number;
+};
+
+/**
+ * The one line above the planner's choices: what the destination can release now, or the releases already queued, then this
+ * token's share and its next step. "PulseChain can release 1,240 zETH today (this token: 25% per day, 24% from 14 March)."
+ *
+ * @param input The token, the queue and the destination.
+ */
+export const planStatusLine = (input: PlanStatusInput): string => {
+  const { destinationName, token, reading, now } = input;
+  const clause = `(this token: ${shareClause(reading, now)})`;
+  if (reading.length > 0n) {
+    const count = Number(reading.length);
+    const head = `${count} ${count === 1 ? "release" : "releases"} already ${count === 1 ? "waits" : "wait"} on ${destinationName} (${amountWithSymbol(reading.total, token)} in total), so yours would wait behind ${count === 1 ? "it" : "them"}`;
+    return `${head} ${clause}.`;
+  }
+  const window = reading.windowSeconds === 86_400n ? "today" : "in this window";
+  const head = reading.allowanceNow === 0n ? `${destinationName} can release nothing ${window}` : `${destinationName} can release ${amountWithSymbol(reading.allowanceNow, token)} ${window}`;
+  return `${head} ${clause}.`;
 };
 
 /**

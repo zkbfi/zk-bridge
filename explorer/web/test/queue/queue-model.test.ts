@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundSentence, queuedDoneLine, queuedFailedLine, queuedLine, queueView, sendNotice, shareText, waitOf, waitPhrase, windowName } from "../../src/queue/queue-model";
+import { boundSentence, queuedDoneLine, queuedFailedLine, queuedLine, queueView, dateText, shareClause, shareText, youngSentence, waitOf, waitPhrase, windowName } from "../../src/queue/queue-model";
 import type { QueueReading } from "../../src/queue/queue-port";
 
 const DAY = 86_400n;
@@ -38,7 +38,30 @@ describe("the words of the bound", () => {
   });
 
   it("says what the bound is, in the words of a reader", () => {
-    expect(boundSentence(reading())).toBe("The bridge lets out at most 10% of a token per day. A release that is larger waits in a queue and is paid as each window passes. Nothing is lost, and anyone can pay the queue.");
+    // The default reading is a mature token at the floor of the schedule (10%), so the sentence says the share does not fall.
+    expect(boundSentence(reading(), NOW)).toBe("The bridge lets out at most 10% of a token per day. This token is at the floor, so its share does not fall further. A release that is larger waits in a queue and is paid as each window passes. Nothing is lost, and anyone can pay the queue.");
+    // Forty windows old at NOW: 25% now, and the next step (24%) starts 90 windows after the first relay, on 2 March.
+    const stepping = reading({ shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY });
+    expect(boundSentence(stepping, NOW)).toContain("The bridge lets out at most 25% of a token per day. It falls to 24% from 2 March.");
+  });
+
+  it("says no limit until the count of 30 windows ends for a young token, and never prints 0%", () => {
+    // Five windows old: uncapped until 30 windows after the first relay, which is 25 days after NOW (5 February).
+    const young = reading({ shareBps: 0n, firstRelayAt: BigInt(NOW) - 5n * DAY });
+    expect(youngSentence(young)).toBe("No limit until 5 February. From then the bridge lets out a share of the token each window.");
+    expect(boundSentence(young, NOW)).toBe("No limit until 5 February. From then the bridge lets out a share of the token each window.");
+    expect(boundSentence(young, NOW)).not.toContain("0%");
+  });
+
+  it("says no limit yet for a token never relayed", () => {
+    expect(youngSentence(reading({ shareBps: 0n, firstRelayAt: 0n }))).toBe("No limit yet: this token has not been relayed, and its count starts with its first relay.");
+  });
+
+  it("names the share, its next step and the date, or that the share is at the floor", () => {
+    expect(shareClause(reading({ shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY }), NOW)).toBe("25% per day, 24% from 2 March");
+    expect(shareClause(reading(), NOW)).toBe("10% per day, at the floor");
+    expect(dateText(BigInt(NOW) + 50n * DAY)).toBe("2 March");
+
   });
 });
 
@@ -76,25 +99,6 @@ describe("the line on the message page", () => {
   it("has a line for an entry that was paid and one that the token refused", () => {
     expect(queuedDoneLine(usdc(100), TOKEN)).toBe("Queued, then paid in full: 100 USDC.");
     expect(queuedFailedLine).toContain("the token refused the payout");
-  });
-});
-
-describe("the notice before a send", () => {
-  const input = { token: TOKEN, destination: "PulseChain", now: NOW };
-  it("is null when the release would be paid at once", () => {
-    expect(sendNotice({ ...input, amount: usdc(100), reading: reading() })).toBeNull();
-  });
-  it("says that a larger transfer queues, with the wait, and that the send is still allowed", () => {
-    const text = sendNotice({ ...input, amount: usdc(150), reading: reading() }) as string;
-    expect(text).toContain("PulseChain lets out at most 100 USDC right now, and this transfer is larger.");
-    expect(text).toContain("The part above the limit waits in a queue on PulseChain; expected in about");
-    expect(text).toContain("You can still send.");
-  });
-  it("says that it queues behind the releases that already wait", () => {
-    const one = sendNotice({ ...input, amount: usdc(10), reading: reading({ length: 1n, total: usdc(500) }) }) as string;
-    expect(one).toContain("1 release is already waiting on PulseChain (500 USDC in total), and yours would queue behind it.");
-    const many = sendNotice({ ...input, amount: usdc(10), reading: reading({ length: 3n, total: usdc(500) }) }) as string;
-    expect(many).toContain("3 releases are already waiting on PulseChain (500 USDC in total), and yours would queue behind them.");
   });
 });
 

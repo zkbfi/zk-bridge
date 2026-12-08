@@ -1,11 +1,29 @@
 import type { TransferPlan } from "@zkb/data";
 import { describe, expect, it } from "vitest";
-import { canStartSplit, dayLabel, dueLine, LISTED_PIECE_LIMIT, pieceRows, resumeHeading, sendAtOnceLines, splitLines, windowCount, type PlanCopyInput } from "../../src/plan/plan-copy";
+import { canStartSplit, dayLabel, dueLine, LISTED_PIECE_LIMIT, pieceRows, planStatusLine, resumeHeading, sendAtOnceLines, splitLines, windowCount, type PlanCopyInput } from "../../src/plan/plan-copy";
+import type { QueueReading } from "../../src/queue/queue-port";
 import type { StoredPlan } from "../../src/plan/plan-store";
 
 const DAY = 86_400;
 const TOKEN = { symbol: "zUSDC", decimals: 6 };
 const usdc = (units: number): bigint => BigInt(units) * 1_000_000n;
+const DAY_SECONDS = 86_400n;
+const NOW = 10 * 86_400 + 3_600;
+const reading = (patch: Partial<QueueReading> = {}): QueueReading => ({
+  chainId: 369,
+  token: "0x00000000000000000000000000000000000000aa",
+  length: 0n,
+  head: 0n,
+  total: 0n,
+  allowanceNow: usdc(100),
+  base: usdc(1_000),
+  isCopy: true,
+  shareBps: 1_000n,
+  floorBps: 1_000n,
+  firstRelayAt: BigInt(NOW) - 600n * DAY_SECONDS,
+  windowSeconds: DAY_SECONDS,
+  ...patch,
+});
 
 const planOf = (patch: Partial<TransferPlan> = {}): TransferPlan => ({
   amount: usdc(250),
@@ -54,16 +72,25 @@ describe("sendAtOnceLines", () => {
     ]);
   });
 
-  it("says when nothing arrives now, and names the releases ahead of the transfer", () => {
+  it("says when nothing arrives now, without repeating the queue (the status line names it)", () => {
     const lines = sendAtOnceLines(copyOf({ plan: planOf({ arrivesNow: 0n, queuedAhead: usdc(40) }), queueEntries: 1 }));
     expect(lines[0]).toBe("Nothing arrives on PulseChain testnet now.");
-    expect(lines[1]).toBe("1 release already waits on PulseChain testnet (40 zUSDC in total), so the rest of your transfer waits behind it.");
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(4);
+    expect(lines.join(" ")).not.toContain("already");
   });
 
-  it("uses the plural for several releases ahead", () => {
-    const lines = sendAtOnceLines(copyOf({ plan: planOf({ queuedAhead: usdc(40) }), queueEntries: 3 }));
-    expect(lines[1]).toBe("3 releases already wait on PulseChain testnet (40 zUSDC in total), so the rest of your transfer waits behind them.");
+  it("names the releases ahead in the status line, in the singular and the plural", () => {
+    const one = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ length: 1n, total: usdc(40) }), now: NOW });
+    expect(one).toBe("1 release already waits on PulseChain testnet (40 zUSDC in total), so yours would wait behind it (this token: 10% per day, at the floor).");
+    const many = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ length: 3n, total: usdc(40) }), now: NOW });
+    expect(many).toBe("3 releases already wait on PulseChain testnet (40 zUSDC in total), so yours would wait behind them (this token: 10% per day, at the floor).");
+  });
+
+  it("says what the destination can release now, with this token's share and next step", () => {
+    const stepping = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ allowanceNow: usdc(1_240), shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY_SECONDS }), now: NOW });
+    expect(stepping).toBe("PulseChain testnet can release 1240 zUSDC today (this token: 25% per day, 24% from 2 March).");
+    const none = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ allowanceNow: 0n }), now: NOW });
+    expect(none).toBe("PulseChain testnet can release nothing today (this token: 10% per day, at the floor).");
   });
 
   it("gives no time when no window allows anything", () => {
