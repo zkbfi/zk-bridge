@@ -330,7 +330,7 @@ library MediatorPayloads {
     }
 
     // ---------------------------------------------------------------------------------------------------------
-    // The forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md)
+    // The forgery bound (docs/decisions/2026-11-25-forgery-bound-design.md)
     // ---------------------------------------------------------------------------------------------------------
 
     /// @notice The receiving side of `TokenMediator`: admits a release under the bound (`_admit`) and pays what fits.

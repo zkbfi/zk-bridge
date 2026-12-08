@@ -1,5 +1,5 @@
 /**
- * Route actions (docs/superpowers/specs/2026-11-11-route-actions-design.md): every on-chain step the route needs, as one
+ * Route actions (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-11-route-actions-design.md): every on-chain step the route needs, as one
  * model for the backend, the dapp and any other client. The backend lists the pending steps with their situation and
  * constraints in numbers (`GET /route/steps`), makes the proof of a step on request (`POST /steps/requests`, one job per
  * step at a time, a request while one runs joins it), shows the job (`GET /steps/jobs/:jobId`) and serves the finished

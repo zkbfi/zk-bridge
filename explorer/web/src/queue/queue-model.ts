@@ -1,6 +1,6 @@
 /**
  * The words of the queue surfaces. The forgery bound lets a token leave a mediator by a fixed share of its base per window
- * (docs/superpowers/specs/2026-11-25-forgery-bound-design.md); a release that is larger than the window allows waits in a
+ * (docs/decisions/2026-11-25-forgery-bound-design.md); a release that is larger than the window allows waits in a
  * queue and is paid as the windows pass. Everything here is information: it describes what will happen and never decides
  * whether a user may send, deliver or pay. (Owner, 2026-11-10: "no caps in the uis".)
  */

@@ -1,5 +1,5 @@
 /**
- * The GPU limits that follow a pair's proving interval (docs/superpowers/specs/2026-11-18-two-pairs-gas-and-proving-design.md,
+ * The GPU limits that follow a pair's proving interval (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-18-two-pairs-gas-and-proving-design.md,
  * decision 3). Pure: no network, no clock.
  *
  * A pair proves a direction at most every `minIntervalSeconds`, so it asks for at most `proofsPerHour = ceil(3600 / interval)`

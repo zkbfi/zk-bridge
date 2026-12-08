@@ -3,7 +3,7 @@
 `https://rpc.zkb.fi/<chainId>` is the dapp's default RPC for Ethereum (1), PulseChain (369), Sepolia (11155111) and
 PulseChain testnet v4 (943). It answers the JSON-RPC reads the zkb.fi dapp makes, single requests and batches, and
 refuses everything else. It is not a public RPC. The design is in
-[superpowers/specs/2026-11-14-rpc-proxy-and-wallets-design.md](superpowers/specs/2026-11-14-rpc-proxy-and-wallets-design.md).
+[superpowers/specs/2026-11-14-rpc-proxy-and-wallets-design.md](https://github.com/zkbfi/zk-bridge/blob/archive/dev-history-2026-12-07/docs/superpowers/specs/2026-11-14-rpc-proxy-and-wallets-design.md).
 
 The dapp lists rpc.zkb.fi first and the public RPCs of each chain after it
 (`explorer/terminal/src/config/default-rpc.ts`). While rpc.zkb.fi answers, every read goes to it. When it answers 429,

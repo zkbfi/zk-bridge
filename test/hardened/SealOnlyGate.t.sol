@@ -7,7 +7,7 @@ import {ForkRegistry} from "../../src/hardened/ForkRegistry.sol";
 import {MessageBridge} from "../../src/hardened/MessageBridge.sol";
 import {GateSupport} from "./utils/GateSupport.sol";
 
-/// @notice The seal-only gate (decision of 2026-11-10, `docs/superpowers/specs/2026-11-10-mainnet-readiness.md`, A2,
+/// @notice The seal-only gate (decision of 2026-11-10, `docs/decisions/2026-11-10-mainnet-readiness.md`, A2,
 /// "Superseded the same day: a seal-only gate"). The owner: "no proof writing on the deposit". A send is admitted
 /// unless the gate is sealed: one storage read, no epoch, no evidence, no probe. `seal` is the audited code of the other
 /// modes, unchanged: a proof of a state shape outside the allowed set seals for good, by EIP-4788 evidence

@@ -1,6 +1,6 @@
 /**
  * What the queue surfaces read from the chain: the state of the queue of one token on its mediator, and the place of one
- * entry in it. The forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md) holds a release that is
+ * entry in it. The forgery bound (docs/decisions/2026-11-25-forgery-bound-design.md) holds a release that is
  * larger than the window allows in a queue; these reads say how long it waits. They are information only. A mediator that
  * was deployed without the bound has none of these views, and every read then answers null, so the page shows nothing.
  */

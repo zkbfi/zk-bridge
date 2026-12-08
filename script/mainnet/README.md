@@ -2,7 +2,7 @@
 
 `bridge.config.eth-pls.json` is the configuration of `script/hardened/DeployBridge.s.sol` for the pair `eth-pls`
 (`explorer/data/src/pairs.ts`). Chain A is Ethereum mainnet, chain B is PulseChain mainnet. This page says where each
-value comes from. The dry run of 2026-11-25 is in [`docs/mainnet-dry-run-2026-11.md`](../../docs/mainnet-dry-run-2026-11.md).
+value comes from. The dry run of 2026-11-25 is in [`archive/dev-history-2026-12-07:docs/mainnet-dry-run-2026-11.md`](https://github.com/zkbfi/zk-bridge/blob/archive/dev-history-2026-12-07/docs/mainnet-dry-run-2026-11.md).
 
 The script refuses the file as it is: `deployer` is `OWNER_DECISION_E1` and the router addresses are
 `OWNER_DECISION_D12`, which the script treats as placeholders (`PlaceholderValue`, like `REPLACE...`). The tests

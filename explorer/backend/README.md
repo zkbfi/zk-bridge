@@ -379,12 +379,12 @@ as `POST /requests` (reason `finality`, caller `watch`), so the gates above appl
   `proof_companion` (`direction`, `triggeredBy`, `why` `messages` or `keep-alive`, `jobId`) and, when a message waits
   and the direction was not started, `proof_companion_skipped` (`reason`, `detail`, `messages`); `job_started` carries
   `companion`. `companionProofs: false` on a pair or a direction turns it off (see the table below). See
-  docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md.
+  archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md.
 - **Warm-up.** The backend wakes the remote prover (`GET <first endpoint>/ping`, with that endpoint's key if it has one) a learned
   lead time before a proof is expected, and keeps the worker warm until the job starts. It is off on the server
   (`watch.warmup.enabled: false`, since 2026-11-19): it saved no GPU time (the cold start it paid for is billed to the
   proof without it), only about 31 s of latency, and its idle waits cost about $0.60 a day
-  (docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md). The code stays behind the flag.
+  (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md). The code stays behind the flag.
   - *When a proof is expected:* the first moment at which the real decision (`decideProof`) would say due, asked for
     the future. One function, `warmupPlan` (`src/watch/decide.ts`), collects the moments that can change the answer
     (now, the expected finality of each waiting message, the end of the minimum interval and the moment the batch is
@@ -718,7 +718,7 @@ it was stored.
 ### GPU spend guard
 
 Two RunPod tiers once billed a worker for days that answered nothing (about $143 in 3 days, 2026-11-14 to 11-17). The guard
-(`src/gpu-guard.ts`, design in `docs/superpowers/specs/2026-11-17-gpu-spend-guard-design.md`) stops a leaking tier without
+(`src/gpu-guard.ts`, design in `archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-17-gpu-spend-guard-design.md`) stops a leaking tier without
 stopping the others. A tier is one configured RunPod endpoint. Two signals trip it: a worker that is `RUNNING`,
 `INITIALIZING` or `UNHEALTHY` at every check for longer than `gpuGuard.stuckMinutes`, and a completed hour whose bill is
 above `gpuGuard.maxUsdPerHour`. A trip reads the endpoint, remembers its `workers` and sets `{ min: 0, max: 0, idleTimeout }`
@@ -829,7 +829,7 @@ The prove host passes these routes on (`deploy/app-server/Caddyfile`), and index
 
 ## Route steps
 
-Owner, 2026-11-11 (docs/superpowers/specs/2026-11-11-route-actions-design.md): "you should make them all yes in the dapp.
+Owner, 2026-11-11 (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-11-route-actions-design.md): "you should make them all yes in the dapp.
 our ui should show the situation / constraints of each situation and then guide the user through making it happen (using
 our backend + gpu to create proofs)". Every on-chain step of the route is permissionless; the dapp lets a visitor make the
 proof here and post it from their own wallet. The `requests` module serves four routes for it (`src/steps/`); the shapes

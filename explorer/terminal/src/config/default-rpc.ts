@@ -1,6 +1,6 @@
 /**
  * The RPCs a chain uses when nothing else names one (not the user, the build, or the deployment file). Owner
- * (2026-11-14, docs/superpowers/specs/2026-11-14-rpc-proxy-and-wallets-design.md): the valve.city demo key, which every
+ * (2026-11-14, archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-14-rpc-proxy-and-wallets-design.md): the valve.city demo key, which every
  * visitor shared and which answered 429, leaves the bundle; the default becomes rpc.zkb.fi, our own RPC, which serves
  * only the dapp's reads through the server's valve.city key (docs/rpc-proxy.md). The public RPCs stay behind it. Users can
  * replace them in Settings.

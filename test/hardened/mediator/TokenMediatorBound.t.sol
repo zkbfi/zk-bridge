@@ -52,7 +52,7 @@ contract QueuePayingReceiver {
     }
 }
 
-/// @notice The forgery bound of `TokenMediator` (docs/superpowers/specs/2026-11-25-forgery-bound-design.md): per token
+/// @notice The forgery bound of `TokenMediator` (docs/decisions/2026-11-25-forgery-bound-design.md): per token
 /// and per window, a release pays at most `boundShareBps` of the snapshot of its record (a native token) or of its
 /// supply (a bridged copy), and the excess waits in a first-in-first-out queue that anyone pays with `releaseQueued`.
 contract TokenMediatorBoundTest is MediatorFixture {

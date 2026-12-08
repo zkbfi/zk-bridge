@@ -807,7 +807,7 @@ fn gloas_cases() -> Vec<Case> {
 
 /// The cases of the fork proof of the source state (`MessageProof.sourceFork`). The proven shape picks the block hash rule,
 /// so the rule follows the state of the source block and never the fork schedule. The first case is the one of
-/// `docs/superpowers/specs/2026-11-10-mainnet-readiness.md` A6: on the Ethereum mainnet schedule, which has no Gloas epoch,
+/// `docs/decisions/2026-11-10-mainnet-readiness.md` A6: on the Ethereum mainnet schedule, which has no Gloas epoch,
 /// a source block whose state is progressive and whose bid names X is proven through the bid, as on a chain that runs
 /// Gloas. The anchor is a Fulu state, as the schedule has it.
 fn fork_proof_cases() -> Vec<Case> {

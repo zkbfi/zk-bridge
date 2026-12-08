@@ -1,5 +1,5 @@
 /**
- * The words of the Route section (docs/superpowers/specs/2026-11-11-route-actions-design.md): for each pending step of the
+ * The words of the Route section (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-11-route-actions-design.md): for each pending step of the
  * route, its situation and its constraints in numbers, and what a refused request means. Pure: a time is a number of
  * milliseconds that the caller passes in, and nothing here reads the network.
  */

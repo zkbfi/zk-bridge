@@ -238,7 +238,7 @@ Polyhedra proves the full validator set instead of the sync committee. On PulseC
 | Optimistic watchers and challenge bonds (Rainbow Bridge, the arXiv design) | Our updates are proven, not claimed. The May 2022 Rainbow front-running also shows that challenge bounties need care |
 | Lagrange restaking | Adds a new trust party and token. Out of scope |
 | Herodotus and Axiom accumulators | Same-chain history. Our `historical_summaries` path does this job across chains |
-| deVirgo | See `docs/zkbridge-paper-review.md` |
+| deVirgo | See `archive/dev-history-2026-12-07:docs/zkbridge-paper-review.md` |
 | Wormhole's Solana system-account check | No Solana program. The equivalent lesson, bind the verifier to exact code, is G-03 |
 
 ## Faking a deposit or replaying a withdrawal

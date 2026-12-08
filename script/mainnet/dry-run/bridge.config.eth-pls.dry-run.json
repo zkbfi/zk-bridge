@@ -3,7 +3,7 @@
     "DRY RUN ONLY, local anvil forks, 2026-11-25. Never broadcast this file to a real network: its deployer is anvil's default account 0 (a public test key) and its router addresses are fake.",
     "Made from script/mainnet/bridge.config.eth-pls.json by replacing only the deploy-time values: deployer = anvil account 0; rewardAddress = 0x1111...1111 and failedDeliveryAddress = 0x2222...2222 (fake, nobody holds them); verifier = the vendored SP1 verifier that the dry run created on each fork; deployerNonce = the nonce after that creation; checkpoints from zk-bridge-prover checkpoint.",
     "Ethereum checkpoint (chainB.lightClient): agreed by ethereum-beacon-api.publicnode.com and lodestar-mainnet.chainsafe.io via script/mainnet/checkpoint.sh at 2026-11-25T17:20:31Z.",
-    "PulseChain checkpoint (chainA.lightClient, chainB.observation): ONE source only (pulsechain-beacon-api.publicnode.com), 2026-11-25; checkpoint.sh refuses it for mainnet because no second public PulseChain beacon API answered. See docs/mainnet-dry-run-2026-11.md.",
+    "PulseChain checkpoint (chainA.lightClient, chainB.observation): ONE source only (pulsechain-beacon-api.publicnode.com), 2026-11-25; checkpoint.sh refuses it for mainnet because no second public PulseChain beacon API answered. See archive/dev-history-2026-12-07:docs/mainnet-dry-run-2026-11.md.",
     "rpcAlias ethereum and pulsechain resolve to the local anvil forks through FOUNDRY_RPC_ENDPOINTS."
   ],
   "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",

@@ -3,7 +3,7 @@
 **Superseded on 2026-11-01.** The message carries no gas limit any more. A delivery gives the target all the gas, and
 not enough gas reverts the delivery so it can run again. The one gas number of the mediator is the callback gas of a
 relay with a call, and the router's is the `callGas` of its terms. See `docs/hardened-build-contract.md`, "Gas reverts
-up, and three layers", and `docs/superpowers/specs/2026-11-01-gas-revert-up.md`. The text below is the record of the
+up, and three layers", and `archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-01-gas-revert-up.md`. The text below is the record of the
 earlier rule.
 
 What the earlier rule named and what replaced it (note of 2026-11-18):
@@ -162,7 +162,7 @@ Each mutation was applied to `src/hardened/mediator/TokenMediator.sol`, the test
 ## Per-chain transaction cap and the deploy preflight (2026-11-18)
 
 Every delivery is its own transaction on one destination chain, so the number of pairs changes no on-chain figure
-(`docs/superpowers/specs/2026-11-18-two-pairs-gas-and-proving-design.md`). A chain must fit one worst-case delivery under its
+(`archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-18-two-pairs-gas-and-proving-design.md`). A chain must fit one worst-case delivery under its
 per-transaction gas cap (EIP-7825, 16,777,216 where it applies). `deploy/gas-defaults.json` holds the worst case
 (`worstCaseDeliveryGas`, 11,428,828: the at-cap delivery that `test/hardened/BridgeWorld.t.sol` measures) and a
 `maxTransactionGas` for each chain (1, 11155111, 369 and 943, all 16,777,216, which is safe on any chain). The preflight

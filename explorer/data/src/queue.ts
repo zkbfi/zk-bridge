@@ -1,7 +1,7 @@
 import { amountOf, numberOf, tokenView, type TokenIndex } from "./api-views.js";
 
 /**
- * The queue of the forgery bound, as the explorer and the dapp show it (docs/superpowers/specs/2026-11-25-forgery-bound-design.md,
+ * The queue of the forgery bound, as the explorer and the dapp show it (docs/decisions/2026-11-25-forgery-bound-design.md,
  * rules 4 to 6 and 9). A release that is larger than what the window of its token allows waits in a queue on the
  * destination mediator and is paid window by window. What this file holds is information only: it never blocks or limits a
  * send, a delivery or a payout.

@@ -1,6 +1,6 @@
 /**
  * The queue surfaces of the forgery bound. A release that is larger than the window of its token allows waits in a queue on
- * the destination mediator and is paid as the windows pass (docs/superpowers/specs/2026-11-25-forgery-bound-design.md).
+ * the destination mediator and is paid as the windows pass (docs/decisions/2026-11-25-forgery-bound-design.md).
  * Three places show it: the message page ("Queued: 40 of 100 USDT paid, expected in about 3 days" with a button that pays
  * the queue), the Bridge screen before a send, and Explore's queue page. All of it is information: nothing here blocks or
  * limits a send, a delivery or a payout. (Owner, 2026-11-10: "no, no caps in the uis. otherwise you are just shackling the user".)

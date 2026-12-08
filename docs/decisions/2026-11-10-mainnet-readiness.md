@@ -17,7 +17,7 @@ Why a plan before code: layers 1 and 2 have no admin, no upgrade and no pause (`
 is deployed on mainnet stays. Every contract change (gate evidence in sends, a flow limiter, anything the audit finds)
 must land before the mainnet deployment, not after. The off-chain parts can change after launch; the contracts cannot.
 
-The owner's layer rule, verbatim (`docs/superpowers/specs/2026-11-01-gas-revert-up.md`):
+The owner's layer rule, verbatim (`archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-01-gas-revert-up.md`):
 
 > so here is the thing, the first layer is neutral, anyone can use it. what likely happens in the second layer is that
 > many people use it so it needs to be mosty trusted / immutable as well. the 3rd layer (deliveryrouter) can be swapped
@@ -25,7 +25,7 @@ The owner's layer rule, verbatim (`docs/superpowers/specs/2026-11-01-gas-revert-
 
 So: layers 1 and 2 (`MessageBridge`, `TokenMediator`, `TokenFactory`) and everything under them (light clients, gates,
 fork registry, verifiers) are deployed once and must be audited first. Layer 3 (`DeliveryRouter`) can follow later and be
-replaced (`docs/redeploy-2026-11-gas.md`, "Layer 3 later, alone").
+replaced (`archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md`, "Layer 3 later, alone").
 
 ## Goals
 
@@ -52,7 +52,7 @@ replaced (`docs/redeploy-2026-11-gas.md`, "Layer 3 later, alone").
   only.
 - An admin, pause or upgrade path added "for launch" (`docs/audit/known-issues.md` 1.4).
 - Real money on contracts the audit has not seen, or on a commit other than the one it saw.
-- A secret in a browser page or a static build (`docs/superpowers/specs/2026-10-28-finish-the-system-design.md`,
+- A secret in a browser page or a static build (`archive/dev-history-2026-12-07:docs/superpowers/specs/2026-10-28-finish-the-system-design.md`,
   "Anti-goals").
 - User-facing copy that promises a delivery time the mainnet configuration does not keep (see F3).
 - A server config URL or key printed in a log, a doc or a report (memory: never print config URLs).
@@ -61,17 +61,17 @@ replaced (`docs/redeploy-2026-11-gas.md`, "Layer 3 later, alone").
 
 | What | State, with date | Source |
 |---|---|---|
-| Contracts on testnet | First deployment 2026-10-26. Layers 1 to 3 redeployed 2026-11-08: eight creations per chain, 16 receipts with status 1; Sepolia 98,325,040 gas, largest creation (`MessageBridge`) 14,587,871 gas (87% of the EIP-7825 cap of 16,777,216); chain 943 13,996,582 gas. Read-backs passed on forks of both chains. | `docs/redeploy-2026-11-gas.md`, "What happened on 2026-11-08"; `broadcast/multi/RedeployLayers.s.sol-latest/run.json` |
-| Router that emits `Delivered` | Deployed 2026-11-08 night (layer 3 alone). | `docs/redeploy-2026-11-gas.md`; commit `90c12312` |
-| Gas rule | "Gas reverts up" in all three layers; `callbackGas` in layer 2, `callGas` in layer 3. | `docs/superpowers/specs/2026-11-01-gas-revert-up.md` |
+| Contracts on testnet | First deployment 2026-10-26. Layers 1 to 3 redeployed 2026-11-08: eight creations per chain, 16 receipts with status 1; Sepolia 98,325,040 gas, largest creation (`MessageBridge`) 14,587,871 gas (87% of the EIP-7825 cap of 16,777,216); chain 943 13,996,582 gas. Read-backs passed on forks of both chains. | `archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md`, "What happened on 2026-11-08"; `broadcast/multi/RedeployLayers.s.sol-latest/run.json` |
+| Router that emits `Delivered` | Deployed 2026-11-08 night (layer 3 alone). | `archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md`; commit `90c12312` |
+| Gas rule | "Gas reverts up" in all three layers; `callbackGas` in layer 2, `callGas` in layer 3. | `archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-01-gas-revert-up.md` |
 | Creation size guard | `test/hardened/CreationGasCap.t.sol` keeps every creation under 90% of the cap at 1,600 gas per runtime byte (Sepolia's price). | same file |
 | Gate | Sepolia gate `Enforcing`; 943 gate `DetectBeaconRootsAndRegistry`. Confirm-then-send in the dapp and the traffic bot, same epoch (commit `5ad55d4f`). | `src/hardened/BeaconForkGate.sol`; `docs/hardened-build-contract.md`, "Gate evidence: confirm, then send" |
 | Light clients | The backend's watcher owns keep-alive since 2026-11-06; every period's handoff archived; "stranded" only when every source lacks a handoff; deadline warning on the status page and the dapp (commit `9594c63c`). | `docs/testnet-run.md`, "Keeping the light clients alive" |
-| Proving | Prove on finality (2026-10-31), adaptive warm-up, batching, profit rule, deduplication, minimum interval from the last proof (2026-11-01); one job per finality and a GPU budget per direction (commit `f92ee1c5`); the idle timeout owned by the backend (`feat/idle-timeout-sync`). | `docs/superpowers/specs/2026-10-31-prove-on-finality.md`; `explorer/backend/README.md` |
-| GPU | RTX 5090 on the RunPod serverless endpoint: warm proof about 36 s, first proof on a worker about 51 s, cold start 24 s to 412 s. Image v6 on the template; v7 did not start (cause unknown). MIG slices are handed out even when only whole GPUs are listed. | `docs/gpu-trial-2026-11-01.md` |
+| Proving | Prove on finality (2026-10-31), adaptive warm-up, batching, profit rule, deduplication, minimum interval from the last proof (2026-11-01); one job per finality and a GPU budget per direction (commit `f92ee1c5`); the idle timeout owned by the backend (`feat/idle-timeout-sync`). | `archive/dev-history-2026-12-07:docs/superpowers/specs/2026-10-31-prove-on-finality.md`; `explorer/backend/README.md` |
+| GPU | RTX 5090 on the RunPod serverless endpoint: warm proof about 36 s, first proof on a worker about 51 s, cold start 24 s to 412 s. Image v6 on the template; v7 did not start (cause unknown). MIG slices are handed out even when only whole GPUs are listed. | `archive/dev-history-2026-12-07:docs/gpu-trial-2026-11-01.md` |
 | Delivery | Runner delivers paying items; since 2026-11-09 also a covered item with no paying offer after `deliverUnpaidAfterSeconds` (3600), within a daily spend cap per chain (Sepolia 0.05 ETH, 943 one million PLS). | `explorer/bots/README.md`; commit `039a7b8e` |
 | RPC in the dapp | One pool per chain (valve.city, pulsechain.com, publicnode), round robin, 30 s bench on 429/5xx. Beacon default `one.valve.city/beacon/vk_demo/<chain>`. | commit `34e5daf9`; `explorer/web/docs/pages/08-settings-and-explore.md` |
-| Off-chain red team | 2026-10-29: 13 findings fixed in two rounds, none high or critical. | `docs/red-team-2026-10-29-offchain.md`, "Status" |
+| Off-chain red team | 2026-10-29: 13 findings fixed in two rounds, none high or critical. | `archive/dev-history-2026-12-07:docs/red-team-2026-10-29-offchain.md`, "Status" |
 | Release | Channels `next` (staging key) and `stable` (production key); stable zkb.fi is 0.1.1; `promote.sh` requires the commit on `origin/main`. | `docs/release.md` |
 | Costs, measured | GPU about $0.65 to $1.2 a day on testnet; app server €12.49 a month. | owner context, `GET /billing` (`explorer/backend/README.md`) |
 
@@ -201,19 +201,19 @@ Dry run with `DeployBridge.s.sol` against forks of both mainnets; read every val
   `script/mainnet/checkpoint.sh` fetches each checkpoint and refuses unless two independent beacon APIs agree; only one
   public PulseChain beacon API answers today, so it refuses PulseChain until a second source exists. The dry run on
   anvil forks deployed every contract and passed every read-back, in the simulation and after mining
-  (`docs/mainnet-dry-run-2026-11.md`). Open: E1, D12, the second PulseChain beacon API, and Phase 3 step 2 (needs the
+  (`archive/dev-history-2026-12-07:docs/mainnet-dry-run-2026-11.md`). Open: E1, D12, the second PulseChain beacon API, and Phase 3 step 2 (needs the
   GPU).
 
 **A5. Mainnet gas and the EIP-7825 cap.** The split was measured against Sepolia, which runs Amsterdam and charges about
 1,580 to 1,600 gas per byte of new code (`test/hardened/CreationGasCap.t.sol`). On Ethereum mainnet, code is charged
 200 gas per byte today **(guess: until the same repricing reaches mainnet)**, so each creation needs about 1.6 to 2.7
 million gas, far under the cap; the test's 1,600 per byte already covers the repriced case. Re-run `eth_estimateGas` of
-every creation on mainnet the week of the deployment (`docs/redeploy-2026-11-gas.md` did the same for Sepolia).
+every creation on mainnet the week of the deployment (`archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md` did the same for Sepolia).
 `known-issues.md` 2.10 is stale (pre-split figures) and should be closed with the measurement. Size: S.
 - **Status 2026-11-25: measured.** Mainnet charges 200 gas per byte of new code; the largest creation is
   `DeliveryRouter` at 2,132,573 gas on the forks (12.7% of the cap). Totals with the verifier: 18,472,945 gas on
   Ethereum, 20,126,761 on PulseChain. 2.10 updated. Rerun on the audited commit the week of the deployment
-  (`docs/mainnet-dry-run-2026-11.md`).
+  (`archive/dev-history-2026-12-07:docs/mainnet-dry-run-2026-11.md`).
 
 **A6. Forks we cannot predict.** Owner, 2026-11-10: "i thought we already had upgrade code available. you are saying
 that we do not? lets assume that we cannot know what the structure will be updated to nor when". There is no upgrade
@@ -300,7 +300,7 @@ refused every depth on testnet). Check each mainnet provider for these before la
 access"). Size: M.
 
 **B3. GPU prover.** One RunPod endpoint serves both directions; template on image v6; v7 never started; MIG slices
-were assigned against the type list (`docs/gpu-trial-2026-11-01.md`). Mainnet needs: the worker image built from the
+were assigned against the type list (`archive/dev-history-2026-12-07:docs/gpu-trial-2026-11-01.md`). Mainnet needs: the worker image built from the
 audited commit's program files (`known-issues.md` 2.6), its `VERIFIER_HASH` check, the cause of the v7 failure or a v6
 rebuild, a mainnet endpoint (or the same one with a mainnet route; **D6**), `idleTimeoutSeconds` (default 5,
 `explorer/backend/README.md`), `gpuBudgetUsdPerDirectionPerDay` (5 in the template), and one job per finality (in
@@ -367,7 +367,7 @@ size them for both (a cap that one attacker fills also holds back honest unprice
 rest of the day; a chain with no cap delivers neither).
 
 **C4. Gas on PulseChain.** The tip floor (C2), the base fee in PLS, and `requiredDeliveryGas` with the split's extra
-13,400 gas per token delivery (`docs/redeploy-2026-11-gas.md`, "What the split costs a delivery"). Ethereum-bound
+13,400 gas per token delivery (`archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md`, "What the split costs a delivery"). Ethereum-bound
 deliveries cost about 536,000 gas each **(guess at mainnet prices: $3 a delivery at 2 gwei)**, so the 1% maximum covers
 an Ethereum delivery only above about $300 sent **(guess)**; below that the runner relies on the unpaid rule (C2) or
 leaves it to the user.
@@ -405,7 +405,7 @@ for nothing else, so the predicted addresses hold), the runner hot wallet (small
 The release production key exists (one public key in `explorer/landing/landing.config.json`) and stays.
 
 **E2. Reward and failed-delivery addresses.** On testnet the failed-delivery address is the deployer
-(`docs/redeploy-2026-11-gas.md`, "Checked on the live chains"). On mainnet the failed-delivery address receives users'
+(`archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md`, "Checked on the live chains"). On mainnet the failed-delivery address receives users'
 tokens that the router cannot deliver (`known-issues.md` 1.20), so it holds user money.
 - **D12.** Who holds the mainnet reward address and the failed-delivery address (a hardware wallet, a multisig), and
   what is the written policy for returning tokens that land at the failed-delivery address?
@@ -432,8 +432,8 @@ contracts that can lose funds, and the guest programs), tier 2 (deploy script, c
 - Size: L (the audit itself several weeks **(guess)**, plus fixes and a re-review).
 
 **S2. Internal history the auditor gets:** `docs/red-team.md`, `docs/red-team-revision-2.md`,
-`docs/red-team-2026-10-29-offchain.md`, `docs/local-attack-report.md`, `docs/audit/known-issues.md`,
-`docs/audit/invariants.md`, `docs/spec-deviations.md`, `docs/zkbridge-paper-review.md`.
+`archive/dev-history-2026-12-07:docs/red-team-2026-10-29-offchain.md`, `archive/dev-history-2026-12-07:docs/local-attack-report.md`, `docs/audit/known-issues.md`,
+`docs/audit/invariants.md`, `docs/spec-deviations.md`, `archive/dev-history-2026-12-07:docs/zkbridge-paper-review.md`.
 
 **S3. One more internal pass on what changed since the red teams:** the split libraries, the gas rule, the router's
 `Delivered` event, the runner's unpaid rule and layout calls (commit `ff3b2a27`). Size: M.
@@ -483,7 +483,7 @@ commit and a note in `known-issues.md`. Fix review by the auditor. The testnet r
 
 **Phase 4: limited launch (2 to 4 weeks).**
 1. Deploy (Ethereum first, then PulseChain; one deployer, nonces fixed between dry run and run; on PulseChain pass
-   `--with-gas-price` with the priority fee from the start, `docs/redeploy-2026-11-gas.md`).
+   `--with-gas-price` with the priority fee from the start, `archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md`).
 2. Deployment file, indexer, backend, runner, status page on the mainnet pair; the runner opens both bridges.
 3. Release to `next.zkb.fi` with mainnet; team transfers both ways, small amounts, every direction and
    token kind (native, ERC-20, a copy's first deployment, a relay with a call).

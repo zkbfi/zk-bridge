@@ -9,7 +9,7 @@ import {MessageFixtures} from "./utils/MessageFixtures.sol";
 import {ForkProofs} from "./utils/ForkProofs.sol";
 
 /// @notice The fork rule of the message verifier comes from proof, and from the same list as the deposit gate
-/// (`docs/superpowers/specs/2026-11-10-mainnet-readiness.md`, A6, part 2). The gate admits a deposit when `ForkShape.judge`
+/// (`docs/decisions/2026-11-10-mainnet-readiness.md`, A6, part 2). The gate admits a deposit when `ForkShape.judge`
 /// proves an allowed shape of the state of its chain. The bridge on the other chain proves a message when the same judge
 /// proves an allowed shape of the state of its source block, and the `block_roots` and `historical_summaries` positions
 /// that it accepts are the positions of the same shapes. The tests below fail if the two ever diverge: a shape that the

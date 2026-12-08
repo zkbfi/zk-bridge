@@ -67,7 +67,7 @@ import {
 /// receiver contract: the mediator knows no router. A send refuses a callback gas above `MAX_CALLBACK_GAS`, the most
 /// that one transaction can give with the delivery around it, so every message that it sends can be delivered.
 ///
-/// The forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md). A false release, whatever caused it
+/// The forgery bound (docs/decisions/2026-11-25-forgery-bound-design.md). A false release, whatever caused it
 /// (a dishonest committee, a verifier or program bug, a bug in the message evidence or in this mediator), can take at
 /// most `boundShareBps` of a token per window of `boundWindowSeconds`. Per token, the allowance of a window is a
 /// snapshot taken at the first release of the window: `boundShareBps` of the matured base, rounded up. The base is

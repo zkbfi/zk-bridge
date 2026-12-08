@@ -1,6 +1,6 @@
 /**
  * The GPU spend guard. It stops a RunPod tier that leaks, without stopping the other tiers, so testnet keeps proving
- * (docs/superpowers/specs/2026-11-17-gpu-spend-guard-design.md). A tier is one configured RunPod endpoint. Two signals trip it:
+ * (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-17-gpu-spend-guard-design.md). A tier is one configured RunPod endpoint. Two signals trip it:
  * a worker that stays in a billed, busy state (`RUNNING`, `INITIALIZING`, `UNHEALTHY`) at every check for longer than
  * `stuckMinutes` (read from `GET /v2/serverless/{id}/workers` every `checkSeconds`), and a completed hour whose bill is
  * above `maxUsdPerHour` (read from `GET /v2/billing/serverless` every `spendCheckSeconds`). A trip reads the endpoint,

@@ -113,7 +113,7 @@ Sequence (the test): a token native on chain A takes 10% of every transfer out o
 
 ## HB-08 — The forgery bound: an entry with a call held a copy's queue, and a deposit right before a forgery raised its allowance
 
-Found by a review of the forgery bound (branch `worktree-agent-a10c0a929d763bdf5`, not deployed) on 2026-12-04. Both are in the bound's base, the amount whose share a window may release (`docs/superpowers/specs/2026-11-25-forgery-bound-design.md` rules 2 and 3).
+Found by a review of the forgery bound (branch `worktree-agent-a10c0a929d763bdf5`, not deployed) on 2026-12-04. Both are in the bound's base, the amount whose share a window may release (`docs/decisions/2026-11-25-forgery-bound-design.md` rules 2 and 3).
 
 **(a) Before (high).** On a bridged copy the base was `totalSupply`. An entry with a call mints nothing until it is complete (rule 6), so while it waits the supply does not grow, and each window counts only the share of the same supply against it. Every delivery through `DeliveryRouter` is such an entry, so honest users met this. Sequence (the test): a copy has a supply of 1, the share is 10% per window; someone delivers 1,000 with a call, and Carol's plain mint of 1 queues behind it. Each window counts 0.1 against the head. After 100 windows the head still waits for 989.9 and Carol has nothing; the head would take about 10,000 windows.
 

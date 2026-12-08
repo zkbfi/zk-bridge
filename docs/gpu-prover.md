@@ -246,7 +246,7 @@ The timeout of 900 seconds covers the wait for a worker (2 minutes), the cold st
 
 The owner's words: "start on the endpoint list in the prover"; "lets assume that the time to get the proof is of utmost importance. it seems like dedicated, especially if we assume that we will have consistent usage is the way to go"; "lets assume that the serverless one will have issues regarding inconsistent availability so we'll have to work around that"; "try to reduce costs wherever you can".
 
-So the prover can hold several endpoints in priority order: a dedicated worker first (always warm, about 36 s per proof on an RTX 5090, `docs/gpu-trial-2026-11-01.md`), and the serverless endpoint as the fallback (cold starts from 24 s to 7 minutes). It sends a job to one endpoint at a time and moves to the next only when the current one cannot give a proof. It never sends the same job to two endpoints at once, so the serverless endpoint bills nothing while the dedicated worker answers.
+So the prover can hold several endpoints in priority order: a dedicated worker first (always warm, about 36 s per proof on an RTX 5090, `archive/dev-history-2026-12-07:docs/gpu-trial-2026-11-01.md`), and the serverless endpoint as the fallback (cold starts from 24 s to 7 minutes). It sends a job to one endpoint at a time and moves to the next only when the current one cannot give a proof. It never sends the same job to two endpoints at once, so the serverless endpoint bills nothing while the dedicated worker answers.
 
 ```toml
 [prover]
@@ -345,7 +345,7 @@ Before the prover sends a job (a light-client update or a fork observation) to a
 - The prover sends the job to one tier only. When that tier then fails in a way another endpoint can help (the table above), the prover goes on with the tiers not given up yet: the ones still pinged, then the next in the list.
 - After the 200 the rules of the table above apply to the job. A tier that then answers `/prove` with "not ready" (another job took the worker) is awaited up to its ready wait again, counted from that request.
 
-The backend's warm-up pings only the first tier, so in the usual case the cheap worker is ready when the job comes. The warm-up is off on the server (`watch.warmup.enabled: false`) since 2026-11-19: it saved no GPU time, only about 31 s of latency, and its idle waits cost about $0.60 a day (docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md).
+The backend's warm-up pings only the first tier, so in the usual case the cheap worker is ready when the job comes. The warm-up is off on the server (`watch.warmup.enabled: false`) since 2026-11-19: it saved no GPU time, only about 31 s of latency, and its idle waits cost about $0.60 a day (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md).
 
 Log lines: `remote_tier_escalate` (`from_endpoint_index`, `from_endpoint`, `to_endpoint_index`, `to_endpoint`, `waited_seconds`) when a tier brings in the next, and `remote_tier_chosen` (`endpoint_index`, `endpoint`, `start_wait_ms`) when a tier answers 200 and gets the job. A tier that is given up while pinged writes `remote_endpoint_failover`. The pings are not counted in `not_ready_count`. The `prove_timing` line carries `start_wait_ms`: the time spent pinging before the job was sent. `failover_count` counts the tiers given up, not the tiers still pinged when another one won. No line shows a URL or a key.
 
@@ -355,10 +355,10 @@ The backend and the bots write this file from their JSON configuration (`explore
 
 Owner, 2026-11-13: "lets put all of these decisions into configurations". The RunPod side of the GPU tiers is a file in
 the repository, `deploy/runpod/endpoints.json`, and a script, `deploy/runpod/apply.mjs`, that makes RunPod match it. The
-design is in `docs/superpowers/specs/2026-11-13-gpu-tiers-design.md`. The file holds no secret.
+design is in `archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-13-gpu-tiers-design.md`. The file holds no secret.
 
 The file talks to RunPod's REST API v2 (`https://api.runpod.io/v2`). RunPod retired REST v1 on 2026-11-15, and its GraphQL
-API goes in early 2027, so the script uses neither. The design is in `docs/superpowers/specs/2026-11-16-runpod-api-v2-design.md`.
+API goes in early 2027, so the script uses neither. The design is in `archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-16-runpod-api-v2-design.md`.
 
 The file has four parts:
 

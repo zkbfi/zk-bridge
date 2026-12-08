@@ -13,7 +13,7 @@ Owner, 2026-11-22, verbatim: "write up the outflow cap options. remember, no adm
 
 Owner, 2026-11-10 (mainnet readiness D2), verbatim: "no, no caps in the uis. otherwise you are just shackling the user"
 
-Earlier decision (2026-10-22, known-issues 1.3): no flow limits. The auditors' request reopens it. This design is Option C of `docs/superpowers/specs/2026-11-22-outflow-cap-options.md`.
+Earlier decision (2026-10-22, known-issues 1.3): no flow limits. The auditors' request reopens it. This design is Option C of `docs/decisions/2026-11-22-outflow-cap-options.md`.
 
 ## Why Option C and not only D
 
@@ -80,7 +80,7 @@ As built:
 
 ## Amendment 2026-12-05 (decision of 2026-12-04, item 2: the smallest matured base over 7 windows)
 
-The owner's words, verbatim. Owner, 2026-12-04: "go with 1 through 4, commit and push". Item 2 of the decision that sentence approves (`docs/superpowers/specs/2026-12-04-forgery-bound-decision.md`): "Close the capital residual with 'smallest matured base over the last 7 windows'". The reason given there: capital an attacker locks must sit in the pool, visible to everyone, for a week before it raises any allowance. Not a cap on how fast the base may grow: such a cap needs a starting value in token units for a fresh token, which brings back the per-token setup the owner rejected on 2026-11-22. A fresh token simply waits 7 windows.
+The owner's words, verbatim. Owner, 2026-12-04: "go with 1 through 4, commit and push". Item 2 of the decision that sentence approves (`docs/decisions/2026-12-04-forgery-bound-decision.md`): "Close the capital residual with 'smallest matured base over the last 7 windows'". The reason given there: capital an attacker locks must sit in the pool, visible to everyone, for a week before it raises any allowance. Not a cap on how fast the base may grow: such a cap needs a starting value in token units for a fresh token, which brings back the per-token setup the owner rejected on 2026-11-22. A fresh token simply waits 7 windows.
 
 The residual this closes (known-issues 1.3 before this amendment, and `test_review_*` of HB-08): with the one-window lag, an attacker who locked `X` one full window before a forged release raised that window's allowance to `s × (P + X)`; `X = P(1 - s) / s` (9 × the pool at 10%) emptied an honest pool `P` in one window.
 

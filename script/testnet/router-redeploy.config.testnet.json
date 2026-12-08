@@ -1,6 +1,6 @@
 {
   "_notes": [
-    "Input of script/hardened/RedeployLayers.s.sol in REDEPLOY_MODE=router (layer 3 alone): a new DeliveryRouter that emits Delivered, one chain per run (REDEPLOY_CHAIN=chainA or chainB). See docs/redeploy-2026-11-gas.md, \"Layer 3 later, alone\".",
+    "Input of script/hardened/RedeployLayers.s.sol in REDEPLOY_MODE=router (layer 3 alone): a new DeliveryRouter that emits Delivered, one chain per run (REDEPLOY_CHAIN=chainA or chainB). See archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md, \"Layer 3 later, alone\".",
     "previous*: the contracts that run now, deployed on 2026-11-08 (deploy/deployments/sepolia-pls943.json). The new router is bound to previousMediator for good; the script refuses a previousRouter whose mediator is another one, and reads the wrapped native token, the reward address and the failed delivery address from previousRouter.",
     "deployerNonce: read it with `cast nonce 0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc --rpc-url <alias>` right before the run and replace the placeholder. The script refuses the placeholder by name and refuses a nonce that differs from the chain's, because it checks the new router against the predicted address.",
     "deployer: the testnet deployer 0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc (1Password vault zkb.fi, item \"testnet deployer wallet\"). The script refuses another signer.",

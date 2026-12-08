@@ -1,7 +1,7 @@
 /*
  * The bridge screen. Colours are custom properties per theme class on <html> (set by src/app/theme.ts).
  * Shapes follow the design language: square panels (no radius), pill controls (radius 999px), one ring radius,
- * heavy dots. Shadows only for elevation (--zb-elev-1 menus, --zb-elev-2 sheets and modals; owner decision 2026-11-06); one gradient (the band in Ember on black); no opacity on the pulse. Spec: docs/superpowers/specs/2026-10-30-dapp-bridge-first-design.md
+ * heavy dots. Shadows only for elevation (--zb-elev-1 menus, --zb-elev-2 sheets and modals; owner decision 2026-11-06); one gradient (the band in Ember on black); no opacity on the pulse. Spec: archive/dev-history-2026-12-07:docs/superpowers/specs/2026-10-30-dapp-bridge-first-design.md
  */
 /* Type and spacing scale (owner: "the baseline should be larger. and large can be achieved on larger screens"). Defined
    once; every size on the bridge screens reads it. Fluid from phones (390) to desktops (1440). */

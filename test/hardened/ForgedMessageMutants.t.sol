@@ -24,7 +24,7 @@ import {ForgedMessageBase, LookalikeEmitter} from "./ForgedMessage.t.sol";
 ///   2. a TEST-ONLY copy of the delivery path with that one check removed (`MutantMessageBridge`, in
 ///      `test/hardened/utils/MutantMessageBridge.sol`) accepts the same proof, and the mediator releases to the attacker, within the forgery bound.
 ///
-/// With the forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md) the mutant no longer drains the
+/// With the forgery bound (docs/decisions/2026-11-25-forgery-bound-design.md) the mutant no longer drains the
 /// mediator: the forged release waits behind an honest queued release, takes nothing in the first window (at most the
 /// allowance), and from then on at most the allowance of each window; the rest stays queued. Test B1b shows the take of
 /// a forgery that finds no queue: exactly one allowance in the first window.

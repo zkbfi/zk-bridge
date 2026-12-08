@@ -325,7 +325,7 @@ export type CompanionInput = Omit<DecisionInput, "batch" | "urgent"> & { readonl
 
 /**
  * Decides whether a direction proves as the companion of the other direction's proof
- * (docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md, decision 2): it would start a proof now
+ * (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md, decision 2): it would start a proof now
  * if its minimum interval had passed. That is {@link decideProof} without the batch rule (the interval is the only thing
  * a batch waits for; a batch that pays is due anyway), so every other check still applies: a finality newer than the
  * covered head, enough signatures, a light client that is not stranded, no pending proof from the head. With no message

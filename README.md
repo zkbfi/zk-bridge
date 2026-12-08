@@ -145,7 +145,7 @@ Requirements: Foundry (`forge`, `anvil`), Node.js with pnpm, and Rust with Cargo
 | [`docs/hardened-build-contract.md`](docs/hardened-build-contract.md) | The design and interfaces of the hardened build, with every decision |
 | [`docs/zk-bridge-comparison.md`](docs/zk-bridge-comparison.md) | Comparison with other zero-knowledge bridges, the PulseChain concentration measurement, and the gap list |
 | [`docs/sp1-version-policy.md`](docs/sp1-version-policy.md) | How we pin the SP1 release, and what to do after an advisory |
-| [`docs/zkbridge-paper-review.md`](docs/zkbridge-paper-review.md) | A review of the zkBridge paper |
+| [`archive/dev-history-2026-12-07:docs/zkbridge-paper-review.md`](https://github.com/zkbfi/zk-bridge/blob/archive/dev-history-2026-12-07/docs/zkbridge-paper-review.md) | A review of the zkBridge paper |
 | [`docs/rpc-proxy.md`](docs/rpc-proxy.md) | rpc.zkb.fi: the dapp's RPC (a filter in the backend in front of eRPC), its rules and limits, and how to deploy it |
 
 ## Safety

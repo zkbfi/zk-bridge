@@ -168,7 +168,7 @@ export async function startWatch(input: { context: BackendModuleContext; service
   if (closed > 0) logger.info("warmup_sessions_closed", { count: closed });
   const stoppers: Array<() => Promise<void>> = [];
   // When one direction starts a proof, the other may prove as its companion in the same worker session
-  // (docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md).
+  // (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md).
   const watchers = new Map<ProofDirection, DirectionWatcher>();
   for (const direction of directions) {
     const { source, destination } = sidesOf(pair, direction);

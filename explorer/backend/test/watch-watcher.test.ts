@@ -1302,7 +1302,7 @@ describe("the direction watcher, while the destination bridge waits for deposits
 });
 
 describe("the direction watcher, as the companion of the other direction's proof (2026-11-19)", () => {
-  // docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md, decision 2: when one direction starts
+  // archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md, decision 2: when one direction starts
   // a proof, the other proves in the same tick if it would prove now had its minimum interval passed.
   const WAIT: BatchRule = { minIntervalSeconds: 3600, lookaheadSeconds: 384, marginWad: 10n ** 18n, unpricedAtMaximumPays: true };
   const reading = observation(HEAD + 128);

@@ -523,7 +523,7 @@ describe("urgent reasons: a proof before the minimum interval ends (2026-11-07)"
 });
 
 describe("companionDecision (2026-11-19, one GPU session for both directions)", () => {
-  // docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md, decision 2.
+  // archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md, decision 2.
   const HOUR = 3600;
   function companion(overrides: Partial<Parameters<typeof companionDecision>[0]> = {}) {
     return companionDecision({

@@ -41,7 +41,7 @@ const batchFields = {
   /**
    * When the other direction of the pair starts a proof, this direction proves in the same tick if it would prove now
    * had its minimum interval passed, so both proofs share one worker start. Default `true`. `false`: this direction is
-   * never started as a companion. See docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md.
+   * never started as a companion. See archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md.
    */
   companionProofs: z.boolean().optional(),
 };

@@ -403,7 +403,7 @@ export function createDirectionWatcher(input: DirectionWatcherInput): DirectionW
   }
 
   /**
-   * The companion of a proof the other direction just started (docs/superpowers/specs/2026-11-19-one-gpu-session-both-
+   * The companion of a proof the other direction just started (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-
    * directions-design.md, decision 2). It reads the light client and the messages afresh and decides with the newest
    * finality this watcher handled, skipping only the minimum interval: no job of the direction may run, no finality is
    * proved twice, the GPU guard must not have zeroed the tiers, and the request service applies every gate it applies to

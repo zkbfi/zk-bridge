@@ -281,7 +281,7 @@ contract ForgeryBoundHandler is Test {
     }
 }
 
-/// @notice Invariants of the forgery bound (docs/superpowers/specs/2026-11-25-forgery-bound-design.md, test plan).
+/// @notice Invariants of the forgery bound (docs/decisions/2026-11-25-forgery-bound-design.md, test plan).
 /// forge-config: default.invariant.runs = 32
 /// forge-config: default.invariant.depth = 80
 /// forge-config: default.invariant.fail-on-revert = true

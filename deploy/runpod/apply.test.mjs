@@ -533,7 +533,7 @@ test("applyPlan with no flags and an empty plan writes nothing", async () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Pairs (docs/superpowers/specs/2026-11-18-two-pairs-gas-and-proving-design.md, decision 4)
+// Pairs (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-18-two-pairs-gas-and-proving-design.md, decision 4)
 
 test("every endpoint names its pair: the live tiers are sepolia-pls943, the mainnet tiers are eth-pls, pending, with the same pools and workers min 0", () => {
   const tiers = config().endpoints;

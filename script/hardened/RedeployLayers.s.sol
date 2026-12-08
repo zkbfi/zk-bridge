@@ -58,7 +58,7 @@ import {ForkRegistry} from "../../src/hardened/ForkRegistry.sol";
 /// is read from the old gate). Before anything is sent, the layer modes require that the kept send cutoff is zero or
 /// still ahead (`requireSendsOpen`). After deployment the script reads every value back from the new
 /// contracts and refuses a mismatch. The new bridges start locked and with no layout rows: see
-/// `docs/redeploy-2026-11-gas.md` for the steps after the deployment.
+/// `archive/dev-history-2026-12-07:docs/redeploy-2026-11-gas.md` for the steps after the deployment.
 ///
 /// Run with `REDEPLOY_CONFIG=<path> REDEPLOY_MODE=layers forge script script/hardened/RedeployLayers.s.sol --account
 /// <keystore>`. Add `--broadcast` to send the transactions. Without it, nothing reaches a chain.

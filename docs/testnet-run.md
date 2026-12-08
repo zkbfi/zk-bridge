@@ -609,7 +609,7 @@ gates: `RedeployLayers` in `REDEPLOY_MODE=layers`, eight creations per chain in 
 (the three code-review rounds of 2026-11-18, configuration `script/testnet/redeploy-2026-11-20.config.testnet.json`), with
 the addresses, the gas of each creation, the rehearsal, the drain, the switch of the server (deployment file, runner
 state, indexer blue/green, backend, bots), the release and the rollback, is in
-[the redeploy plan](redeploy-2026-11-gas.md), "The layers of 2026-11-20 (prepared, not sent)". After the run,
+[the redeploy plan](https://github.com/zkbfi/zk-bridge/blob/archive/dev-history-2026-12-07/docs/redeploy-2026-11-gas.md), "The layers of 2026-11-20 (prepared, not sent)". After the run,
 `script/testnet/redeploy-check.sh <rpc> <rpc of the other chain> <old router> <new router> <new router on the other chain>`
 checks the wiring of one chain, read only.
 
