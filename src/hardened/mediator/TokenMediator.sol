@@ -463,7 +463,6 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @notice The share of the bound for `token` now, in basis points, or `UNCAPPED_SHARE_BPS` while the token is
     /// young. A token never relayed reads as uncapped, because its first relay starts its age.
     function currentShareBps(address token) external view returns (uint256) {
-        if (_bound[token].firstSeen == 0) return UNCAPPED_SHARE_BPS;
         return _shareOf(token);
     }
 

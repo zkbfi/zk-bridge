@@ -1110,6 +1110,47 @@ contract TokenMediatorBoundTest is MediatorFixture {
         assertEq(mediatorA.mediatorBalance(token), 0, "the record is paid out");
     }
 
+    /// Claim: on day 30 a release is capped at 25% of the matured base and the rest queues. Shows: 10,000 locked on
+    /// day 0; a release of 10,000 exactly 30 windows later pays 2,500 and queues 7,500. Matters: the wiring of the age
+    /// into a release (not only the views) is checked at the switch.
+    function test_schedule_onDayThirtyAReleaseIsCappedAtAQuarter() public {
+        address token = _freshToken();
+        uint256 start = block.timestamp;
+        _lockOf(token, 10_000 ether);
+        vm.warp(start + 30 * WINDOW);
+        _release(token, bob, 10_000 ether);
+        assertEq(MockERC20(token).balanceOf(bob), 2_500 ether, "day 30 pays 25% of the base");
+        assertEq(mediatorA.queueLength(token), 1, "the rest queues");
+        assertEq(mediatorA.queuedTotal(token), 7_500 ether, "7,500 waits");
+    }
+
+    /// Claim: a token that was never relayed reads as uncapped in every view, because its first relay starts its age.
+    /// Shows: currentShareBps is 0 and firstRelayAt is 0 for a fresh token. Matters: the views agree with what the
+    /// first release will do.
+    function test_schedule_aTokenNeverRelayedReadsUncapped() public {
+        address token = _freshToken();
+        assertEq(mediatorA.firstRelayAt(token), 0, "never relayed");
+        assertEq(mediatorA.currentShareBps(token), 0, "uncapped");
+        assertEq(mediatorA.allowanceRemaining(token), type(uint256).max, "the allowance view agrees");
+    }
+
+    /// Claim: the uncapped period can last up to one window more than 30, because windows are aligned to the clock and
+    /// a window keeps the allowance of its first release. Shows: a first relay late in a window; the first release of
+    /// the window in which the token turns 30 is still uncapped, and it pays whole. Matters: the documented residual
+    /// is "uncapped for 30 to 31 days", not exactly 30.
+    function test_schedule_theUncappedPeriodCanReachThirtyOneDays() public {
+        uint256 windowStart = (block.timestamp / WINDOW + 1) * WINDOW;
+        vm.warp(windowStart + WINDOW - 1 hours);
+        address token = _freshToken();
+        _lockOf(token, 10_000 ether);
+        vm.warp(windowStart + 30 * WINDOW);
+        _release(token, bob, 6_000 ether);
+        vm.warp(windowStart + 31 * WINDOW - 2 hours);
+        _release(token, bob, 4_000 ether);
+        assertEq(MockERC20(token).balanceOf(bob), 10_000 ether, "the window that opened at age 29 stays uncapped");
+        assertEq(mediatorA.queueLength(token), 0, "nothing queued");
+    }
+
     /// Claim: the first relay sets the age once and nothing resets it, a native record emptied to zero included. Shows:
     /// a token relayed on day 0, emptied on day 5, relayed again on day 40 is still aged 40 days, so its share is 25%
     /// (a reset would make it uncapped). Matters: "first relay sets age once (never reset)".
