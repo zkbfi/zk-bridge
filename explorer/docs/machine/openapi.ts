@@ -86,6 +86,9 @@ export const buildIndexerSpec = (): OpenApiDocument => {
       "/api/light-client-costs": { get: get("Light client update costs", "What head updates cost per chain and per poster.", [], json(open("Costs per chain and per poster."), "The costs.")) },
       "/api/gate": { get: get("Gate events", "Events of the gate contracts, newest first.", [limit(500, 50)], json(open("The gate events."), "The events.")) },
       "/api/registry": { get: get("Fork registry observations", "What the fork registry on PulseChain recorded.", [], json(open("The observations."), "The observations.")) },
+      "/api/queued-releases": {
+        get: get("Queued releases", "Releases the forgery bound queued on a destination mediator, oldest place first. A mediator without the bound never queues, so the list is empty.", [query("token", "Only this token's queue.", { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" }), chainId, query("state", "all: also entries already paid or refused (default: only those that still wait).", { type: "string", enum: ["all"] }), limit(500, 100)], json(list("items", open("One queued release.")), "The queued releases.")),
+      },
       "/api/tokens": { get: get("Tokens", "Every token the bridge has seen, with its bridged copy.", [], json(list("tokens", open("One token.")), "The tokens.")) },
       "/api/audit": { get: get("Escrow and supply audit", "For each token, what the mediator holds against what the bridged copy has in supply.", [], json(open("The audit."), "The audit.")) },
       "/api/escrow": { get: get("Escrow and bridged supply", "The amounts locked in the mediators and the supply of bridged copies.", [], json(open("Escrow and bridgedSupply."), "The amounts.")) },
