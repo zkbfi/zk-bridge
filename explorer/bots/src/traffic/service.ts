@@ -158,6 +158,7 @@ async function runTraffic(input: StartTrafficInput, statePath: string): Promise<
       logger,
       now,
       ...(overrides.sleep === undefined ? {} : { sleep: overrides.sleep }),
+      receiptTimeoutMilliseconds: traffic.receiptTimeoutSeconds * 1000,
     });
     const state = createStateFile({ path: statePath, schema: trafficStateSchema, initial: INITIAL_TRAFFIC_STATE });
     const enabled = DIRECTIONS.filter((direction) => traffic.directions[direction].enabled);

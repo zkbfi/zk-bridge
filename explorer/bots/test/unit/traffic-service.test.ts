@@ -89,6 +89,22 @@ function fakeNode(chainId: 1 | 369) {
   return { client: client as unknown as PublicClient, sent };
 }
 
+/**
+ * A reader whose first allowance read shows the state before an approval, and whose later reads show the approval as
+ * landed, as a chain does once the approval is mined.
+ */
+function approvingReaderOf(chainId: number, state: FakeReaderState) {
+  const reader = fakeReader(chainId, state);
+  let reads = 0;
+  return {
+    ...reader,
+    allowance: async (token: Address, owner: Address, spender: Address) => {
+      reads += 1;
+      return reads === 1 ? reader.allowance(token, owner, spender) : 10n ** 30n;
+    },
+  };
+}
+
 /** Readers whose balances the test sets, one per chain, and a node for each chain. */
 function overridesFor(extra: TrafficOverrides = {}) {
   const states: Record<number, FakeReaderState> = {
@@ -105,10 +121,11 @@ function overridesFor(extra: TrafficOverrides = {}) {
       urls.push(rpcUrl);
       return (rpcUrl.endsWith(":1") ? nodes[1] : nodes[369]).client;
     },
-    reader: (chainId) => fakeReader(chainId, states[chainId] as FakeReaderState),
+    reader: (chainId) => approvingReaderOf(chainId, states[chainId] as FakeReaderState),
     gate: () => null,
     random: () => 0,
     now: () => NOW,
+    sleep: async () => undefined,
     ...extra,
   };
   return { overrides, states, nodes, dispose, urls };
@@ -498,7 +515,7 @@ describe("startTraffic, failures", () => {
         return failing.tokenBalance(token, account);
       },
     };
-    await run(created, { ...overrides, reader: (chainId) => (chainId === 1 ? broken : fakeReader(369, states[369]!)) });
+    await run(created, { ...overrides, reader: (chainId) => (chainId === 1 ? broken : approvingReaderOf(369, states[369]!)) });
     expect(named(created, "traffic_failed")[0]).toMatchObject({ direction: "first-to-second", error: { message: "rpc down" } });
     expect(named(created, "traffic_sent").map((event) => event.direction)).toEqual(["second-to-first"]);
     expect(JSON.parse(readFileSync(statePath(created), "utf8")).directions["first-to-second"]).toBeNull();

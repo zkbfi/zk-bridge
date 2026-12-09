@@ -46,6 +46,11 @@ export interface TrafficInput {
   readonly logger: Logger;
   /** Waits, between two looks at the gate when the epoch has no header yet. Default: a timer. */
   readonly sleep?: (milliseconds: number) => Promise<void>;
+  /**
+   * How long the bot waits for an approval to show in the allowance it reads. The configured receipt timeout of the chain.
+   * Default: 300 seconds, the configured default.
+   */
+  readonly receiptTimeoutMilliseconds?: number;
   /** The clock, in milliseconds, that the time left in the epoch is read from. Default: `Date.now`. */
   readonly now?: () => number;
 }
@@ -74,6 +79,12 @@ export const GATE_EPOCH_DEFERS = 3;
  * it was left. The service gives such an attempt back to the plan instead of dropping the send.
  */
 export const RETRYABLE_SKIPS: ReadonlySet<string> = new Set(["gate-not-confirmed", "gate-epoch-has-no-header", "gate-epoch-ending"]);
+
+/** The pause between two reads of the allowance after an approval was mined. */
+export const APPROVAL_POLL_MILLISECONDS = 1_000;
+
+/** The receipt timeout that the bot assumes when its input names none: the configured default of 300 seconds. */
+const DEFAULT_RECEIPT_TIMEOUT_MILLISECONDS = 300_000;
 
 /** The pause before asking the gate again after a node error. */
 export const GATE_NODE_RETRY_MILLISECONDS = 3000;
@@ -128,6 +139,22 @@ export function createTraffic(input: TrafficInput): Traffic {
   const wallet = sides[0].port.account;
   const now = input.now ?? Date.now;
   const sleep = input.sleep ?? ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  const receiptTimeoutMilliseconds = input.receiptTimeoutMilliseconds ?? DEFAULT_RECEIPT_TIMEOUT_MILLISECONDS;
+
+  /**
+   * Waits until the allowance that the chain reads shows `amount` for the mediator. The send of the approval waits for its
+   * receipt, but the node that answers the next read can lag behind the node that gave the receipt. A relay simulated on
+   * such a node reverts with ERC20InsufficientAllowance. Returns false when the read still shows too little when the
+   * receipt timeout has passed. The timeout counts pauses, not the clock, so a test with a fake sleep ends.
+   */
+  async function awaitApproval(source: TrafficSide, wallet: Address, token: Address, amount: bigint): Promise<boolean> {
+    const pauses = Math.ceil(receiptTimeoutMilliseconds / APPROVAL_POLL_MILLISECONDS);
+    for (let read = 0; read <= pauses; read += 1) {
+      if ((await source.reader.allowance(token, wallet, source.contracts.mediator)) >= amount) return true;
+      if (read < pauses) await sleep(APPROVAL_POLL_MILLISECONDS);
+    }
+    return false;
+  }
 
   /** The candidates of a direction: the native tokens of the source, and the copies on the source of the destination's tokens. */
   async function candidatesOf(source: TrafficSide, destination: TrafficSide): Promise<Candidate[]> {
@@ -201,6 +228,9 @@ export function createTraffic(input: TrafficInput): Traffic {
       if (!receipt.success) return skip(direction, "approval-reverted", { ...described, transactionHash: receipt.hash });
       logger.info("traffic_approved", { direction, ...described, transactionHash: receipt.hash });
       native -= receipt.gasUsed * receipt.effectiveGasPrice;
+      if (!(await awaitApproval(source, wallet, candidate.sourceToken, amount))) {
+        return skip(direction, "approval-not-visible", { ...described, transactionHash: receipt.hash, detail: `the allowance of the mediator still reads below ${amount} after the approval was mined` });
+      }
     }
 
     // The first send of a native token deploys its copy on the destination. The send needs no gas number for that: the

@@ -4,7 +4,8 @@ import { beaconForkGateAbi, decodeFeeDirector, defaultTip, GateEvidenceError, pr
 import { boundsOf } from "../../src/traffic/plan.ts";
 import { parseTestTokens } from "../../src/traffic/tokens-file.ts";
 import type { TrafficGate } from "../../src/traffic/gate.ts";
-import { createTraffic, GATE_EPOCH_DEFERS, GATE_WAITS, RETRYABLE_SKIPS, type TrafficSide } from "../../src/traffic/traffic.ts";
+import { approvalData } from "../../src/traffic/chain.ts";
+import { APPROVAL_POLL_MILLISECONDS, createTraffic, GATE_EPOCH_DEFERS, GATE_WAITS, RETRYABLE_SKIPS, type TrafficSide } from "../../src/traffic/traffic.ts";
 import { memoryLogger } from "../support/builders.ts";
 import { DOLLAR, PLAIN, copyAddressOf, fakePort, fakeReader, requestLog, tokenFile, type FakePort, type FakeReaderState } from "../support/traffic.ts";
 
@@ -30,6 +31,14 @@ interface World {
 function sideOf(chainId: number, seed: number, options: { router?: boolean; reserve?: bigint; gate?: TrafficGate } = {}) {
   const state: FakeReaderState = { native: 10n ** 18n, balances: new Map(), allowances: new Map() };
   const port = fakePort(chainId, WALLET);
+  // A mined approval raises the allowance that the reader reports, as the chain does.
+  const approvalSelector = approvalData(WALLET).slice(0, 10);
+  const send = port.send;
+  port.send = async (request) => {
+    const receipt = await send(request);
+    if (receipt.success && request.data.slice(0, 10) === approvalSelector) state.allowances.set(request.to.toLowerCase(), 10n ** 30n);
+    return receipt;
+  };
   const side: TrafficSide = {
     chainId,
     name: `chain-${chainId}`,
@@ -42,7 +51,7 @@ function sideOf(chainId: number, seed: number, options: { router?: boolean; rese
   return { side, port, state };
 }
 
-function world(options: { secondRouter?: boolean; symbols?: readonly string[]; random?: () => number; gate?: TrafficGate; reserve?: bigint; sleep?: (milliseconds: number) => Promise<void>; now?: () => number } = {}): World {
+function world(options: { secondRouter?: boolean; symbols?: readonly string[]; random?: () => number; gate?: TrafficGate; reserve?: bigint; sleep?: (milliseconds: number) => Promise<void>; now?: () => number; receiptTimeoutMilliseconds?: number } = {}): World {
   const first = sideOf(1, 0x10, { ...(options.gate === undefined ? {} : { gate: options.gate }), ...(options.reserve === undefined ? {} : { reserve: options.reserve }) });
   const second = sideOf(369, 0x20, { router: options.secondRouter ?? true });
   const settings = { amount: { minimum: "1", maximum: "25" }, balance: { minimum: "1000", maximum: "900000" } };
@@ -60,6 +69,7 @@ function world(options: { secondRouter?: boolean; symbols?: readonly string[]; r
     random: options.random ?? (() => 0),
     logger: logs.logger,
     ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
+    ...(options.receiptTimeoutMilliseconds === undefined ? {} : { receiptTimeoutMilliseconds: options.receiptTimeoutMilliseconds }),
     // Unless a test sets a clock, the epoch of the gate tests has 200 seconds left.
     now: options.now ?? (() => (EPOCH_END - 200) * 1000),
   });
@@ -70,6 +80,50 @@ const announce = () => vi.fn(async () => undefined);
 const eventsNamed = (logs: World["logs"], name: string) => logs.events().filter((event) => event.event === name);
 
 describe("a traffic send", () => {
+  it("waits until the allowance shows the approval before it simulates the relay", async () => {
+    // The node that answers a read can lag behind the receipt: the first reads after the approval still show no allowance.
+    const sleeps: number[] = [];
+    const { first, traffic } = world({ sleep: async (milliseconds) => void sleeps.push(milliseconds) });
+    first.state.balances.set(DOLLAR.toLowerCase(), 100_000n * DOLLAR_UNIT);
+    first.port.receipts.push({}, { logs: [requestLog(first.side.contracts.bridge, MESSAGE_ID)] });
+    let approvalSent = false;
+    let readsAfterApproval = 0;
+    first.side.reader.allowance = async () => {
+      if (!approvalSent) return 0n;
+      readsAfterApproval += 1;
+      return readsAfterApproval >= 2 ? 10n ** 30n : 0n;
+    };
+    const send = first.port.send;
+    first.port.send = async (request) => {
+      if (request.to.toLowerCase() === DOLLAR.toLowerCase()) approvalSent = true;
+      return send(request);
+    };
+    const relaySawApproval: boolean[] = [];
+    const simulate = first.port.simulate;
+    first.port.simulate = async (request) => {
+      if (request.to.toLowerCase() === first.side.contracts.mediator.toLowerCase()) relaySawApproval.push(readsAfterApproval >= 2);
+      return simulate(request);
+    };
+
+    expect((await traffic.attempt({ direction: "first-to-second", beforeFirstSend: announce() })).kind).toBe("sent");
+    expect(sleeps).toEqual([APPROVAL_POLL_MILLISECONDS]);
+    expect(relaySawApproval).toEqual([true]);
+  });
+
+  it("skips the relay, and sends nothing more, when the allowance never shows the approval within the receipt timeout", async () => {
+    const sleeps: number[] = [];
+    const { first, logs, traffic } = world({ sleep: async (milliseconds) => void sleeps.push(milliseconds), receiptTimeoutMilliseconds: 3 * APPROVAL_POLL_MILLISECONDS });
+    first.state.balances.set(DOLLAR.toLowerCase(), 100_000n * DOLLAR_UNIT);
+    first.port.receipts.push({}, { logs: [requestLog(first.side.contracts.bridge, MESSAGE_ID)] });
+    first.side.reader.allowance = async () => 0n;
+
+    expect(await traffic.attempt({ direction: "first-to-second", beforeFirstSend: announce() })).toMatchObject({ reason: "approval-not-visible" });
+    expect(sleeps).toEqual([APPROVAL_POLL_MILLISECONDS, APPROVAL_POLL_MILLISECONDS, APPROVAL_POLL_MILLISECONDS]);
+    expect(first.port.simulations.has(first.side.contracts.mediator.toLowerCase())).toBe(false);
+    expect(first.port.sent.map((request) => request.to)).toEqual([DOLLAR]);
+    expect(eventsNamed(logs, "traffic_skipped")[0]).toMatchObject({ reason: "approval-not-visible" });
+  });
+
   it("approves the mediator once, then relays the native token with the default tip to the router", async () => {
     const { first, second, logs, traffic } = world();
     first.state.balances.set(DOLLAR.toLowerCase(), 100_000n * DOLLAR_UNIT);
