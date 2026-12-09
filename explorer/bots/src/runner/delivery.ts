@@ -214,12 +214,25 @@ export async function withDestinationToken(dependencies: DeliveryDependencies, i
 }
 
 /**
+ * Says why an item has no destination token that the runner can price, for the skip that names the gap. A deployment with
+ * no token factory is the usual cause: a first transfer then has no copy to name.
+ */
+export function missingDestinationTokenDetail(dependencies: DeliveryDependencies, item: FeedItem): string {
+  const transfer = item.transfer;
+  if (transfer === null || transfer === undefined) return "the feed lists no transfer for this message";
+  if (transfer.sourceIsNative !== true) return `the send does not lock a native token (sourceIsNative: ${String(transfer.sourceIsNative)}), so no copy is named for ${transfer.sourceToken.symbol}`;
+  // A native send with a token factory always gets its copy named (withDestinationToken), so no factory is the gap left.
+  return `the deployment names no token factory on chain ${dependencies.chain.chainId}, so the copy of ${transfer.sourceToken.symbol} cannot be predicted`;
+}
+
+/**
  * What {@link quoteFee} finds: the tip in tokens, how it is paid, the token's decimals and its valuation. `decimals` is
  * null when the token does not answer them: then nothing about the tip can be trusted, and it never counts as paying.
+ * A failure names the gap in `detail`.
  */
 export type FeeQuoteResult =
   | { readonly ok: true; readonly feeTokens: bigint; readonly payout: PayoutKind; readonly decimals: number | null; readonly valuation: TokenValuation; readonly token: Address }
-  | { readonly ok: false; readonly reason: "no-price-for-fee-token" };
+  | { readonly ok: false; readonly reason: "no-price-for-fee-token"; readonly detail: string };
 
 /** The valuation of a token whose decimals cannot be read: no price can be derived. */
 const UNVALUED: TokenValuation = { state: { kind: "unreachable" }, usdE18: null, nativeUsdE18: null, weiPerToken: null };
@@ -233,7 +246,7 @@ const UNVALUED: TokenValuation = { state: { kind: "unreachable" }, usdE18: null,
  */
 export async function quoteFee(dependencies: DeliveryDependencies, item: FeedItem, offer: Extract<FeeOffer, { kind: "offer" }>, gasUnits: bigint): Promise<FeeQuoteResult> {
   const token = item.transfer?.destinationToken;
-  if (token === undefined || token === null) return { ok: false, reason: "no-price-for-fee-token" };
+  if (token === undefined || token === null) return { ok: false, reason: "no-price-for-fee-token", detail: missingDestinationTokenDetail(dependencies, item) };
   const { director } = offer;
   const payout = payoutOfOffer({ director, token: token.address as Address, wrappedNative: dependencies.wrappedNative });
   const data = encodeFunctionData({
@@ -543,7 +556,8 @@ export async function prepareItem(dependencies: DeliveryDependencies, listed: Fe
   const listedToken = item.transfer?.destinationToken?.address;
   if (offer.kind === "offer" && listedToken !== undefined) {
     const released = await releasedTokenOf(dependencies, item, message.data as Hex);
-    if (released === null) return done(skip(messageId, "no-price-for-fee-token"));
+    // releasedTokenOf is null only when the deployment names no token factory.
+    if (released === null) return done(skip(messageId, "no-price-for-fee-token", { detail: `the deployment names no token factory on chain ${chain.chainId}, so the token that the message releases cannot be named` }));
     if (released.toLowerCase() !== listedToken.toLowerCase()) {
       return done(skip(messageId, "indexer-disagrees-with-evidence", { detail: `the message releases ${released}` }));
     }
@@ -683,7 +697,7 @@ export async function judgeOffer(dependencies: DeliveryDependencies, input: Judg
   const { item, offer, feeGasUnits, costGasUnits, quote, messageId } = input;
   const { settings } = dependencies;
   const priced = await quoteFee(dependencies, item, offer, feeGasUnits);
-  if (!priced.ok) return { kind: "skip", outcome: skip(messageId, priced.reason) };
+  if (!priced.ok) return { kind: "skip", outcome: skip(messageId, priced.reason, { detail: priced.detail }) };
   const costWei = costGasUnits * (quote.baseFee + quote.priorityFee);
   const price = { state: priced.valuation.state, perWholeToken: priced.valuation.weiPerToken };
   const decimals = priced.decimals;

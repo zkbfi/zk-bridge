@@ -151,7 +151,7 @@ describe("the preparation of an item: guards at the edge of external data", () =
   it("cannot price the tip of a bridged message when the deployment names no token factory", async () => {
     const w = setup();
     const prepare = withMessage(w, feeOfferData({ director, value: 1000n, token: HOME_TOKEN, handler: "bridged" }));
-    expect(await outcomeOf(prepare)).toEqual({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token" });
+    expect(await outcomeOf(prepare)).toMatchObject({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token", detail: expect.stringContaining("no token factory on chain 369") });
   });
 
   it("never counts a tip in a token that does not answer its decimals as paying, not even at the automatic maximum", async () => {
@@ -190,7 +190,7 @@ describe("the preparation of an item: guards at the edge of external data", () =
 
   it("cannot price the fee of an item that the indexer lists without a transfer, and asks the chain nothing", async () => {
     const w = setup({ item: { ...feedItem({ id: 1, token: WRAPPED_NATIVE }), transfer: null } });
-    expect(await outcomeOf(w.prepare)).toEqual({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token" });
+    expect(await outcomeOf(w.prepare)).toMatchObject({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token", detail: expect.stringContaining("the feed lists no transfer for this message") });
     expect(w.chain.log.filter((entry) => entry.kind === "call")).toEqual([]);
     expect(w.prover.evidenceRuns).toBe(0);
   });
@@ -408,19 +408,19 @@ describe("the destination token of a first transfer", () => {
 
   it("cannot price the tip when the deployment names no token factory", async () => {
     const w = setup({ item: firstTransfer() });
-    expect(await outcomeOf(w.prepare)).toEqual({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token" });
+    expect(await outcomeOf(w.prepare)).toMatchObject({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token", detail: expect.stringContaining("no token factory on chain 369") });
     expect(w.chain.log.filter((entry) => entry.kind === "call")).toEqual([]);
   });
 
   it("does not ask the factory about a send that burns a copy, because the indexer names its native token", async () => {
     const w = setup({ item: firstTransfer({ sourceIsNative: false }), tokenFactory: FACTORY });
-    expect(await outcomeOf(w.prepare)).toEqual({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token" });
+    expect(await outcomeOf(w.prepare)).toMatchObject({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token", detail: expect.stringContaining("sourceIsNative: false") });
     expect(w.chain.log.filter((entry) => entry.kind === "call")).toEqual([]);
   });
 
   it("does not guess when the indexer says nothing about the source token", async () => {
     const w = setup({ item: firstTransfer({ sourceIsNative: null }), tokenFactory: FACTORY });
-    expect(await outcomeOf(w.prepare)).toEqual({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token" });
+    expect(await outcomeOf(w.prepare)).toMatchObject({ status: "skipped", messageId: word(1), reason: "no-price-for-fee-token", detail: expect.stringContaining("sourceIsNative: null") });
   });
 });
 
