@@ -19,6 +19,9 @@
 
 {
 	email {$ZKB_ACME_EMAIL}
+	# A reload waits for the open requests of the old configuration for at most this long, then closes them. Without a
+	# limit, one client that stopped reading held a reload for 12 minutes (2026-12-09) until systemd killed it.
+	grace_period 10s
 	# On-demand certificates for <cid>.ipfs.zkb.fi: Caddy asks this local service first, and it says yes only for a
 	# CIDv1 label that the IPFS node holds (deploy/app-server/ipfs-tls-ask).
 	on_demand_tls {
