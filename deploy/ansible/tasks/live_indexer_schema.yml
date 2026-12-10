@@ -1,19 +1,34 @@
 ---
 # Sets zkb_live_schema: the DATABASE_SCHEMA of the running indexer process, read from the process (it may have
-# started from an older release.env). Only the schema line is kept.
+# started from an older release.env). Only the schema line is kept. When the unit is stopped there is no process to
+# read, so zkb_live_schema is an empty string (unknown), and the caller decides what that means.
+#   zkb_live_schema_required  true (the default): a stopped unit stops the play, because the deploy compares with it.
+#                             false: a stopped unit is not an error; the schema is unknown.
 - name: Look at the indexer unit
   ansible.builtin.systemd_service:
     name: "{{ zkb_indexer_unit }}.service"
   register: zkb_indexer_status
   check_mode: false
 
-- name: Check that the indexer is running
+- name: Note whether the indexer unit runs
+  ansible.builtin.set_fact:
+    zkb_indexer_running: "{{ zkb_indexer_status.status.ActiveState == 'active' and zkb_indexer_status.status.MainPID | int > 0 }}"
+  check_mode: false
+
+- name: Check that the indexer is running (a deploy compares its schema with the release's)
   ansible.builtin.assert:
     that:
-      - zkb_indexer_status.status.ActiveState == 'active'
-      - zkb_indexer_status.status.MainPID | int > 0
+      - zkb_indexer_running | bool
     fail_msg: "The indexer unit is not running, so there is no live schema to compare with."
     quiet: true
+  when: zkb_live_schema_required | default(true) | bool
+
+- name: Say that the indexer unit is stopped, so its schema is unknown
+  ansible.builtin.debug:
+    msg: "The indexer unit is not running: its schema is unknown, so the release is started on its own schema."
+  when:
+    - not (zkb_live_schema_required | default(true) | bool)
+    - not (zkb_indexer_running | bool)
 
 - name: Read the schema from the process environment
   ansible.builtin.shell: |
@@ -24,7 +39,9 @@
   register: zkb_live_schema_read
   changed_when: false
   check_mode: false
+  when: zkb_indexer_running | bool
 
-- name: Remember it
+- name: Remember it (empty when the unit is stopped)
   ansible.builtin.set_fact:
-    zkb_live_schema: "{{ zkb_live_schema_read.stdout | trim }}"
+    zkb_live_schema: "{{ (zkb_live_schema_read.stdout | default('')) | trim }}"
+  check_mode: false

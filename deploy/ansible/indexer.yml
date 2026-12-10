@@ -9,6 +9,7 @@
 #   ansible-playbook indexer.yml -e action=switch                      # point Caddy at a green that is running
 #   ansible-playbook indexer.yml -e action=rollback                    # Caddy to blue alone, stop green (until the finish)
 #   ansible-playbook indexer.yml -e commit=<hash> -e action=finish     # after the soak: the real unit takes the schema
+#                                                                      # (safe to run again after a failed finish)
 #   ansible-playbook indexer.yml -e commit=<hash> -e action=restart    # same schema: a warm restart of the unit
 #   ansible-playbook indexer.yml -e commit=<hash> -e accept_warnings=true   # switch although a number is >2% behind
 #
