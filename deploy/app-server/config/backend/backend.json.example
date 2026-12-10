@@ -41,7 +41,7 @@
     "gpuBudgetUsdPerDirectionPerDay": 5,
     "keepAliveSeconds": 43200
   },
-  "indexerUrl": "http://127.0.0.1:42069",
+  "indexerUrl": "http://127.0.0.1:42068",
   "rpcProxy": {
     "upstreamUrl": "http://127.0.0.1:8792/zkb/evm/{chainId}",
     "timeoutSeconds": 30,

@@ -16,6 +16,8 @@
 #             (docs/rpc-proxy.md)
 #   indexer   the explorer indexer (Ponder): the read API and GraphQL, and at / a live page of its data (JSON on
 #             request). /sql, /metrics and /status stay private.
+#   (internal) the indexer for the services of this server, on loopback only, with every path. It is plain HTTP and
+#             has no certificate; see the site at the end of this file.
 
 {
 	email {$ZKB_ACME_EMAIL}
@@ -37,6 +39,24 @@
 import /etc/caddy/upstreams/backend.caddy
 import /etc/caddy/upstreams/indexer.caddy
 
+(access_log) {
+	# One JSON line per request in /var/log/caddy/access.log, rolled at 50 MiB and kept for 30 days. Headers and query
+	# strings are left out, so no key or token reaches the disk (the prover's webhook sends a bearer token, and a key can
+	# sit in a query string). The client address and the path stay: they are what a stuck or abusive client shows by.
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_keep 20
+			roll_keep_for 720h
+		}
+		format filter {
+			request>headers delete
+			resp_headers delete
+			request>uri regexp \?.*$ "?[removed]"
+		}
+	}
+}
+
 (not_found) {
 	handle {
 		respond 404
@@ -44,6 +64,7 @@ import /etc/caddy/upstreams/indexer.caddy
 }
 
 {$ZKB_PROVE_HOST} {
+	import access_log
 	@routes path /health /requests /requests/* /proofs/latest/* /progress/* /directions/* /benchmarks /billing /warmup/summary
 	handle @routes {
 		import backend
@@ -52,6 +73,7 @@ import /etc/caddy/upstreams/indexer.caddy
 }
 
 {$ZKB_WEBHOOK_HOST} {
+	import access_log
 	@routes path /health /webhook/jobs/*
 	handle @routes {
 		import backend
@@ -60,6 +82,7 @@ import /etc/caddy/upstreams/indexer.caddy
 }
 
 {$ZKB_ARCHIVE_HOST} {
+	import access_log
 	@routes path /health /evidence/*
 	handle @routes {
 		import backend
@@ -72,6 +95,7 @@ import /etc/caddy/upstreams/indexer.caddy
 # holds the RPC key. CORS is the backend's (any origin: nothing here reads a login). A body over 1 MB stops here; the
 # backend's own limit (rpcProxy.maxBodyBytes, 256 KB) is lower.
 {$ZKB_RPC_HOST:rpc.zkb.fi} {
+	import access_log
 	@rpc path_regexp ^/[0-9]+$
 	handle @rpc {
 		request_body {
@@ -89,6 +113,7 @@ import /etc/caddy/upstreams/indexer.caddy
 
 # The IPFS gateway of the release archives: gateway.zkb.fi/ipfs/<cid>. The node serves only its own pins (NoFetch).
 {$ZKB_GATEWAY_HOST:gateway.zkb.fi} {
+	import access_log
 	@ipfs path /ipfs/*
 	handle @ipfs {
 		reverse_proxy 127.0.0.1:{$ZKB_IPFS_GATEWAY_PORT:8080}
@@ -101,6 +126,7 @@ import /etc/caddy/upstreams/indexer.caddy
 # original Host header, which the node needs to find the CID. The certificate of each name is issued on demand, once
 # the ask service (global options) agrees. Only one label deep: the apex ipfs.zkb.fi below is a different site.
 {$ZKB_IPFS_SUBDOMAIN_HOSTS:*.ipfs.zkb.fi} {
+	import access_log
 	tls {
 		on_demand
 	}
@@ -110,12 +136,14 @@ import /etc/caddy/upstreams/indexer.caddy
 # Secure WebSockets for IPFS peers in browsers (inbrowser.link, Helia): wss://ipfs.zkb.fi forwards to the IPFS node's
 # plain WebSocket listener on localhost (provision.sh). It does not rely on libp2p.direct certificates or DNS.
 {$ZKB_IPFS_HOST:ipfs.zkb.fi} {
+	import access_log
 	reverse_proxy 127.0.0.1:{$ZKB_IPFS_WS_PORT:4003}
 }
 
 # The status page and its JSON API (explorer/status): status.zkb.fi/ and /api/*. Read only; the service runs on this
 # server, so if the server is down the page is too (watch /api/summary from outside).
 {$ZKB_STATUS_HOST:status.zkb.fi} {
+	import access_log
 	@status path / /api/*
 	handle @status {
 		reverse_proxy 127.0.0.1:{$ZKB_STATUS_PORT:8790}
@@ -124,6 +152,7 @@ import /etc/caddy/upstreams/indexer.caddy
 }
 
 {$ZKB_INDEXER_HOST} {
+	import access_log
 	@routes path /health /ready /api/* /graphql /graphql/*
 	handle @routes {
 		import indexer_upstream
@@ -149,4 +178,14 @@ import /etc/caddy/upstreams/indexer.caddy
 		file_server
 	}
 	import not_found
+}
+
+# The indexer for the services of this server: the runner, the publisher, the backend and the status page read it here.
+# They follow the blue/green switch this way, because this site uses the same upstream snippet as indexer.zkb.fi: while
+# green serves, they read green, and after the finish they read the indexer unit (docs/deploy-blue-green.md). The site
+# is plain HTTP with no certificate, and it listens on 127.0.0.1 only, so nothing off this server reaches it. It passes
+# on every path, because its only callers are local services; the public site above keeps its own route limits.
+http://127.0.0.1:{$ZKB_INDEXER_INTERNAL_PORT:42068} {
+	bind 127.0.0.1
+	import indexer_upstream
 }

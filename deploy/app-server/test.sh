@@ -215,6 +215,13 @@ else
   pass "Caddyfile: only the IPFS gateway and the status service proxy directly"
 fi
 if grep -qE '^[[:space:]]*reverse_proxy 127\.0\.0\.1:\{\$ZKB_STATUS_PORT:8790\}$' "$DIR/Caddyfile"; then pass "Caddyfile: status.zkb.fi proxies to the status port"; else fail "Caddyfile: no proxy to the status port"; fi
+# The internal indexer site serves the local services on loopback only, over plain HTTP (no certificate), with the same
+# upstream snippet as indexer.zkb.fi, so that they follow the blue/green switch.
+if awk '/^http:\/\/127\.0\.0\.1:\{\$ZKB_INDEXER_INTERNAL_PORT:42068\} \{$/{s=1;next} s&&/^\tbind 127\.0\.0\.1$/{b=1} s&&/^\timport indexer_upstream$/{i=1} s&&/^\}/{s=0} END{exit !(b&&i)}' "$DIR/Caddyfile"; then
+  pass "Caddyfile: the internal indexer site binds 127.0.0.1 and imports indexer_upstream"
+else
+  fail "Caddyfile: the internal indexer site must be http://127.0.0.1:{\$ZKB_INDEXER_INTERNAL_PORT:42068} with bind 127.0.0.1 and import indexer_upstream"
+fi
 # The snippets that caddy.yml writes give the routing the Caddyfile had before: the same ports, and no other behaviour.
 if grep -qxF '	reverse_proxy 127.0.0.1:{$ZKB_INDEXER_PORT:{{ zkb_default_indexer_port }}}' "$ANSIBLE_DIR/templates/indexer-normal.caddy.j2" \
   && grep -qxF '	reverse_proxy 127.0.0.1:{$ZKB_BACKEND_PORT:{{ zkb_default_backend_port }}}' "$ANSIBLE_DIR/templates/backend-normal.caddy.j2" \

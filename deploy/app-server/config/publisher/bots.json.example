@@ -20,6 +20,6 @@
     "pollSeconds": 30,
     "republishSeconds": 600,
     "retryBackoffSeconds": 120,
-    "indexerUrl": "http://127.0.0.1:42069"
+    "indexerUrl": "http://127.0.0.1:42068"
   }
 }

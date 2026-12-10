@@ -13,7 +13,7 @@
       "binary": "/opt/zk-bridge/current/bin/zk-bridge-prover",
       "timeoutSeconds": 600
     },
-    "indexerUrl": "http://127.0.0.1:42069",
+    "indexerUrl": "http://127.0.0.1:42068",
     "signer": {
       "kind": "private-key",
       "key": "env:RUNNER_PRIVATE_KEY"

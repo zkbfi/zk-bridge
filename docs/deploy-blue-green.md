@@ -88,10 +88,13 @@ Order matters: Caddy before the indexer (the upstream files must exist), the ind
 last.
 
 **A release with new contract addresses (a redeploy): finish the indexer before the backend and the bots.** The backend
-and the runner read the indexer at `127.0.0.1:42069`, which stays blue (the old schema, the old addresses) until
-`action=finish`. On 2026-11-11 the watcher read blue for 80 minutes after the redeploy, saw no waiting message on the new
-contracts and proved nothing. For such a release: green, switch, then `action=finish` at once (the old pair's history has
-nothing to soak against), then the backend and the bots. The first run on a fresh server starts with `caddy.yml`.
+and the runner read the indexer at `127.0.0.1:42068`, the Caddy internal port (`ZKB_INDEXER_INTERNAL_PORT`). That port
+follows Caddy's indexer upstream: once Caddy points at green, they read green (the new schema). Before this change they
+read the unit's port `42069` directly, which stayed blue (the old schema, the old addresses) until `action=finish`. On
+2026-11-11 the watcher read blue for 80 minutes after the redeploy, saw no waiting message on the new contracts and proved
+nothing. For such a release: green, switch, then `action=finish` at once (the old pair's history has nothing to soak
+against), then the backend and the bots. The first run on a fresh server starts with `caddy.yml`, because the internal
+port exists only once the Caddyfile is installed.
 
 ### Indexer details
 
