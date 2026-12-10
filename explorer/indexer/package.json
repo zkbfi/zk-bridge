@@ -14,11 +14,11 @@
   },
   "dependencies": {
     "@zk-bridge/shared": "workspace:*",
-    "hono": "4.13.9",
+    "hono": "4.13.16",
     "pg": "8.23.0",
     "ponder": "0.17.10",
     "viem": "2.56.9",
-    "zod": "4.6.5"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.2.13",

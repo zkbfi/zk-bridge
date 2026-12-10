@@ -15,6 +15,26 @@ packages:
   - release
 # Refuse any package version younger than 28 days (40320 minutes), direct or transitive.
 minimumReleaseAge: 40320
+# Pin transitive dependencies to patched versions that are semver-compatible with their parents.
+# Ponder 0.17.x pins old versions of these, and no Ponder 0.17 patch release fixes them.
+# Each entry names the advisory it closes; scoped selectors keep web and docs on their own vite.
+overrides:
+  "@hono/node-server": 2.1.6
+  "@graphql-tools/utils": 12.0.2
+  axios: 1.20.0
+  drizzle-orm: 0.45.2
+  fast-uri: 3.1.9
+  follow-redirects: 1.16.2
+  ip-address: 10.7.4
+  kysely: 0.28.17
+  shell-quote: 1.11.0
+  source-map-js: 1.2.2
+  zod: 4.6.7
+  "esbuild@<0.25.0": 0.25.12
+  "glob>minimatch": 11.0.8
+  "ponder>vite": 6.4.6
+  "vite-node>vite": 6.4.6
+  "vite-tsconfig-paths>vite": 6.4.6
 # Run no install scripts except the two native USB modules the hardware wallets need.
 # @reown/appkit only has a postinstall that prints a version notice.
 # The esbuild binary comes from its platform package; keccak falls back to its JavaScript build.
