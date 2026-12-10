@@ -12,3 +12,14 @@
   register: zkb_caddy_validate
   changed_when: false
   check_mode: false
+
+# Validation runs as root and opens the access log of the Caddyfile, so it creates /var/log/caddy/access.log as root
+# when the file is new. Caddy runs as the caddy user and could then not open it, and the reload failed (2026-12-10).
+- name: Give the access log directory and its files to Caddy
+  ansible.builtin.file:
+    path: /var/log/caddy
+    state: directory
+    owner: caddy
+    group: caddy
+    mode: "0750"
+    recurse: true
