@@ -26,7 +26,7 @@ import { planTransfer } from "../src/transfer-plan.js";
  * not answer. Run it with `pnpm test:fork` in `explorer/data`. The endpoint comes from `ZKB_FORK_RPC_URL`; it must report Sepolia.
  */
 
-const MEDIATOR: Address = "0x876C4444324e4e472De3099e1AA9B7334a62c7dE";
+const MEDIATOR: Address = "0x22E2145B1e0C2C7EB1748413A101db008C25b403";
 const DEFAULT_FORK_URL = "https://ethereum-sepolia-rpc.publicnode.com";
 const SEPOLIA_CHAIN_ID = 11155111;
 const DAY_SECONDS = 86_400;
