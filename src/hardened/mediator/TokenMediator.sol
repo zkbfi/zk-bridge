@@ -43,24 +43,23 @@ import {
 /// token, a token with a negative rebase) can leave the record above the real balance, and then releases fail. The
 /// mediator has no function to correct a record, because it has no owner.
 ///
-/// Delivery of a release. The message bridge delivers a message only when the handler succeeds: a handler that
-/// reverts leaves the message undelivered, and anyone can deliver it again. The rule at every call that the mediator
-/// makes during a release is the same: not enough gas reverts the whole delivery (it can run again with more gas); a
-/// callee that says no is recorded and the delivery completes. So a handler does not revert on a token
-/// that refuses the recipient: it tries the recipient once, and when the recipient cannot take the tokens it emits
-/// `ReleaseFailed` and stops. That release is final: there is no claim, no retry and no payee but the recipient. A
-/// fallback payee belongs in a router, as an option. A token that fails after it used up all the gas that
-/// it got is read as a lack of gas, not as a refusal, and the delivery reverts. A token that burns all the gas of
-/// every transfer therefore keeps its release undelivered until it stops doing that.
+/// Refusals. The message bridge delivers a message only when the handler succeeds: a handler that reverts leaves the
+/// message undelivered, and anyone can deliver it again. A native token that refuses its recipient (a deny list, a pause,
+/// a token that reverts) is a refusal, and it has three cases. A direct release (a delivery) reverts with
+/// `ReleaseRefused`, so the message stays undelivered until the refusal ends; nothing is counted or queued. A payout of
+/// a queue (`releaseQueued`) parks the refused entry (`ReleaseParked`) and the line goes on; anyone retries it with
+/// `releaseParked`, which reverts while the token still refuses. A bridged copy has no deny list: its mint fails only for
+/// the zero address, which a sender cannot name, so a refused mint ends its release with `ReleaseFailed` and mints
+/// nothing. The gas rule is the same at every call that the mediator makes during a release: not enough gas reverts the
+/// whole delivery (it can run again with more gas), and a token that fails after it used up the gas that it got is read
+/// as a lack of gas, not as a refusal. A token that burns all the gas of every transfer keeps its release undelivered
+/// until it stops doing that.
 ///
-/// A failed release and the books. The other chain burned its copies, or locked its native tokens, when it sent the
-/// message, so the failed release leaves nothing owed. For a native token, the record falls by the value of every
-/// release, paid or failed, and the failed amount stays in the balance of the mediator, owed to nobody. The balance
-/// then exceeds the record by the stuck amount, as for a token that arrives by a plain transfer. For a bridged copy, a
-/// failed release mints nothing. Only an invalid recipient (the zero address) can make a mint fail, and a sender cannot
-/// name it, so the case needs a forged message. Then the native tokens stay locked on the other chain. A transfer
-/// attempt gets the gas that is left, less `TRANSFER_GAS_RESERVE`, so a token that burns all its gas still leaves
-/// enough gas to tell that case apart and revert.
+/// Books. `mediatorBalance(token)` is what the mediator still owes for a native token. It falls only when tokens leave
+/// the mediator, so a refusal never lowers it. Queued and parked entries are part of it: `queuedTotal` and `parkedTotal`
+/// say what each owes, and a new release may take only what lies above both. So the balance of the token in the
+/// mediator is at least `mediatorBalance`, which is at least `queuedTotal + parkedTotal`. A parked amount is owed to its
+/// recipient, not surplus. A token that arrives by a plain transfer is in no record and belongs to nobody.
 ///
 /// Gas. The mediator has no gas rules and no defaults. The message bridge gives a handler all the gas that the executor
 /// brings, and an executor that brings too little only loses its own transaction. The one gas number is the gas of the
@@ -81,7 +80,7 @@ import {
 /// otherwise allows nothing. Windows are fixed: `block.timestamp / boundWindowSeconds`, so two allowances can pass
 /// close together around a boundary. What a release asks above the allowance is never refused: it waits in a
 /// first-in-first-out queue of its token, and a new release waits behind any queue of its token. Anyone pays the queue
-/// with `releaseQueued`. A plain release pays the part within the allowance at once and its queued rest in pieces. A
+/// with `releaseQueued`. A plain release pays the part within the allowance at once and its queued rest in pieces. A payout that the token refuses parks its entry, which anyone retries with `releaseParked`; the uncounted part of a parked entry waits for the allowance of the window that retries it. A
 /// release with a call moves nothing until all of it is counted, window by window, and then moves its whole value and
 /// calls back once, in the payer's transaction, with exactly its callback gas. `mediatorBalance` keeps what the queue
 /// owes until it is paid. Both terms are immutable and nothing can change them. The bound does not cover messages to
@@ -214,6 +213,12 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     error UnknownBridgedToken(address nativeToken);
     /// @notice The record of a native token would pass the width of the record.
     error MediatorBalanceOverflow(address token);
+    /// @notice The recipient refuses a native payment. A direct release reverts with it, so the message stays
+    /// undelivered and can run again when the refusal ends. A retry of a parked entry reverts with it, so the entry stays
+    /// parked.
+    error ReleaseRefused(address token, address recipient, uint256 value);
+    /// @notice No parked entry at `index` for `token`.
+    error NotParked(address token, uint256 index);
 
     /// @notice Emitted when a sender starts a transfer, with the amount that arrived.
     event TokensBridgingInitiated(
@@ -225,8 +230,9 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     event TokensBridged(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId);
     /// @notice Emitted when the mediator deploys the bridged copy of a native token.
     event NewTokenRegistered(address indexed nativeToken, address indexed bridgedToken);
-    /// @notice Emitted when the recipient could not receive a release. The release is final: `value` was not paid, and
-    /// nothing can pay it later. For a release that queued, `value` is all that it still owed.
+    /// @notice Emitted when the mint of a bridged copy is refused (the zero address only), so the release ends and mints
+    /// nothing. `value` is all that the release owed. A native token never emits it: a refused payment of a native token
+    /// reverts (`ReleaseRefused`) or parks (`ReleaseParked`).
     event ReleaseFailed(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId);
     /// @notice Emitted when the `onTokenBridged` call on a recipient fails with the gas that the message gave it. The
     /// tokens stay with the recipient.
@@ -241,6 +247,12 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// entry with a call moves its whole value (with `TokensBridged`) when `remaining` is zero.
     event QueuedReleasePaid(
         address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId, uint256 remaining
+    );
+
+    /// @notice Emitted when the recipient refuses the payout of a queued native release. The entry leaves the line and
+    /// waits, parked, for `releaseParked`. `value` is what it still owes, to `recipient`; `queueIndex` is its index.
+    event ReleaseParked(
+        address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId, uint256 queueIndex
     );
 
     /// @notice The message bridge on this chain.
@@ -319,7 +331,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     // ---------------------------------------------------------------------------------------------------------
 
     /// @notice Relays tokens of the caller to `receiver` on the other chain. The caller approves the mediator first.
-    /// A release that `receiver` cannot take is final: see `ReleaseFailed`.
+    /// A release that `receiver` cannot take reverts on the other chain, which can run it again: see `ReleaseRefused`.
     function relayTokens(address token, address receiver, uint256 value) external nonReentrant {
         _pullAndBridge(MediatorPayloads.Relay(token, receiver, "", false, 0), value);
     }
@@ -435,13 +447,27 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// `maxEntries` entries. Anyone may call it. It stops at an entry that the window cannot complete, after it counted
     /// what the window allows (a plain entry is paid that part; an entry with a call waits whole). An entry with a call
     /// that completes moves its whole value and calls back with exactly its callback gas, so the caller must bring that
-    /// gas: too little reverts. A token that refuses a payout ends the entry with `ReleaseFailed`.
+    /// gas: too little reverts. A token that refuses a payout parks the entry (`ReleaseParked`); see `releaseParked`.
     /// @param token The native token, or the bridged copy, of the queue.
     /// @param maxEntries The most entries that this call pays.
     function releaseQueued(address token, uint256 maxEntries) external {
         _enterRelease();
         Side side = nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged;
         MediatorPayloads.payQueue(_bound, _native, _boundOf(token, side), maxEntries);
+        _releaseState = NOT_RELEASING;
+    }
+
+    /// @notice Pays a parked entry again, to its recipient only. Anyone may call it. A parked plain entry waits with no
+    /// allowance counted, so the window of this call counts it, and pays at most what that window allows. An entry with
+    /// a call keeps the count it reached and moves its whole value once nothing remains uncounted, with exactly its
+    /// callback gas, so the caller must bring that gas. A recipient that still refuses reverts the call, and the entry
+    /// stays parked.
+    /// @param token The native token of the queue.
+    /// @param index The index of the parked entry (the index of its `ReleaseQueued` or `ReleaseParked`).
+    function releaseParked(address token, uint256 index) external {
+        _enterRelease();
+        Side side = nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged;
+        MediatorPayloads.releaseParked(_bound, _native, _boundOf(token, side), index);
         _releaseState = NOT_RELEASING;
     }
 
@@ -489,8 +515,13 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         return _bound[token].queuedTotal;
     }
 
-    /// @notice The entry at `index` of the queue of `token` (all zero once it left the queue). `value` is what it
-    /// owes; `remaining` is the part that no window has counted yet.
+    /// @notice What the parked entries of `token` still owe. For a native token it is part of `mediatorBalance`.
+    function parkedTotal(address token) external view returns (uint256) {
+        return _bound[token].parkedTotal;
+    }
+
+    /// @notice The entry at `index` of the queue of `token` (all zero once it left the queue, and for a parked entry: see
+    /// `parkedReleaseAt`). `value` is what it owes; `remaining` is the part that no window has counted yet.
     function queuedReleaseAt(address token, uint256 index)
         external
         view
@@ -504,6 +535,26 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
         )
     {
         MediatorPayloads.QueuedRelease storage entry = _bound[token].queue[index];
+        if (entry.parked) return (address(0), false, 0, 0, bytes32(0), 0);
+        return (entry.recipient, entry.withCall, entry.value, entry.remaining, entry.messageId, entry.callbackGas);
+    }
+
+    /// @notice The parked entry at `index` of the queue of `token`, or all zero when none is parked there. A parked
+    /// entry left the line when its payout was refused; `releaseParked` pays it. Fields as `queuedReleaseAt`.
+    function parkedReleaseAt(address token, uint256 index)
+        external
+        view
+        returns (
+            address recipient,
+            bool withCall,
+            uint256 value,
+            uint256 remaining,
+            bytes32 messageId,
+            uint256 callbackGas
+        )
+    {
+        MediatorPayloads.QueuedRelease storage entry = _bound[token].queue[index];
+        if (!entry.parked) return (address(0), false, 0, 0, bytes32(0), 0);
         return (entry.recipient, entry.withCall, entry.value, entry.remaining, entry.messageId, entry.callbackGas);
     }
 
@@ -626,7 +677,8 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     }
 
     /// @dev Admits a release under the bound and pays what fits (`MediatorPayloads.deliverRelease`: what fits pays now,
-    /// the rest queues; a refusal is recorded with `ReleaseFailed`, a lack of gas reverts).
+    /// the rest queues; a refused native payment reverts with `ReleaseRefused`, a refused copy ends with `ReleaseFailed`,
+    /// and a lack of gas reverts).
     function _receive(Side side, address token, Delivery memory delivery) private {
         _markFirstRelay(token);
         MediatorPayloads.deliverRelease(
