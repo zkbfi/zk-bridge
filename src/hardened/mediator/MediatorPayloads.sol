@@ -377,7 +377,10 @@ library MediatorPayloads {
     /// @notice Pays the queue of a token from the allowance of the current window, head first, for at most
     /// `maxEntries` entries (`TokenMediator.releaseQueued`). It stops at an entry that the window cannot complete. A
     /// native payment that the recipient refuses parks its entry (`ReleaseParked`), gives back the allowance it counted,
-    /// and the line goes on with the next entry in the same call.
+    /// and the line goes on with the next entry in the same call. A parked entry keeps its slot but no longer holds the
+    /// line: a new release may take the window allowance ahead of it, and nothing gives it priority (owner's decision of
+    /// 2026-12-11), so a recipient that stays refused never blocks the others. While a token is paused every payout is
+    /// refused, so this call parks each entry it reaches.
     /// @dev Runs with DELEGATECALL in the storage of the mediator, under the release guard of the mediator.
     function payQueue(
         mapping(address => TokenBound) storage bounds,
@@ -466,15 +469,15 @@ library MediatorPayloads {
         entry.remaining -= counted;
         complete = entry.remaining == 0;
         uint256 payNow = entry.withCall ? (complete ? entry.value : 0) : counted;
-        if (counted != 0) {
-            emit QueuedReleasePaid(bound.token, entry.recipient, counted, entry.messageId, entry.remaining);
-        }
-        if (payNow == 0) return false;
-        if (!_pay(native, bound, _releaseOf(entry, payNow))) {
+        if (payNow != 0 && !_pay(native, bound, _releaseOf(entry, payNow))) {
             if (entry.parked) revert ReleaseRefused(bound.token, entry.recipient, payNow);
             _refuseHead(b, bound, counted, index);
             return true;
         }
+        if (counted != 0) {
+            emit QueuedReleasePaid(bound.token, entry.recipient, counted, entry.messageId, entry.remaining);
+        }
+        if (payNow == 0) return false;
         bool parked = entry.parked;
         if (parked) b.parkedTotal -= payNow;
         else b.queuedTotal -= payNow;

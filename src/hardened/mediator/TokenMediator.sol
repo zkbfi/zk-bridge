@@ -447,7 +447,10 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// `maxEntries` entries. Anyone may call it. It stops at an entry that the window cannot complete, after it counted
     /// what the window allows (a plain entry is paid that part; an entry with a call waits whole). An entry with a call
     /// that completes moves its whole value and calls back with exactly its callback gas, so the caller must bring that
-    /// gas: too little reverts. A token that refuses a payout parks the entry (`ReleaseParked`); see `releaseParked`.
+    /// gas: too little reverts. A token that refuses a payout parks the entry (`ReleaseParked`); see `releaseParked`. A
+    /// parked entry keeps its slot but no longer holds the line, and it has no priority (owner's decision of 2026-12-11):
+    /// a new release may take the allowance first, and a refused recipient never blocks the others. While a token is
+    /// paused, a call of this function parks each entry it reaches, and each entry is retried on its own.
     /// @param token The native token, or the bridged copy, of the queue.
     /// @param maxEntries The most entries that this call pays.
     function releaseQueued(address token, uint256 maxEntries) external {
