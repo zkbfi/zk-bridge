@@ -205,6 +205,8 @@ export const queuedReleases = onchainTable(
     queuedBlockNumber: t.bigint().notNull(),
     queuedTimestamp: t.bigint().notNull(),
     updatedTimestamp: t.bigint().notNull(),
+    /** When the token refused the payout and the entry was parked (`ReleaseParked`). Null for an entry never parked. */
+    parkedTimestamp: t.bigint(),
   }),
   (table) => ({ tokenIndex: index().on(table.chainId, table.token, table.state) }),
 );

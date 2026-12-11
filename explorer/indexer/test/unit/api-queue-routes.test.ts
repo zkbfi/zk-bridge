@@ -36,6 +36,19 @@ describe("GET /api/queued-releases", () => {
     expect(query?.limit).toBe(7);
   });
 
+  it("lists the parked entries in line order when asked for the parked state, with the time each was parked", async () => {
+    const parked = { ...entry, state: "parked", parkedTimestamp: 1_300n };
+    respondWith((call: QueryCall) => (call.table === tokens ? [tokenRow] : call.table === queuedReleases ? [parked] : []));
+    const { body } = await get("/api/queued-releases?state=parked");
+    expect(body.items).toEqual([expect.objectContaining({ state: "parked", queueIndex: 4, parkedAt: 1_300 })]);
+    expect(calls.find((call) => call.table === queuedReleases)?.whereValues).toEqual(["parked"]);
+  });
+
+  it("answers a null parked time for an entry that was never parked", async () => {
+    const { body } = await get("/api/queued-releases");
+    expect(body.items).toEqual([expect.objectContaining({ parkedAt: null })]);
+  });
+
   it("answers an empty list when nothing was ever queued (an older mediator emits no queue events)", async () => {
     respondWith(() => []);
     const { body } = await get("/api/queued-releases");

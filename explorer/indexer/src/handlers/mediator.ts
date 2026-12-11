@@ -1,6 +1,6 @@
 import { ponder } from "ponder:registry";
 import { bridgedSupply, queuedReleases, releaseEvents, tokens } from "ponder:schema";
-import { deliveryRoutersOf, otherSide, sideOf } from "@zk-bridge/shared";
+import { type ContractReader, deliveryRoutersOf, otherSide, sideOf, tokenMediatorAbi } from "@zk-bridge/shared";
 import { routerDeliveryPatch, type RouterDeliveryClient } from "../lib/router-delivery";
 import { refreshEscrow } from "../lib/escrow";
 import { writeMessage } from "../lib/message-store";
@@ -135,6 +135,54 @@ ponder.on("TokenMediator:ReleaseFailed", async ({ event, context }) => {
 });
 
 /**
+ * The amount a parked entry still waits for, read from the mediator (`parkedReleaseAt`, its `remaining`). A mediator without
+ * the view (an older deployment) makes the read fail, so the value of the event stands in for it.
+ */
+const parkedRemainingOf = async (
+  client: ContractReader,
+  mediator: `0x${string}`,
+  token: `0x${string}`,
+  queueIndex: bigint,
+  owed: bigint,
+): Promise<bigint> => {
+  try {
+    const entry = await client.readContract({
+      address: mediator,
+      abi: tokenMediatorAbi,
+      functionName: "parkedReleaseAt",
+      args: [token, queueIndex],
+    });
+    return (entry as readonly unknown[])[3] as bigint;
+  } catch {
+    return owed;
+  }
+};
+
+/**
+ * The token refused the payout of a queued native release, so the mediator parked the entry: it leaves the line and waits for
+ * `releaseParked`. The row keeps its place and recipient; `remaining` is what the mediator says the entry still waits for.
+ * A row this indexer never saw (indexing began mid-queue) is left out, as `QueuedReleasePaid` leaves it out.
+ */
+ponder.on("TokenMediator:ReleaseParked", async ({ event, context }) => {
+  const { token, value, messageId, queueIndex } = event.args;
+  const existing = await context.db.find(queuedReleases, { messageId });
+  if (existing === null) return;
+  const remaining = await parkedRemainingOf(
+    context.client as unknown as ContractReader,
+    event.log.address,
+    token,
+    queueIndex,
+    value,
+  );
+  await context.db.update(queuedReleases, { messageId }).set({
+    state: "parked",
+    remaining,
+    parkedTimestamp: event.block.timestamp,
+    updatedTimestamp: event.block.timestamp,
+  });
+});
+
+/**
  * The forgery bound queued a release, or the rest of one: the mediator keeps it and pays window by window. The message is
  * delivered (the bridge executed it); the row says how much of the release waits. A mediator without the bound never emits this.
  */
@@ -157,7 +205,10 @@ ponder.on("TokenMediator:ReleaseQueued", async ({ event, context }) => {
   await context.db.insert(queuedReleases).values(row).onConflictDoUpdate(row);
 });
 
-/** `releaseQueued` counted part of a window's allowance against the head of a queue. `remaining` is what the entry still waits for. */
+/**
+ * `releaseQueued` or `releaseParked` counted part of a window's allowance against an entry. `remaining` is what the entry still
+ * waits for. A parked entry stays parked until a retry leaves nothing remaining: the retry's payment closes it as `paid`.
+ */
 ponder.on("TokenMediator:QueuedReleasePaid", async ({ event, context }) => {
   const { messageId, remaining } = event.args;
   const existing = await context.db.find(queuedReleases, { messageId });

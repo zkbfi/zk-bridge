@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { messages, queuedReleases } from "../../ponder.schema";
 import { callHandler } from "./support/fake-registry";
+import type { ReadCall } from "./support/fake-client";
 import { addressOf, createContext, createEvent, hashOf } from "./support/handler-fixtures";
 
 beforeAll(async () => {
@@ -72,6 +73,64 @@ describe("the queue of the forgery bound", () => {
     await paid(second.context, 0n);
     await failed(second.context, "e2");
     expect(second.database.row(queuedReleases, { messageId })).toMatchObject({ state: "paid" });
+  });
+
+  describe("parked entries (a refused payout of a queued native release)", () => {
+    const parkedArgs = { token, recipient: account, value: 100n, messageId, queueIndex: 3n };
+    const parkedView = (remaining: bigint) => (call: ReadCall) =>
+      call.functionName === "parkedReleaseAt" ? [account, false, 100n, remaining, messageId, 0n] : undefined;
+    const park = (context: Fixture["context"]) =>
+      callHandler("TokenMediator:ReleaseParked", { event: createEvent(parkedArgs, { block: { number: 130n, timestamp: 1_700n } }), context });
+    const retry = (context: Fixture["context"], remaining: bigint) =>
+      callHandler("TokenMediator:QueuedReleasePaid", { event: createEvent({ token, recipient: account, value: 40n, messageId, remaining }, { block: { number: 140n, timestamp: 1_800n } }), context });
+
+    it("parks an open entry: it keeps its place and recipient, and takes what the mediator says it waits for", async () => {
+      const { database, context } = createContext(369, parkedView(60n));
+      await queue(context);
+      await park(context);
+      expect(database.row(queuedReleases, { messageId })).toMatchObject({
+        state: "parked",
+        queueIndex: 3n,
+        recipient: account,
+        value: 100n,
+        remaining: 60n,
+        parkedTimestamp: 1_700n,
+        updatedTimestamp: 1_700n,
+      });
+    });
+
+    it("parks at the value of the event when the mediator has no parked view (an older deployment)", async () => {
+      const { database, context } = createContext(369, () => {
+        throw new Error("execution reverted");
+      });
+      await queue(context);
+      await park(context);
+      expect(database.row(queuedReleases, { messageId })).toMatchObject({ state: "parked", remaining: 100n });
+    });
+
+    it("ignores a parked entry it never saw (indexing began mid-queue)", async () => {
+      const { database, context } = createContext(369, parkedView(100n));
+      await park(context);
+      expect(database.rows(queuedReleases)).toEqual([]);
+    });
+
+    it("keeps an entry parked while a retry pays part of it, and closes it as paid when nothing remains", async () => {
+      const { database, context } = createContext(369, parkedView(60n));
+      await queue(context);
+      await park(context);
+      await retry(context, 20n);
+      expect(database.row(queuedReleases, { messageId })).toMatchObject({ state: "parked", remaining: 20n, updatedTimestamp: 1_800n });
+      await retry(context, 0n);
+      expect(database.row(queuedReleases, { messageId })).toMatchObject({ state: "paid", remaining: 0n, parkedTimestamp: 1_700n });
+    });
+
+    it("leaves a parked entry parked when a failed release of a bridged copy names the same message", async () => {
+      const { database, context } = createContext(369, parkedView(100n));
+      await queue(context);
+      await park(context);
+      await callHandler("TokenMediator:ReleaseFailed", { event: createEvent({ token, recipient: account, value: 10n, messageId }, { id: "e9" }), context });
+      expect(database.row(queuedReleases, { messageId })).toMatchObject({ state: "parked" });
+    });
   });
 
   it("leaves a failed release that never queued as it was", async () => {
