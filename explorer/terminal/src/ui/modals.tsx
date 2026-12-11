@@ -156,8 +156,8 @@ function linesOf(state: FlowState, steps: readonly FlowStep[], options: { callda
   if (state.phase === 'preparing') return [...heading, [muted('Preparing the transaction: checking the deposit gate, estimating gas and reading the nonce…')]]
   if (state.phase === 'waiting' && state.gateWait !== null) return [...heading, ...gateWaitLines(state.gateWait)]
   if (state.phase === 'review' && state.prepared !== null) {
-    const notes: readonly Line[] = options.notes.length === 0 ? [] : [...options.notes.map((note): Line => [plain(note)]), []]
-    return [...heading, ...notes, ...reviewLines(state.prepared, { position, calldata: options.calldata, wrapWidth: options.wrapWidth })]
+    const notes: readonly Line[] = options.notes.length === 0 ? [] : [[], ...options.notes.map((note): Line => [plain(note)])]
+    return [...heading, ...reviewLines(state.prepared, { position, calldata: options.calldata, wrapWidth: options.wrapWidth }), ...notes]
   }
   if (state.phase === 'signing') {
     return [...heading, [strong('Waiting for the signer', theme.accent)], [plain(state.devicePrompt ?? 'Signing in memory…')]]
