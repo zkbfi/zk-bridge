@@ -4,7 +4,7 @@
  * kept in this browser). It shows nothing when the amount fits, or when the token has no bound. It never blocks the send,
  * never limits the amount field, and never picks a choice for the user.
  */
-import { planTransfer, scheduledWindowAllowance, UNCAPPED_SHARE_BPS, type TransferPlan } from "@zkb/data";
+import type { TransferPlan } from "@zkb/data";
 import { formatUnits } from "viem";
 import { useReducer, useState } from "react";
 import type { TokenInfo } from "@terminal/model/types";
@@ -12,6 +12,7 @@ import { useServices } from "../app/services";
 import { counterpartOf } from "../bridge/bridge-model";
 import type { QueueReading } from "../queue/queue-port";
 import { useQueueReading } from "../queue/use-queue";
+import { boundPlanFor } from "./bound-line";
 import { canStartSplit, CHOICE_LABELS, DROP_NOTE, dueLine, PLAN_KEPT_NOTE, PLAN_NOT_KEPT_NOTE, pieceRows, planStatusLine, resumeHeading, sendAtOnceLines, splitLines, type PlanCopyInput } from "./plan-copy";
 import { dropStoredPlan, findLivePlan, markNextPieceSent, nextPieceOf, planKeyOf, saveStoredPlan, storedPlanOf, type PlanStorage, type StoredPlan } from "./plan-store";
 
@@ -138,10 +139,8 @@ export const TransferPlanner = (props: TransferPlannerProps) => {
   if (kept !== null) return <KeptPlan plan={kept} storage={storage} clock={clock} onFillAmount={onFillAmount} onChange={refresh} />;
   const queue: QueueReading | null = reading.data ?? null;
   if (amount === null || queue === null) return null;
-  // A young token has no limit, so there is nothing to plan and no line to show.
-  if (queue.shareBps === UNCAPPED_SHARE_BPS) return null;
-  const windowAllowance = scheduledWindowAllowance({ base: queue.base, shrinking: !queue.isCopy, firstRelayAt: queue.firstRelayAt, floorBps: queue.floorBps, windowSeconds: queue.windowSeconds, now: BigInt(clock) });
-  const plan = planTransfer({ amount, allowanceNow: queue.allowanceNow, queuedAhead: queue.total, base: queue.base, shareBps: queue.shareBps, windowAllowance });
+  // A young token has no limit, so the plan is null and there is no line to show.
+  const plan = boundPlanFor({ amount, reading: queue, now: clock, withCall: false });
   if (plan === null) return null;
   // The amounts are in the token the user sends; the destination token is only where the queue is read.
   const sent = { symbol: token.symbol, decimals: token.decimals };

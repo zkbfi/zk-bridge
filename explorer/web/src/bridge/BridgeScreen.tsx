@@ -42,6 +42,8 @@ import { ForkCutoverLine, forkPauseOf } from "../fork/ForkCutoverLine";
 import { useForkCutover } from "../fork/use-fork";
 import { RouteNotice } from "../route/RouteNotice";
 import { BridgeTransferPlanner } from "../plan/BridgeTransferPlanner";
+import { arrivesNowChoiceOf, boundLineOf, boundPlanFor, reviewWaitOf } from "../plan/bound-line";
+import { useQueueReading } from "../queue/use-queue";
 import "../route/route.css";
 
 /** Names every field a link filled beyond the route, the token and the amount. */
@@ -100,7 +102,7 @@ const safeParse = (text: string, decimals: number): bigint | null => {
  * @param props The route and the handler that writes it.
  */
 export const BridgeScreen = ({ route, onRoute, fixture, linked = [] }: BridgeScreenProps) => {
-  const { pair } = useServices();
+  const { pair, now } = useServices();
   const wallet = useWallet();
   const account = wallet.status === "connected" ? wallet.account : null;
   const { configuration, connection } = useServices();
@@ -180,6 +182,17 @@ export const BridgeScreen = ({ route, onRoute, fixture, linked = [] }: BridgeScr
   const maxFee = useMaxFee(source.chainId, { enabled: token !== null && isNativeToken(token) && account !== null }).data ?? null;
   const max = balance === null || token === null ? null : maxSendable(token, balance, maxFee);
   const amount = token === null ? null : safeParse(form.amount ?? "", token.decimals);
+  // The forgery bound: the queue of the token on the destination, and what the amount, Max and the review say about it.
+  const boundToken = token === null ? null : counterpartOf(token, tokens, pair);
+  const boundReading = useQueueReading(destination.chainId, boundToken?.address ?? null, { enabled: amount !== null && amount > 0n }).data ?? null;
+  const callRides = (form.callTarget ?? "") !== "";
+  const boundClock = now();
+  const amountPlan = boundPlanFor({ amount, reading: boundReading, now: boundClock, withCall: callRides });
+  const maxPlan = boundPlanFor({ amount: max, reading: boundReading, now: boundClock, withCall: callRides });
+  const arrivesNow = maxPlan === null ? null : arrivesNowChoiceOf({ reading: boundReading, withCall: callRides });
+  const boundTerms = token === null ? null : { plan: amountPlan, token: { symbol: token.symbol, decimals: token.decimals }, destinationName: destination.name, windowSeconds: Number(boundReading?.windowSeconds ?? 0n), withCall: callRides };
+  const boundLine = boundTerms === null ? null : boundLineOf(boundTerms);
+  const reviewWait = boundTerms === null ? null : reviewWaitOf(boundTerms);
   const { data: prices, states: priceStates } = usePrices(tokens);
   // Money is integers (shared fee rules): prices and values in USD × 1e18, shares × 1e18.
   const nativeQuote = prices?.get(`native:${destination.chainId}`) ?? null;
@@ -742,13 +755,19 @@ export const BridgeScreen = ({ route, onRoute, fixture, linked = [] }: BridgeScr
                   <span>
                     Balance <Num text={amountText(balance, token.decimals)} />
                   </span>
-                  <button type="button" className="zb-max" disabled={max === null} title={isNativeToken(token) ? "Leaves enough for the gas of sending it" : undefined} onClick={() => max !== null && write({ ...form, amount: amountText(max, token.decimals) })}>
+                  <button type="button" className="zb-max" data-bound={maxPlan === null ? undefined : "true"} disabled={max === null} title={isNativeToken(token) ? "Leaves enough for the gas of sending it" : undefined} onClick={() => max !== null && write({ ...form, amount: amountText(max, token.decimals) })}>
                     MAX
                   </button>
+                  {arrivesNow === null ? null : (
+                    <button type="button" className="zb-max" data-bound="true" data-testid="arrives-now" onClick={() => write({ ...form, amount: amountText(arrivesNow, token.decimals) })}>
+                      Arrives now
+                    </button>
+                  )}
                 </>
               )}
             </span>
           </div>
+          {boundLine === null ? null : <p className="zb-bound-line" data-testid="bound-line">{boundLine}</p>}
           {faucetTokens.length === 0 || account === null ? null : (
             <FaucetHelp
               gas={nativeBalanceOf(side, snapshots ?? []) === 0n ? GAS_FAUCETS[source.chainId]! : null}
@@ -897,6 +916,7 @@ export const BridgeScreen = ({ route, onRoute, fixture, linked = [] }: BridgeScr
         <ReviewSheet onClose={() => setReview(false)}>
             <ReviewRow label="You send"><b>{inline(tokenIcon(token, null, 16), amountText(amount, token.decimals), token.symbol)} on {source.name}</b></ReviewRow>
             <ReviewRow label="Arrives"><b>{inline(tokenIcon(token, destination.chainId, 16), amountText(nonNegative(receivedOf(amount, tipUnits)), token.decimals), token.symbol)} on {destination.name}</b></ReviewRow>
+            {reviewWait === null ? null : <ReviewRow label="Queue" sub><span>{reviewWait}</span></ReviewRow>}
             <ReviewRow label="Fee"><span>{tipUnits === null ? "none" : inline(tokenIcon(token, null, 18), amountText(tipUnits, token.decimals), token.symbol)}{feeUsd === null ? null : <span title={PRICE_NOTE}> (about {usd(tipUnits)})</span>}</span></ReviewRow>
             {drift === null ? null : (
               <ReviewRow label="Can drift" sub><span title={PRICE_NOTE}>{drift.now} now, up to {drift.most} if gas rises to the {drift.level} ceiling</span></ReviewRow>

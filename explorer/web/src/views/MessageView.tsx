@@ -441,7 +441,14 @@ export const MessageView = ({ messageId }: { readonly messageId: Hex }) => {
                 {outcome.paragraphs.map((text) => <p key={text}>{text}</p>)}
               </div>
             )}
-            {detail.queued === null ? null : <QueuedDelivery queued={detail.queued} chainId={detail.destinationChainId} />}
+            {detail.queued === null ? null : (
+              <>
+                <QueuedDelivery queued={detail.queued} chainId={detail.destinationChainId} />
+                <p className="zb-small zb-xsummary">
+                  <a href={explore({ kind: "queue", id: "" })}>Follow the payout on the queue page</a>
+                </p>
+              </>
+            )}
             {deliveredBy}
           </>
         )}
