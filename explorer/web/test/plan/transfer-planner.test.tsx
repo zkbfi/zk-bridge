@@ -167,7 +167,7 @@ describe("the transfer planner", () => {
     expect(onFillAmount).toHaveBeenCalledWith("100");
     await user.click(screen.getByTestId("plan-mark-sent"));
     expect(await screen.findByText(/1 of 2 pieces sent/)).toBeInTheDocument();
-    expect(screen.getByText("The next piece is due in about 1 day.")).toBeInTheDocument();
+    expect(screen.getByText("The next piece is due in at least 1 day. It can take longer when many tokens arrived in the last 7 days.")).toBeInTheDocument();
     await user.click(screen.getByTestId("plan-drop"));
     expect(screen.queryByTestId("plan-resume")).toBeNull();
     expect(readStoredPlans(storage)).toEqual([]);

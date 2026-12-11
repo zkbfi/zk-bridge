@@ -53,7 +53,7 @@ describe('bridgeSendLines', () => {
   test('larger than the allowance: up to the allowance arrives now, and the rest waits in line', () => {
     const lines = bridgeSendLines({ amount: 300n, token: TOKEN, destinationName: 'Dest', reading: reading(), now: NOW, withCall: false })
     expect(lines[0]).toBe('Arrives now: up to 100 TST, if nobody else sends first.')
-    expect(lines[1]).toBe('The rest waits in line and arrives in about 1 day.')
+    expect(lines[1]).toBe('The rest waits in line. Arrives in at least 1 day. It can take longer when many tokens arrived in the last 7 days.')
   })
 
   test('a queue ahead: nothing arrives now, and the whole amount waits behind the queue', () => {
@@ -78,7 +78,7 @@ describe('bridgeSendLines', () => {
     const endless = reading({ allowanceNow: 0n, base: 1_000n, isCopy: true, shareBps: 1_000n, firstRelayAt: NOW - 600n * DAY })
     const lines = bridgeSendLines({ amount: 10n ** 12n, token: TOKEN, destinationName: 'Dest', reading: endless, now: NOW, withCall: false })
     expect(lines[0]).toBe('Nothing arrives now on Dest.')
-    expect(lines[1]).toBe('The rest waits in line and arrives in about no time.')
+    expect(lines[1]).toBe('The rest waits in line. No time can be given: the bound allows nothing in the windows that come, so no estimate is possible.')
   })
 
   test('an unreadable bound: the send is not held back, and the line says so', () => {

@@ -1,7 +1,7 @@
 /**
  * The words of the transfer planner. Plain sentences that say what happens: what arrives now, what waits, when it is paid,
  * and what the user can do. Nothing here blocks or limits a send. The planner informs and offers; the user picks.
- * Every time given is an estimate, because the windows of the bound are fixed and the share of a future window may change.
+ * Every time given is a lower bound, because the share of a future window may change, and the base of a future window falls when many tokens arrived in the last 7 days.
  */
 import { groupedAmountText } from "../bridge/bridge-model";
 import type { PlanPiece, SplitPlan, TransferPlan } from "@zkb/data";
@@ -64,7 +64,7 @@ export const sendAtOnceLines = (input: PlanCopyInput): readonly string[] => {
   const timing =
     plan.windowsToPaidInFull === null
       ? "No time can be given: the bound allows nothing in the windows that come, so no estimate is possible."
-      : `The queue is expected to pay the rest in about ${windowCount(plan.windowsToPaidInFull, windowSeconds)} (an estimate).`;
+      : `The queue is expected to pay the rest in at least ${windowCount(plan.windowsToPaidInFull, windowSeconds)}. It can take longer when many tokens arrived in the last 7 days.`;
   return [arrives, waiting, timing, "A runner pays the queue each window, so you do not need to do anything. The queued part cannot be cancelled."];
 };
 
@@ -111,7 +111,7 @@ export const splitLines = (input: PlanCopyInput): readonly string[] => {
   const queueNote = input.plan.queuedAhead > 0n ? [`A queue waits on ${destinationName}, so no piece is sent until it is paid. The first piece follows the window that clears it.`] : [];
   return [
     `Send it in ${split.pieces.length} ${split.pieces.length === 1 ? "piece" : "pieces"}, one each window. Each piece arrives whole, and the rest stays in your wallet until its turn.`,
-    `The last piece is due in about ${windowCount(split.lastDayOffset, windowSeconds)} (an estimate: each later window is expected to allow the same share).`,
+    `The last piece is due in at least ${windowCount(split.lastDayOffset, windowSeconds)}. Later windows may allow less when many tokens arrived in the last 7 days.`,
     ...queueNote,
   ];
 };
@@ -151,7 +151,7 @@ export const resumeHeading = (plan: StoredPlan): string => `Your plan for ${plan
 export const dueLine = (next: NextPiece | null, windowSeconds: number): string => {
   if (next === null) return "Every piece is marked as sent.";
   if (next.dueNow) return "The next piece is due now.";
-  return `The next piece is due in about ${windowCount(next.windowsUntilDue, windowSeconds)}.`;
+  return `The next piece is due in at least ${windowCount(next.windowsUntilDue, windowSeconds)}. It can take longer when many tokens arrived in the last 7 days.`;
 };
 
 /** What dropping a plan does, as a sentence. */

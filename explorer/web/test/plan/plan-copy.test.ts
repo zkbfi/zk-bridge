@@ -67,7 +67,7 @@ describe("sendAtOnceLines", () => {
     expect(lines).toEqual([
       "100 zUSDC arrives on PulseChain testnet now.",
       "150 zUSDC waits in the queue on PulseChain testnet.",
-      "The queue is expected to pay the rest in about 2 days (an estimate).",
+      "The queue is expected to pay the rest in at least 2 days. It can take longer when many tokens arrived in the last 7 days.",
       "A runner pays the queue each window, so you do not need to do anything. The queued part cannot be cancelled.",
     ]);
   });
@@ -108,7 +108,7 @@ describe("splitLines", () => {
   it("says how many pieces there are, one each window, and when the last is due", () => {
     expect(splitLines(copyOf())).toEqual([
       "Send it in 3 pieces, one each window. Each piece arrives whole, and the rest stays in your wallet until its turn.",
-      "The last piece is due in about 2 days (an estimate: each later window is expected to allow the same share).",
+      "The last piece is due in at least 2 days. Later windows may allow less when many tokens arrived in the last 7 days.",
     ]);
   });
 
@@ -160,7 +160,7 @@ describe("resumeHeading and dueLine", () => {
   it("says when the next piece is due, or that every piece is sent", () => {
     expect(dueLine(null, DAY)).toBe("Every piece is marked as sent.");
     expect(dueLine({ piece: { dayOffset: 0, amount: "1" }, dueNow: true, windowsUntilDue: 0 }, DAY)).toBe("The next piece is due now.");
-    expect(dueLine({ piece: { dayOffset: 2, amount: "1" }, dueNow: false, windowsUntilDue: 2 }, DAY)).toBe("The next piece is due in about 2 days.");
+    expect(dueLine({ piece: { dayOffset: 2, amount: "1" }, dueNow: false, windowsUntilDue: 2 }, DAY)).toBe("The next piece is due in at least 2 days. It can take longer when many tokens arrived in the last 7 days.");
   });
 });
 

@@ -122,7 +122,7 @@ export function bridgeSendLines(input: {
   }
   return [
     plan.arrivesNow === 0n ? `Nothing arrives now on ${destinationName}.` : `Arrives now: up to ${amountWithSymbol(plan.arrivesNow, token)}, if nobody else sends first.`,
-    `The rest waits in line and arrives in about ${estimate.windows}.`,
+    `The rest waits in line. ${estimate.sentence}`,
     `This token's share: ${shareClause({ reading, now })}.`,
     paidInParts,
   ]
@@ -144,11 +144,13 @@ function callLines(input: { readonly amount: bigint; readonly token: PlanToken; 
   ]
 }
 
-/** The line that says when the rest (or the whole amount behind a queue) arrives, as an estimate. */
-function timingLine(plan: TransferPlan, reading: BoundReading): { readonly windows: string; readonly sentence: string } {
-  if (plan.windowsToPaidInFull === null) return { windows: 'no time', sentence: 'No time can be given: the bound allows nothing in the windows that come, so no estimate is possible.' }
-  const windows = windowCount(plan.windowsToPaidInFull, reading.windowSeconds)
-  return { windows, sentence: `Estimated arrival: in about ${windows}.` }
+/** The note that a wait can run longer than its figure: the base is lower while recent arrivals do not count yet. */
+const LONGER_WAIT_NOTE = 'It can take longer when many tokens arrived in the last 7 days.'
+
+/** The line that says when the rest (or the whole amount behind a queue) arrives, at least that soon. */
+function timingLine(plan: TransferPlan, reading: BoundReading): { readonly sentence: string } {
+  if (plan.windowsToPaidInFull === null) return { sentence: 'No time can be given: the bound allows nothing in the windows that come, so no estimate is possible.' }
+  return { sentence: `Arrives in at least ${windowCount(plan.windowsToPaidInFull, reading.windowSeconds)}. ${LONGER_WAIT_NOTE}` }
 }
 
 /** The lines for an amount that needs no split: it fits now, or the token is uncapped and no queue waits. */
@@ -183,7 +185,7 @@ export function splitLines(input: { readonly plan: TransferPlan; readonly token:
   const queueNote = plan.queuedAhead > 0n ? [`A queue waits on ${destinationName}, so no piece is sent until it is paid. The first piece follows the window that clears it.`] : []
   return [
     `Send it in ${split.pieces.length} ${split.pieces.length === 1 ? 'piece' : 'pieces'}, one each window. Each piece arrives whole, and the rest stays in your wallet until its turn.`,
-    `The last piece is due in about ${windowCount(split.lastDayOffset, windowSeconds)} (an estimate: each later window is expected to allow the same share).`,
+    `The last piece is due in at least ${windowCount(split.lastDayOffset, windowSeconds)}. Later windows may allow less when many tokens arrived in the last 7 days.`,
     ...queueNote,
   ]
 }

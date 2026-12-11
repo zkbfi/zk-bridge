@@ -85,7 +85,7 @@ export type BoundSentenceInput = {
 const arrivalSentence = (plan: TransferPlan, windowSeconds: number): string => {
   if (plan.windowsToPaidInFull === null) return "No time can be given: the bound allows nothing in the windows that come.";
   if (plan.windowsToPaidInFull === 0) return "It can be paid in full in this window, when a runner pays the queue.";
-  return `It arrives in about ${windowCount(plan.windowsToPaidInFull, windowSeconds)} (an estimate).`;
+  return `It arrives in at least ${windowCount(plan.windowsToPaidInFull, windowSeconds)}. It can take longer when many tokens arrived in the last 7 days.`;
 };
 
 /**
