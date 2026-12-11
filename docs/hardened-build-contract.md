@@ -1590,3 +1590,14 @@ A token that arrives by a plain transfer is in no record and belongs to nobody, 
 - The full `forge test` run (see the note above).
 - Stale comments in the headers of `TokenMediatorHostileGas.t.sol`, `TokenMediatorGaps.t.sol`, and `TokenMediatorPause.t.sol` still say "final" in prose.
 - The off-chain changes listed above (phase 2).
+
+### Review follow-up (2026-12-11)
+
+- **Priority of parked entries (owner's decision, 2026-12-11).** A parked entry keeps its slot but leaves the line. A new release may take the window allowance ahead of it. Nothing gives a parked entry priority, so a recipient that stays refused never blocks the others. Each parked entry is retried on its own (`releaseParked`).
+- **Pause.** While a token is paused, every payout is refused. A call of `releaseQueued` then parks each entry it reaches. The entries stay parked until the token allows them.
+- **Books.** A parked entry still counts against the balance. A new release may take only the record less the queued and parked totals. A test (`test_native_aNewReleaseCannotTakeWhatAParkedEntryOwes`) pins this.
+- **Head.** A parked entry that completes after the head has moved past it does not move the head back. A test (`test_native_aCompletedParkedEntryLeavesTheHeadWhereItIs`) pins this.
+- **Mutant checks.** Each of the two tests above fails when its guard is removed, and passes with the guard in place.
+- **Paid event.** `QueuedReleasePaid` is emitted only after the payment succeeds, or when a count moves with no payment. A refused payout emits no paid event.
+- **Park gas, measured.** The whole call that parks one refused entry used 60,424 gas in the test harness (`test_gas_aParkingCallIsMeasuredAgainstTheTransferReserve`). The transfer reserve is 60,000. The reserve covers the writes after the refusal only. The whole call can use more than the reserve.
+- **Open: creation size budget.** `MediatorPayloads` runtime is 10,195 bytes, and its creation estimate is 16,315,328 gas. The budget (15,099,494 gas) allows about 9,437 runtime bytes. `TokenMediator` is 9,523 bytes, and its creation estimate is 15,343,360 gas, also over the budget. Lowering the optimizer runs to 50 saves only about 33 bytes. Shrinking alone will not close the gap. Options: split the library (changes the deploy plans), accept a lower room, or cut the feature.
