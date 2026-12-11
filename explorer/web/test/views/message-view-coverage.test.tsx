@@ -234,7 +234,7 @@ describe("the message page, a token transfer", () => {
     const detail = await detailOf(tokenItem.id);
     const { container } = renderDetail({ ...detail, status: "release_failed", releaseFailed: true });
     expect(await screen.findByText("Release failed on PulseChain")).toBeInTheDocument();
-    expect(screen.getByText("Reason").nextSibling).toHaveTextContent("the mediator could not release the tokens; final");
+    expect(screen.getByText("Reason").nextSibling).toHaveTextContent("the mediator could not finish the release; this is final");
     expect(container.querySelector('.zb-trail-drawer[data-tone="error"]')).not.toBeNull();
   });
 
@@ -332,7 +332,7 @@ describe("the message page, a contract call", () => {
     expect(step).toHaveAttribute("aria-expanded", "true");
     expect(step.closest("li")).toHaveAttribute("data-state", "now");
     expect(container.querySelector('.zb-trail-drawer[data-tone="error"]')).not.toBeNull();
-    expect(screen.getByText("Reason").nextSibling).toHaveTextContent("the mediator could not release the tokens; final");
+    expect(screen.getByText("Reason").nextSibling).toHaveTextContent("the mediator could not finish the release; this is final");
     expect(screen.getByText("Gas used").nextSibling).toHaveTextContent(/^210,000$/);
   });
 
