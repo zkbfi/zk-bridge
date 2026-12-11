@@ -92,7 +92,7 @@ The destination bridge ran the message. For a token transfer, the tokens reached
 
 ### Release failed
 
-The mediator could not release the tokens to the recipient. This outcome is final: the tokens stay in the mediator, and nothing pays them out later. The page Bridging tokens explains failed releases.
+The mediator could not finish the release. This outcome is final, and nothing pays the rest out later. A refused delivery is not this outcome: it waits and can be delivered again. The page Bridging tokens explains waiting and parked releases.
 
 ## In flight
 

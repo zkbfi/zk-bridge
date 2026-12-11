@@ -104,7 +104,7 @@ To send tokens or a message across the bridge. The functions of the mediator tha
 
 ## Release failed
 
-A status of a transfer. The mediator could not release the tokens to the recipient. The failure is final, and the tokens stay in the mediator.
+A status of a transfer. The mediator could not finish the release. The failure is final, and nothing pays the rest out later.
 
 ## Runner
 
