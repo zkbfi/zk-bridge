@@ -379,7 +379,7 @@
 .zb-max { border-radius: 999px; padding: 2px 9px; font-weight: 700; font-size: var(--zb-step-micro); background: var(--zb-from-pill); color: var(--zb-from-pill-ink); }
 /* The forgery bound: Max and "Arrives now" take the notice colour when the amount waits in the queue. */
 .zb-max[data-bound="true"] { background: var(--zb-warn); color: var(--zb-pill); }
-.zb-bound-line { margin: 6px 0 0; padding-left: 10px; border-left: 3px solid var(--zb-warn); font-size: var(--zb-step--1); color: var(--zb-from-ink); }
+.zb-bound-line { margin: 6px 0 0; font-size: var(--zb-step--1); color: var(--zb-from-ink); }
 
 /* The flip button: at the start of the fee pill's row, as tall as the pill and centred with it. */
 .zb-fee-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
