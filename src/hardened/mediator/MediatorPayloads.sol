@@ -466,7 +466,9 @@ library MediatorPayloads {
         entry.remaining -= counted;
         complete = entry.remaining == 0;
         uint256 payNow = entry.withCall ? (complete ? entry.value : 0) : counted;
-        if (counted != 0) emit QueuedReleasePaid(bound.token, entry.recipient, counted, entry.messageId, entry.remaining);
+        if (counted != 0) {
+            emit QueuedReleasePaid(bound.token, entry.recipient, counted, entry.messageId, entry.remaining);
+        }
         if (payNow == 0) return false;
         if (!_pay(native, bound, _releaseOf(entry, payNow))) {
             if (entry.parked) revert ReleaseRefused(bound.token, entry.recipient, payNow);
