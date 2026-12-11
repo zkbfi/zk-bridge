@@ -91,7 +91,7 @@ A large transfer can arrive in parts. This protects the bridge against a forged 
 The limit works per token, per day. A token gets its limit after its first relay on the bridge, and the limit changes with its age:
 
 - **Days 0 to 30:** no limit. A large transfer arrives in one step.
-- **Days 30 to 90:** each day, the bridge releases up to 25% of the token's base. The base is what the mediator holds on the chain (for a native token), or the copies in circulation (for a copy).
+- **Days 30 to 90:** each day, the bridge releases up to 25% of the token's base. The base is what the mediator holds on the chain (for a native token), or the copies in circulation (for a copy). Tokens that arrived in the last 7 days do not count in the base yet.
 - **After day 90:** the share falls by 1 point every 30 days, from 24% at day 90.
 - **From day 510:** the floor of 10% of the base applies, for good.
 
@@ -116,7 +116,7 @@ Use the planner to see the split before you send. Under the **Bridge** button, c
 - **On the web:** the planner lists the pieces, one for each day. Each piece arrives whole. The plan is kept in this browser, and each day the page offers the next piece. You can drop the plan at any time. Pieces that you already sent stay sent.
 - **In the terminal:** run `zk-bridge-terminal plan SYMBOL AMOUNT DESTINATION`. For example, `zk-bridge-terminal plan USDC 250 PulseChain` prints the status line, the pieces with their days, and the day the last piece is due. It sends nothing.
 
-The days are estimates. Each later day is expected to allow the same share, and the share can change with the token's age.
+The days are lower bounds. Each later day is expected to allow the same share, but the share can change with the token's age, and the base can be smaller than it looks while many tokens arrived in the last 7 days. The rest can then take longer than the figure shown.
 
 ## When the receiver cannot take the tokens
 
