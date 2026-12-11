@@ -105,7 +105,8 @@ contract MockAMB is IAMB {
         // counts toward the base.
         Vm cheats = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
         cheats.warp(block.timestamp + MediatorBuild.MATURE_SECONDS);
-        (ok, returned) = execute(message.target, message.data, message.sender, bytes32(source.chainId()), message.id, gas);
+        (ok, returned) =
+            execute(message.target, message.data, message.sender, bytes32(source.chainId()), message.id, gas);
         cheats.warp(block.timestamp + MediatorBuild.MATURE_SECONDS);
     }
 
@@ -193,6 +194,9 @@ contract DenyListToken is ERC20 {
 
     mapping(address account => bool) public denied;
 
+    /// @notice When set, every transfer burns all the gas it is given, as a token with a gas-hungry hook would.
+    bool public burnsGas;
+
     constructor() ERC20("Deny", "DENY") {}
 
     function mint(address to, uint256 amount) external {
@@ -203,7 +207,14 @@ contract DenyListToken is ERC20 {
         denied[account] = isDenied;
     }
 
+    function setBurnsGas(bool isBurning) external {
+        burnsGas = isBurning;
+    }
+
     function _update(address from, address to, uint256 value) internal virtual override {
+        if (burnsGas) {
+            assembly ("memory-safe") { invalid() }
+        }
         if (denied[to]) revert TransferRefused(to);
         super._update(from, to, value);
     }

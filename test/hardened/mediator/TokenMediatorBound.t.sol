@@ -167,7 +167,9 @@ contract TokenMediatorBoundTest is MediatorFixture {
         id = _nextId();
         (bool ok, bytes memory returned) = ambB.execute(
             address(mediatorB),
-            abi.encodeCall(TokenMediator.deployAndHandleBridgedTokens, (native, "Token A", "TKA", 18, recipient, value)),
+            abi.encodeCall(
+                TokenMediator.deployAndHandleBridgedTokens, (native, "Token A", "TKA", 18, recipient, value)
+            ),
             address(mediatorA),
             bytes32(CHAIN_A),
             id,
@@ -461,7 +463,9 @@ contract TokenMediatorBoundTest is MediatorFixture {
     /// entries owe.
     function _assertBooks(address token) internal view {
         assertGe(
-            IERC20(token).balanceOf(address(mediatorA)), mediatorA.mediatorBalance(token), "the balance covers the record"
+            IERC20(token).balanceOf(address(mediatorA)),
+            mediatorA.mediatorBalance(token),
+            "the balance covers the record"
         );
         assertGe(
             mediatorA.mediatorBalance(token),
@@ -534,6 +538,45 @@ contract TokenMediatorBoundTest is MediatorFixture {
         vm.prank(carol);
         vm.expectRevert(abi.encodeWithSelector(TokenMediator.ReleaseRefused.selector, address(deny), bob, 90 ether));
         mediatorA.releaseParked(address(deny), 0);
+        _assertParked(address(deny), 0, bob, 200 ether, 200 ether);
+        assertEq(mediatorA.parkedTotal(address(deny)), 200 ether, "the parked total is unchanged");
+        assertEq(deny.balanceOf(bob), 100 ether, "bob is not paid");
+        _assertBooks(address(deny));
+    }
+
+    /// Claim: a queue payout that runs out of gas during the token transfer reverts with `ReleaseOutOfGas`, and parks
+    /// nothing: the entry keeps its place at the head. Matters: a lack of gas is not a refusal, so an executor cannot
+    /// turn starvation into a parked entry.
+    function test_native_aPayoutThatRunsOutOfGasRevertsAndParksNothing() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        _release(address(deny), bob, 300 ether);
+        uint256 bobBefore = deny.balanceOf(bob);
+        deny.setBurnsGas(true);
+        _nextWindow();
+        (bool ok, bytes memory returned) =
+            address(mediatorA).call{gas: 200_000}(abi.encodeCall(TokenMediator.releaseQueued, (address(deny), 10)));
+        assertFalse(ok, "too little gas reverts");
+        assertEq(bytes4(returned), TokenMediator.ReleaseOutOfGas.selector);
+        assertEq(mediatorA.queueLength(address(deny)), 1, "the entry waits at the head");
+        assertEq(mediatorA.parkedTotal(address(deny)), 0, "nothing is parked");
+        assertEq(deny.balanceOf(bob), bobBefore, "bob is not paid");
+        _assertBooks(address(deny));
+    }
+
+    /// Claim: a retry of a parked entry that runs out of gas during the token transfer reverts with `ReleaseOutOfGas`,
+    /// and the entry stays parked with its counts unchanged. Matters: the same as above, for `releaseParked`.
+    function test_native_aRetryThatRunsOutOfGasRevertsAndTheEntryStaysParked() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        _release(address(deny), bob, 300 ether);
+        deny.setDenied(bob, true);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+        deny.setDenied(bob, false);
+        deny.setBurnsGas(true);
+        (bool ok, bytes memory returned) =
+            address(mediatorA).call{gas: 200_000}(abi.encodeCall(TokenMediator.releaseParked, (address(deny), 0)));
+        assertFalse(ok, "too little gas reverts");
+        assertEq(bytes4(returned), TokenMediator.ReleaseOutOfGas.selector);
         _assertParked(address(deny), 0, bob, 200 ether, 200 ether);
         assertEq(mediatorA.parkedTotal(address(deny)), 200 ether, "the parked total is unchanged");
         assertEq(deny.balanceOf(bob), 100 ether, "bob is not paid");
