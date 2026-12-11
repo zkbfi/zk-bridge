@@ -84,7 +84,7 @@ The mediator limits how much of a token it releases each day. The limit guards a
 - After day 90, the share falls by 1 point every 30 days, to a floor of 10% at day 510.
 - The day is one window, and the limit applies on both chains.
 
-A release above the day's limit waits in a first-in-first-out queue. No funds are lost: the queued part is paid window by window, a plain transfer in parts and a transfer with a call whole. Anyone may trigger the payout, and the bridge runner does it each day. The Bridge screen and the terminal show the queue before you send. Read the bridging guide, the section on large transfers, for how to split a large transfer.
+A release above the day's limit waits in a first-in-first-out queue. Waiting in the queue does not lose funds: the queued part is paid window by window, a plain transfer in parts and a transfer with a call whole. But if the token refuses a payout when its turn comes (for example, the receiver is on a deny list, or the token is paused), the rest of that queue entry fails for good, the same as any failed release. See the bridging guide, the section [When the receiver cannot take the tokens](03-bridging-tokens.md#when-the-receiver-cannot-take-the-tokens). Anyone may trigger the payout, and the bridge runner does it each day. The Bridge screen and the terminal show the queue before you send. Read the bridging guide, the section on large transfers, for how to split a large transfer.
 
 ## What the app does to keep you safe
 

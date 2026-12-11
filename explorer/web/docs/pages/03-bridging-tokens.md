@@ -86,7 +86,7 @@ When a route step holds up new sends or deliveries (deposits closed on a bridge,
 
 ## Large transfers and the daily limit
 
-A large transfer can arrive in parts. This protects the bridge against a forged release. It does not lose you any money: the rest waits in a line, and it arrives later.
+A large transfer can arrive in parts. This protects the bridge against a forged release. Waiting in the line does not lose you any money: the queued part is paid when the daily limit allows. But if the token refuses the payout when its turn comes, the rest of that transfer fails for good, the same as any failed release. The section [When the receiver cannot take the tokens](#when-the-receiver-cannot-take-the-tokens) explains it.
 
 The limit works per token, per day. A token gets its limit after its first relay on the bridge, and the limit changes with its age:
 
