@@ -181,6 +181,7 @@ export function BridgeModal(props: ActionModalProps) {
       destinationName: destination.name,
       reading,
       now: BigInt(Math.floor(Date.now() / 1000)),
+      withCall: (values[DELIVERY_FIELD.callTarget] ?? '').trim() !== '',
     })
   }
   /** Asks the router for its reward address and its failed delivery address, then builds the review. The read never throws; a failed read becomes a line on the review. */

@@ -100,7 +100,7 @@ export function shareClause(input: { readonly reading: BoundReading; readonly no
  * The sentences for a send that the destination may not release in full now. They say what arrives now, what waits in line, and
  * how long the rest takes. A plain transfer is paid in parts; a transfer with a call waits whole. Nothing here blocks the send.
  *
- * @param input The amount, the token, the destination and its bound views (null when unreadable).
+ * @param input The amount, the token, the destination, its bound views (null when unreadable) and whether the send carries a call.
  */
 export function bridgeSendLines(input: {
   readonly amount: bigint
@@ -108,11 +108,13 @@ export function bridgeSendLines(input: {
   readonly destinationName: string
   readonly reading: BoundReading | null
   readonly now: bigint
+  readonly withCall: boolean
 }): readonly string[] {
-  const { amount, token, destinationName, reading, now } = input
+  const { amount, token, destinationName, reading, now, withCall } = input
   if (reading === null) return [`The queue on ${destinationName} cannot be read, so no figures are shown. The send is not held back.`]
   const plan = planForAmount({ amount, reading, now })
   if (plan === null) return fitsLines({ amount, token, destinationName, reading })
+  if (withCall) return callLines({ amount, token, destinationName, reading, plan })
   const estimate = timingLine(plan, reading)
   const paidInParts = 'A plain transfer is paid in parts; a transfer with a call waits whole. Anyone may pay the queue, and a runner does it each window.'
   if (reading.total > 0n) {
@@ -123,6 +125,22 @@ export function bridgeSendLines(input: {
     `The rest waits in line and arrives in about ${estimate.windows}.`,
     `This token's share: ${shareClause({ reading, now })}.`,
     paidInParts,
+  ]
+}
+
+/**
+ * The lines for a send with a call. Its whole amount waits until one window can pay all of it, so no part arrives now.
+ *
+ * @param input The amount, the token, the destination, the bound views and the plan of the amount.
+ */
+function callLines(input: { readonly amount: bigint; readonly token: PlanToken; readonly destinationName: string; readonly reading: BoundReading; readonly plan: TransferPlan }): readonly string[] {
+  const { amount, token, destinationName, reading, plan } = input
+  const queueLine = reading.total > 0n ? [queueAheadLine({ token, destinationName, reading })] : []
+  return [
+    ...queueLine,
+    `This transfer carries a call, so all ${amountWithSymbol(amount, token)} waits in line on ${destinationName} until one window can pay it whole.`,
+    timingLine(plan, reading).sentence,
+    'Anyone may pay the queue, and a runner does it each window.',
   ]
 }
 
