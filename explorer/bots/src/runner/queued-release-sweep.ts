@@ -24,7 +24,18 @@ export type QueuedReleaseSkipReason =
   | "already-paid-this-window"
   | "estimate-reverted"
   | "gas-over-cap"
-  | "unpaid-spend-cap";
+  | "unpaid-spend-cap"
+  | "parked-not-payable";
+
+/** The outcome of paying one queue or one parked entry. */
+type PayOutcome = { readonly kind: "called" } | { readonly kind: "skipped"; readonly reason: QueuedReleaseSkipReason } | { readonly kind: "failed" };
+
+/** The summary while a sweep runs. */
+interface MutableSummary {
+  calls: number;
+  skipped: Partial<Record<QueuedReleaseSkipReason, number>>;
+  failed: number;
+}
 
 /** What one sweep did: the calls it sent, and the queues it skipped (by reason). */
 export interface QueuedReleaseSweepSummary {
@@ -97,6 +108,20 @@ function tokensOf(items: ReadonlyArray<{ readonly token: { readonly address: str
     tokens.push(address as Address);
   }
   return tokens;
+}
+
+/**
+ * The queue indexes of the parked entries, grouped by the lower-case token address, in the order the indexer gave them.
+ * An item without a queue index (an indexer that predates the field) is left out.
+ */
+function parkedIndexesOf(items: ReadonlyArray<{ readonly token: { readonly address: string } | null; readonly queueIndex?: number }>): Map<Address, bigint[]> {
+  const indexesByToken = new Map<Address, bigint[]>();
+  for (const item of items) {
+    if (item.token === null || item.queueIndex === undefined) continue;
+    const address = item.token.address.toLowerCase() as Address;
+    indexesByToken.set(address, [...(indexesByToken.get(address) ?? []), BigInt(item.queueIndex)]);
+  }
+  return indexesByToken;
 }
 
 /** Builds the sweep of one destination mediator. */
@@ -212,42 +237,137 @@ export function createQueuedReleaseSweep(dependencies: QueuedReleaseSweepDepende
     return { kind: "called" };
   }
 
-  return {
-    async sweep() {
-      const summary: { calls: number; skipped: Partial<Record<QueuedReleaseSkipReason, number>>; failed: number } = { calls: 0, skipped: {}, failed: 0 };
-      if (!dependencies.enabled) return summary;
-      const listing = await dependencies.indexer.listQueuedReleases(chainId).then(
+  /** Reads what a token's parked entries still owe. A mediator without the view (an older deployment) owes nothing parked. */
+  async function readParkedTotal(token: Address): Promise<bigint> {
+    try {
+      return (await client.readContract({ address: mediator, abi: tokenMediatorAbi, functionName: "parkedTotal", args: [token] })) as bigint;
+    } catch (error) {
+      logger.debug("parked_total_unreadable", { chainId, queueToken: token, error });
+      return 0n;
+    }
+  }
+
+  /** Charges a send to the unpaid spend of the rolling day. */
+  async function chargeUnpaid(id: string, wei: bigint): Promise<void> {
+    const now = dependencies.now();
+    await dependencies.state.update((current) => withUnpaidSpend(current, { id, atMilliseconds: now, wei: wei.toString() }, now));
+  }
+
+  /**
+   * Retries one parked entry with `releaseParked`. It sends only a call that simulates, so a refusal that still holds costs
+   * no gas. The call obeys the same gas cap and unpaid spend cap as `releaseQueued`.
+   */
+  async function payParked(token: Address, queueIndex: bigint): Promise<PayOutcome> {
+    const key = queuedReleaseKey({ chainId, token });
+    const data = encodeFunctionData({ abi: tokenMediatorAbi, functionName: "releaseParked", args: [token, queueIndex] });
+    const simulation = await chain.simulate({ to: mediator, data });
+    if (!simulation.ok) {
+      logger.debug("parked_release_idle", { chainId, queueToken: token, queueIndex, detail: simulation.reason });
+      return { kind: "skipped", reason: "parked-not-payable" };
+    }
+    if (!isWithinGasCap({ gas: simulation.gas, cap: dependencies.maximumGasPerCall })) return { kind: "skipped", reason: "gas-over-cap" };
+    const terms = sendTerms(await chain.feeQuote(), simulation.gas);
+    const worstCase = worstCaseCostWei(terms);
+    const cap = dependencies.unpaidSpendCapWei;
+    if (cap === null || unpaidSpentWei(await dependencies.state.load(), dependencies.now()) + worstCase > cap) return { kind: "skipped", reason: "unpaid-spend-cap" };
+
+    let receipt: ReceiptSummary;
+    try {
+      receipt = await dependencies.queue.run(() => chain.send({ to: mediator, data, ...terms }));
+    } catch (error) {
+      // The send may have left the signer. Charge the worst case, so the cap never undercounts a call that went out.
+      await chargeUnpaid(`queued-release:parked-unsettled:${key}:${queueIndex.toString()}:${dependencies.now()}`, worstCase);
+      throw error;
+    }
+    const costWei = receipt.gasUsed * receipt.effectiveGasPrice;
+    await chargeUnpaid(receipt.hash, costWei);
+    const logFields = { chainId, queueToken: token, queueIndex, transactionHash: receipt.hash, gasUsed: receipt.gasUsed, costWei };
+    if (!receipt.success) {
+      logger.warn("parked_release_reverted", logFields);
+      return { kind: "called" };
+    }
+    logger.info("parked_release_paid", logFields);
+    return { kind: "called" };
+  }
+
+  /** Adds one outcome of a pass to the summary. */
+  function tally(summary: MutableSummary, outcome: PayOutcome): void {
+    if (outcome.kind === "called") {
+      summary.calls += 1;
+    } else if (outcome.kind === "failed") {
+      summary.failed += 1;
+    } else {
+      summary.skipped[outcome.reason] = (summary.skipped[outcome.reason] ?? 0) + 1;
+    }
+  }
+
+  /** The pass over the waiting entries: the queues that the indexer lists as open. */
+  async function sweepOpen(summary: MutableSummary): Promise<void> {
+    const listing = await dependencies.indexer.listQueuedReleases(chainId).then(
+      (value) => value,
+      (error: unknown) => {
+        logger.warn("queued_release_listing_failed", { chainId, error });
+        return null;
+      },
+    );
+    if (listing === null) {
+      summary.failed += 1;
+      return;
+    }
+    const tokens = tokensOf(listing.items);
+    if (tokens.length === 0) return;
+
+    const windowSeconds = (await client.readContract({ address: mediator, abi: tokenMediatorAbi, functionName: "boundWindowSeconds" })) as bigint;
+    const block = await client.getBlock({ blockTag: "latest" });
+    const windowIndex = windowIndexOf({ timestamp: block.timestamp, windowSeconds });
+
+    for (const token of tokens) {
+      const outcome = await payQueue(token, windowIndex).then(
         (value) => value,
         (error: unknown) => {
-          logger.warn("queued_release_listing_failed", { chainId, error });
-          return null;
+          logger.error("queued_release_failed", { chainId, queueToken: token, error });
+          return { kind: "failed" as const };
         },
       );
-      if (listing === null) return { ...summary, failed: 1 };
-      const tokens = tokensOf(listing.items);
-      if (tokens.length === 0) return summary;
+      if (outcome.kind === "skipped") logger.debug("queued_release_idle", { chainId, queueToken: token, reason: outcome.reason });
+      tally(summary, outcome);
+    }
+  }
 
-      const windowSeconds = (await client.readContract({ address: mediator, abi: tokenMediatorAbi, functionName: "boundWindowSeconds" })) as bigint;
-      const block = await client.getBlock({ blockTag: "latest" });
-      const windowIndex = windowIndexOf({ timestamp: block.timestamp, windowSeconds });
-
-      for (const token of tokens) {
-        const outcome = await payQueue(token, windowIndex).then(
+  /** The pass over the parked entries: each token whose `parkedTotal` is above zero, one retry per parked entry. */
+  async function sweepParked(summary: MutableSummary): Promise<void> {
+    const listing = await dependencies.indexer.listQueuedReleases(chainId, "parked").then(
+      (value) => value,
+      (error: unknown) => {
+        logger.warn("parked_release_listing_failed", { chainId, error });
+        return null;
+      },
+    );
+    if (listing === null) {
+      summary.failed += 1;
+      return;
+    }
+    for (const [token, queueIndexes] of parkedIndexesOf(listing.items)) {
+      if ((await readParkedTotal(token)) === 0n) continue;
+      for (const queueIndex of queueIndexes) {
+        const outcome = await payParked(token, queueIndex).then(
           (value) => value,
           (error: unknown) => {
-            logger.error("queued_release_failed", { chainId, queueToken: token, error });
+            logger.error("parked_release_failed", { chainId, queueToken: token, queueIndex, error });
             return { kind: "failed" as const };
           },
         );
-        if (outcome.kind === "called") {
-          summary.calls += 1;
-        } else if (outcome.kind === "failed") {
-          summary.failed += 1;
-        } else {
-          summary.skipped[outcome.reason] = (summary.skipped[outcome.reason] ?? 0) + 1;
-          logger.debug("queued_release_idle", { chainId, queueToken: token, reason: outcome.reason });
-        }
+        tally(summary, outcome);
       }
+    }
+  }
+
+  return {
+    async sweep() {
+      const summary: MutableSummary = { calls: 0, skipped: {}, failed: 0 };
+      if (!dependencies.enabled) return summary;
+      await sweepOpen(summary);
+      await sweepParked(summary);
       return summary;
     },
   };

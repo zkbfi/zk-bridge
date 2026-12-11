@@ -87,6 +87,8 @@ export const PAYLOAD_MEMORY_MILLISECONDS = 5 * 60 * 1000;
 const RETRYABLE_REFUSALS: ReadonlySet<ProofRefusal> = new Set(["verify-budget-exhausted", "verify-unavailable"]);
 /** How long an item waits after a failure that costs time to find again, such as evidence or a revert. */
 export const RETRY_AFTER_MILLISECONDS = 5 * 60 * 1000;
+/** How long a message waits after its token refused the release (`ReleaseRefused`). A refusal can last for days, so the runner looks once an hour. */
+export const RELEASE_REFUSED_RETRY_MILLISECONDS = 60 * 60 * 1000;
 /** The pages of the feed that one sweep reads. */
 const MAXIMUM_PAGES = 5;
 const PAGE_SIZE = 100;
@@ -373,7 +375,10 @@ export function createRunner(dependencies: RunnerDependencies): Runner {
       await updateAttempt(item.messageId, (attempt) => ({ ...attempt, unsatisfiedAttempts: attempt.unsatisfiedAttempts + 1 }));
     }
     const lossWindow = (outcome.status === "skipped" && options.spentOnPrerequisites) || (outcome.status === "skipped" && outcome.reason === "prerequisites-stuck");
-    if (lossWindow) await waitFor(item.messageId, dependencies.prerequisiteLossRefusalMilliseconds);
+    if (outcome.status === "skipped" && outcome.reason === "release-refused") {
+      logger.warn("delivery_release_refused", { messageId: item.messageId, retryAfterSeconds: RELEASE_REFUSED_RETRY_MILLISECONDS / 1000, detail: outcome.detail });
+      await waitFor(item.messageId, RELEASE_REFUSED_RETRY_MILLISECONDS);
+    } else if (lossWindow) await waitFor(item.messageId, dependencies.prerequisiteLossRefusalMilliseconds);
     else if (outcome.status === "failed" || (outcome.status === "skipped" && !CHEAP_REASONS.has(outcome.reason))) await waitFor(item.messageId, RETRY_AFTER_MILLISECONDS);
     if (!isFinal(outcome)) return;
     unpaidCandidates.delete(item.messageId);

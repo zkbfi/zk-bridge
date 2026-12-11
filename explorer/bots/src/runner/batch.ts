@@ -17,6 +17,7 @@ import {
   judgeOffer,
   prepareItem,
   recordLoss,
+  simulationSkip,
   singleCallData,
   skip,
   tokensReceived,
@@ -170,6 +171,7 @@ function skipOfResult(messageId: Hex, result: BatchedCallResult): Skip {
   const name = errorNameOf(result.returnData);
   if (name === "AnchorNotStored") return skip(messageId, "anchor-not-stored", { detail: "the light client has not stored the anchor header of the proof yet" });
   if (name === "AlreadyDelivered") return skip(messageId, "already-delivered", { detail: "the bridge shows the message as delivered" });
+  if (name === "ReleaseRefused") return skip(messageId, "release-refused", { detail: `the token refused the release, so the message stays undelivered: ${describeRevert(result)}` });
   if (name === "InsufficientGas" || name === "CallOutOfGas" || name === "ReleaseOutOfGas") {
     return skip(messageId, "insufficient-gas", { detail: `${name}: the delivery ran out of gas and reverted, so the message stays undelivered` });
   }
@@ -245,7 +247,7 @@ async function evaluateBatch(dependencies: DeliveryDependencies, readies: readon
   for (const ready of readies) {
     const single = await chain.simulate({ to: deliveryRouter, data: singleCallData(ready.proof) });
     if (!single.ok) {
-      unmeasurable.push({ ready, outcome: skip(ready.messageId, "simulation-reverted", { detail: single.reason }) });
+      unmeasurable.push({ ready, outcome: simulationSkip(ready.messageId, single.reason) });
       continue;
     }
     itemGas.push(single.gas + BATCH_ITEM_OVERHEAD_GAS);

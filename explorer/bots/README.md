@@ -532,3 +532,8 @@ chain exists on the local stack), the prover (a script), the msgboard node (in t
 - A fee paid in the native coin (unwrap) has no receipt log, so `feeReceivedTokens` is null. `feeExpectedWei` still holds the promise of `feeInfo`.
 - The runner posts `update` without a fee check. It costs gas and earns nothing by itself.
 - A real delivery needs the prover to build evidence against a beacon node and the source chain node, which must serve `eth_getRawTransactionByHash`.
+
+## Refused and parked releases
+
+- A delivery whose release the token refuses reverts with `ReleaseRefused`. The runner skips it as `release-refused`, records no loss, and looks at the message again after one hour (`RELEASE_REFUSED_RETRY_MILLISECONDS` in `src/runner/runner.ts`). The message stays undelivered until the refusal ends.
+- The queued-release pass also retries parked entries. For each token whose `parkedTotal` is above zero, it simulates `releaseParked` for each parked entry (listed by the indexer with `state=parked`) and sends only the calls that simulate. It uses the same `maximumGasPerCall` and unpaid spend cap as `releaseQueued`, and the gas limit of each send is the simulated gas plus the usual margin. A mediator without the parked views (an older deployment) has no parked entries, and the pass does nothing.

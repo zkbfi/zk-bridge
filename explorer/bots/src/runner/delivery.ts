@@ -1,4 +1,4 @@
-import { decodeEventLog, decodeFunctionData, decodeFunctionResult, encodeFunctionData, erc20Abi, keccak256, type Address, type ContractFunctionArgs, type Hex } from "viem";
+import { decodeEventLog, decodeFunctionData, decodeFunctionResult, encodeFunctionData, erc20Abi, keccak256, toFunctionSelector, type Address, type ContractFunctionArgs, type Hex } from "viem";
 import { DEFAULT_CAP_WAD, PERCENT_WAD, bridgedSymbolOf, decodeMediatorMessage, deliveryRouterAbi, feeValueOf, messageBridgeAbi, tipVerdict, tokenFactoryAbi, type PayoutKind, type ProofDirection, type TipVerdict, type TokenValuation } from "@zk-bridge/shared";
 import { sendTerms, worstCaseCostWei, type FeeQuote, type ReceiptLog, type TransactionPort } from "../chain/transactions.ts";
 import type { FeedItem, IndexerClient } from "../indexer/client.ts";
@@ -120,6 +120,7 @@ export type SkipReason =
   | "prerequisites-not-satisfied"
   | "prerequisites-stuck"
   | "simulation-reverted"
+  | "release-refused"
   | "insufficient-gas"
   | "anchor-not-stored"
   | "batch-did-not-settle";
@@ -445,6 +446,30 @@ async function satisfyPrerequisites(
   return { ok: false, costWei, outcome: skip(request.messageId, "prerequisites-not-satisfied", { detail: `${evidence.prerequisites.length} calls remain` }) };
 }
 
+/** The four byte selector of `ReleaseRefused`, the revert of a native release that the token refused. */
+const RELEASE_REFUSED_SELECTOR = toFunctionSelector("ReleaseRefused(address,address,uint256)");
+
+/**
+ * Whether a failed simulation names a refused native release (`ReleaseRefused`). The message stays undelivered, because the
+ * whole delivery reverted, so the runner retries it later and does not treat it as a fault.
+ *
+ * @param reason The reason of the failed simulation (`Simulation.reason`).
+ */
+export function isReleaseRefusedReason(reason: string): boolean {
+  return reason.includes("ReleaseRefused") || reason.includes(RELEASE_REFUSED_SELECTOR);
+}
+
+/**
+ * The skip of an item whose simulation failed: `release-refused` when the token refused the release, else `simulation-reverted`.
+ *
+ * @param messageId The message of the item.
+ * @param reason The reason of the failed simulation.
+ */
+export function simulationSkip(messageId: Hex, reason: string): Skip {
+  if (isReleaseRefusedReason(reason)) return skip(messageId, "release-refused", { detail: reason });
+  return skip(messageId, "simulation-reverted", { detail: reason });
+}
+
 /**
  * Marks a skip with the wei that layout calls cost before it, logs the loss and adds it to the unrecovered loss of the ledger. A skip with no spend stays as it is.
  */
@@ -649,7 +674,7 @@ async function deliverDirect(dependencies: DeliveryDependencies, ledger: Prerequ
   const { chain, logger } = dependencies;
   const call = { to: evidence.execute.to as Address, data: evidence.execute.data as Hex };
   const simulation = await chain.simulate(call);
-  if (!simulation.ok) return recordLoss(dependencies, ledger, skip(messageId, "simulation-reverted", { detail: simulation.reason }), prerequisiteCostWei);
+  if (!simulation.ok) return recordLoss(dependencies, ledger, simulationSkip(messageId, simulation.reason), prerequisiteCostWei);
   const receipt = await chain.send({ ...call, ...sendTerms(await chain.feeQuote(), simulation.gas) });
   if (!receipt.success) {
     await ledger.recordLoss(prerequisiteCostWei);

@@ -94,3 +94,8 @@ Decisions:
 The runner reads the `FeeDirector` that a sender wrote for the delivery router. The sender fixed the rate ahead of time: the runner supplies no rate and nothing at delivery changes it. The default tip of the user interfaces is 0.1 percent of the transfer. The runner takes tips only from messages aimed at its own configured router. The type, the decoder and the encoder are the shared ones in `explorer/shared/src/delivery-fee.ts`, tested against vectors from the compiled router. The runner still asks the router for the fee (`feeInfo`, one call), because the chain is the authority. The shared `expectedFee` computes the same number offline, so the dashboard shows the fee that the runner would take.
 
 The terminal and the web interface suggest a low range of tips: half, one and one and a half times the measured gas cost at the base fee. The range holds no share of proving. A tip goes to the reward address, is voluntary, and buys no promise. A tip may be below the cost. The runner applies its own rule: it leaves out a delivery whose expected loss is the configured share of its cost or more. A left-out delivery stays open to anyone. See "Voluntary delivery fees" in `docs/explorer.md` for the modes and the cost model.
+
+## Refused and parked releases
+
+- A delivery that the token refuses (`ReleaseRefused`) is skipped as `release-refused`. It costs no loss, and the runner tries the message again after one hour.
+- The queued-release pass retries parked entries, one call per entry, and only when `releaseParked` simulates. It obeys the gas cap and the unpaid spend cap of `releaseQueued`. No new setting is needed. Older mediators have no parked entries.

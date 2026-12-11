@@ -65,6 +65,9 @@ function harness(options: {
   maximumGasPerCall?: bigint;
   unpaidSpendCapWei?: bigint | null;
   listing?: QueuedReleaseItem[];
+  parkedListing?: QueuedReleaseItem[];
+  /** The `parkedTotal` of every token. Undefined: the mediator has no such view (an older deployment). */
+  parkedTotal?: bigint;
   simulation?: (request: CallRequest) => Simulation;
   send?: (request: SendRequest) => Promise<ReceiptSummary>;
   state?: StateStore<RunnerState> & { current: RunnerState };
@@ -103,6 +106,7 @@ function harness(options: {
       if (functionName === "queueHead") return model.queueHead;
       if (functionName === "allowanceRemaining") return model.allowance;
       if (functionName === "boundWindowSeconds") return WINDOW_SECONDS;
+      if (functionName === "parkedTotal" && options.parkedTotal !== undefined) return options.parkedTotal;
       throw new Error(`unexpected read ${functionName}`);
     },
     async getBlock() {
@@ -110,7 +114,9 @@ function harness(options: {
     },
   };
   const indexer = {
-    listQueuedReleases: vi.fn(async () => ({ items: options.listing ?? [{ token: { address: TOKEN } }] as QueuedReleaseItem[] })),
+    listQueuedReleases: vi.fn(async (_chainId: number, state?: string) => ({
+      items: state === "parked" ? (options.parkedListing ?? []) : (options.listing ?? [{ token: { address: TOKEN } }] as QueuedReleaseItem[]),
+    })),
   } as unknown as Pick<IndexerClient, "listQueuedReleases">;
   const dependencies: QueuedReleaseSweepDependencies = {
     enabled: options.enabled ?? true,
@@ -286,3 +292,61 @@ describe("withQueuedRelease", () => {
     expect(next.finished).toEqual(INITIAL_RUNNER_STATE.finished);
   });
 });
+
+describe("the parked entries of a queue", () => {
+  const parkedItem = (queueIndex: number): QueuedReleaseItem => ({ token: { address: TOKEN }, queueIndex }) as QueuedReleaseItem;
+  const onlyParkedCalls = (request: CallRequest): Simulation => ({ ok: true, gas: 60_000n + 0n * BigInt(request.data.length) });
+
+  it("retries a parked entry whose simulation passes, with releaseParked for its index", async () => {
+    const run = harness({ listing: [], parkedListing: [parkedItem(2)], parkedTotal: 100n, simulation: onlyParkedCalls });
+    const summary = await run.sweep.sweep();
+    expect(run.sends).toHaveLength(1);
+    const call = decodeFunctionData({ abi: tokenMediatorAbi, data: run.sends[0]!.data });
+    expect(call.functionName).toBe("releaseParked");
+    expect(String(call.args?.[0]).toLowerCase()).toBe(TOKEN);
+    expect(call.args?.[1]).toBe(2n);
+    expect(summary).toEqual({ calls: 1, skipped: {}, failed: 0 });
+  });
+
+  it("sends nothing for a parked entry that does not simulate (still refused, or already paid)", async () => {
+    const run = harness({
+      listing: [],
+      parkedListing: [parkedItem(2)],
+      parkedTotal: 100n,
+      simulation: () => ({ ok: false, reason: "execution reverted (revert data 0x00000000)" }),
+    });
+    const summary = await run.sweep.sweep();
+    expect(run.sends).toEqual([]);
+    expect(summary.skipped).toEqual({ "parked-not-payable": 1 });
+  });
+
+  it("looks at no parked entry of a token whose parked total is zero", async () => {
+    const run = harness({ listing: [], parkedListing: [parkedItem(2)], parkedTotal: 0n, simulation: onlyParkedCalls });
+    await run.sweep.sweep();
+    expect(run.simulations).toEqual([]);
+    expect(run.sends).toEqual([]);
+  });
+
+  it("does nothing and fails nothing against a mediator without the parked views (an older deployment)", async () => {
+    const run = harness({ listing: [], parkedListing: [parkedItem(2)], simulation: onlyParkedCalls });
+    const summary = await run.sweep.sweep();
+    expect(run.sends).toEqual([]);
+    expect(summary).toEqual({ calls: 0, skipped: {}, failed: 0 });
+  });
+
+  it("skips a parked retry above the gas cap, and one above the unpaid spend cap", async () => {
+    const overGas = harness({ listing: [], parkedListing: [parkedItem(2)], parkedTotal: 100n, maximumGasPerCall: 10n, simulation: onlyParkedCalls });
+    expect((await overGas.sweep.sweep()).skipped).toEqual({ "gas-over-cap": 1 });
+    expect(overGas.sends).toEqual([]);
+    const overSpend = harness({ listing: [], parkedListing: [parkedItem(2)], parkedTotal: 100n, unpaidSpendCapWei: 1n, simulation: onlyParkedCalls });
+    expect((await overSpend.sweep.sweep()).skipped).toEqual({ "unpaid-spend-cap": 1 });
+    expect(overSpend.sends).toEqual([]);
+  });
+
+  it("ignores a parked item that has no queue index (an indexer without the field)", async () => {
+    const run = harness({ listing: [], parkedListing: [{ token: { address: TOKEN } } as QueuedReleaseItem], parkedTotal: 100n, simulation: onlyParkedCalls });
+    await run.sweep.sweep();
+    expect(run.simulations).toEqual([]);
+  });
+});
+
