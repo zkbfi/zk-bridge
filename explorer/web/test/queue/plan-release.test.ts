@@ -2,7 +2,7 @@ import { decodeFunctionData, getAddress } from "viem";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_PAIR } from "@terminal/data/fixtures";
 import { tokenMediatorAbi } from "@zk-bridge/shared";
-import { entriesToPay, planReleaseQueued } from "../../src/queue/plan-release";
+import { entriesToPay, planReleaseParked, planReleaseQueued } from "../../src/queue/plan-release";
 import { MAXIMUM_ENTRIES_READ } from "../../src/queue/queue-port";
 
 const token = "0x00000000000000000000000000000000000000aa";
@@ -37,5 +37,16 @@ describe("planReleaseQueued", () => {
     expect(step.plan.notes.join(" ")).toContain("at most 3");
     expect(step.plan.notes.join(" ")).toContain("the gas that its sender gave it");
     expect(step.disclosure.feesApplyTo).toBe("this-transaction");
+  });
+});
+
+describe("planReleaseParked", () => {
+  it("calls releaseParked(token, index) on the mediator, with no value, and names only the recipient's payout", () => {
+    const step = planReleaseParked({ chain: FIXTURE_PAIR.second, token: "0x00000000000000000000000000000000000000aa", symbol: "zUSDC", queueIndex: 7n });
+    expect(step.plan.functionName).toBe("releaseParked");
+    expect(step.plan.functionSignature).toBe("releaseParked(address,uint256)");
+    expect(step.plan.value).toBe(0n);
+    expect(step.plan.title).toContain("Try again for a parked zUSDC payout");
+    expect(step.plan.notes.join(" ")).toContain("to its recipient, and no one else");
   });
 });

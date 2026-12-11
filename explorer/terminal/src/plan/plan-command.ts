@@ -44,11 +44,13 @@ export async function runPlanCommand(request: PlanRequest, dependencies: PlanCom
   const plan = planForAmount({ amount, reading, now })
   const header = `Plan for ${amountWithSymbol(amount, token)} to ${destination.name}.`
   const status = statusLine({ destinationName: destination.name, token, reading, now })
-  if (plan === null) return [header, status, reading.total > 0n ? 'A queue waits, and this token has no share now, so no split is listed.' : 'No split is needed: the amount arrives now.']
+  const parked = parkedLines({ destinationName: destination.name, token, reading })
+  if (plan === null) return [header, status, ...parked, reading.total > 0n ? 'A queue waits, and this token has no share now, so no split is listed.' : 'No split is needed: the amount arrives now.']
   const windowSeconds = reading.windowSeconds
   return [
     header,
     status,
+    ...parked,
     ...splitLines({ plan, token, destinationName: destination.name, windowSeconds }),
     '',
     ...pieceRows({ pieces: plan.split.pieces, token, windowSeconds }),
@@ -66,6 +68,17 @@ function statusLine(input: { readonly destinationName: string; readonly token: P
   const window = reading.windowSeconds === 86_400n ? 'today' : 'in this window'
   const releasable = reading.allowanceNow === 0n ? `${destinationName} can release nothing ${window}` : `${destinationName} can release ${amountWithSymbol(reading.allowanceNow, token)} ${window}`
   return reading.shareBps === 0n ? `${releasable} (this token is uncapped now).` : `${releasable} (this token: ${shareClause({ reading, now })}).`
+}
+
+/**
+ * The line for parked entries: refused payouts that the destination still owes to their receivers. Empty when none is parked.
+ *
+ * @param input The destination, the token and its bound views.
+ */
+function parkedLines(input: { readonly destinationName: string; readonly token: PlanToken; readonly reading: BoundReading }): readonly string[] {
+  const { destinationName, token, reading } = input
+  if (reading.parkedTotal === 0n) return []
+  return [`${amountWithSymbol(reading.parkedTotal, token)} is parked on ${destinationName}: the token refused those payouts. They stay owed to the receivers, and anyone can try again.`]
 }
 
 /**

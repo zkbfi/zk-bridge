@@ -7,7 +7,7 @@
 import { cappedFromAt, nextStepOf, UNCAPPED_SHARE_BPS } from "@zkb/data";
 import { approximateDuration, estimateQueueWait, type QueueWait } from "@zk-bridge/shared";
 import { groupedAmountText } from "../bridge/bridge-model";
-import type { QueueReading } from "./queue-port";
+import type { ParkedRetryCheck, QueueReading } from "./queue-port";
 
 /** A token as the sentences name it. */
 export type QueueToken = { readonly symbol: string; readonly decimals: number };
@@ -153,11 +153,31 @@ export const queuedLine = (facts: QueuedLineFacts): string => {
 /** What a release with a call does while queued, as a sentence. */
 export const CALL_NOTE = "This transfer carries a call, so its tokens are sent together, with the call, when the last part is counted.";
 
+/** What a parked entry says under its row. */
+export const PARKED_NOTE = "The token refused this payout. It stays owed to the receiver. Anyone can try again.";
+
+/** What a parked entry with a page that cannot list every one says. */
+export const PARKED_INCOMPLETE_NOTE = "Some parked entries are older than this page can list. They are still owed, and the total above counts them.";
+
+/**
+ * Why a retry of a parked entry must not be sent, in plain words, or null when the retry would pay. Nothing is sent in
+ * either case: the page shows the words instead of the review.
+ *
+ * @param check The simulated retry.
+ */
+export const parkedRetryBlockedText = (check: ParkedRetryCheck): string | null => {
+  if (check.kind === "pays") return null;
+  if (check.kind === "unreadable") return "The chain did not answer the check, so nothing was sent. Try again later.";
+  if (check.errorName === "ReleaseRefused") return "The token still refuses this payout, so a retry would revert now. The entry stays parked and owed to the receiver. Try again later.";
+  if (check.errorName === "NotParked") return "This entry is no longer parked. Nothing was sent.";
+  return `A retry would revert (${check.errorName}), so nothing was sent. The entry stays parked.`;
+};
+
 /** What a finished entry says. */
 export const queuedDoneLine = (value: bigint, token: QueueToken): string => `Queued, then paid in full: ${amountOf(value, token)}.`;
 
 /** What an entry that the token refused says. */
-export const queuedFailedLine = "Queued, then the token refused the payout. The release is final, and the tokens stay in the mediator.";
+export const queuedFailedLine = "Queued, then the release failed. This is final: the mediator did not pay the rest.";
 
 /** What the button does and why it is there. */
 export const RELEASE_NOTE = "Anyone can pay the queue, and a relayer earns no tip for it, so pressing this finishes the delivery. It pays what the current window allows, first in line first.";

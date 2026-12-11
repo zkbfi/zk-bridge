@@ -86,7 +86,7 @@ When a route step holds up new sends or deliveries (deposits closed on a bridge,
 
 ## Large transfers and the daily limit
 
-A large transfer can arrive in parts. This protects the bridge against a forged release. Waiting in the line does not lose you any money: the queued part is paid when the daily limit allows. But if the token refuses the payout when its turn comes, the rest of that transfer fails for good, the same as any failed release. The section [When the receiver cannot take the tokens](#when-the-receiver-cannot-take-the-tokens) explains it.
+A large transfer can arrive in parts. This protects the bridge against a forged release. Waiting in the line does not lose you any money: the queued part is paid when the daily limit allows. But if the token refuses the payout when its turn comes, that part is parked. It leaves the line, and it stays owed to the same receiver. Anyone can try it again. The section [When the receiver cannot take the tokens](#when-the-receiver-cannot-take-the-tokens) explains it.
 
 The limit works per token, per day. A token gets its limit after its first relay on the bridge, and the limit changes with its age:
 
@@ -122,6 +122,11 @@ The days are lower bounds. Each later day is expected to allow the same share, b
 
 ## When the receiver cannot take the tokens
 
-A delivery can fail for the receiver. A token can, for example, block an address that is on a deny list. The bridge then records the failed release and stops. The message still counts as delivered: the bridge never runs it twice.
+A delivery can fail for the receiver. A token can, for example, block an address that is on a deny list, or be paused. Nothing is lost. The message waits:
 
-A failed release is final. The tokens stay in the mediator. There is no claim and no fallback address, and nothing pays them out later. The page of the message shows a Release row that says so.
+- **A delivery that the token refuses waits.** The transaction reverts, and the message stays undelivered. Anyone can deliver it again later, for example after the receiver is allowed or the token is unpaused. The bridge runner tries again on its regular passes.
+- **A queued part that the token refuses is parked.** It leaves the line and keeps its place. It stays owed to the same receiver. Anyone can try again with the Try again button on the Queues page of Explore. If the token still refuses, the page says so in plain words and nothing is sent.
+
+Parked entries have no priority. A new release is not held back for them, and a receiver that stays refused does not block other transfers.
+
+The tokens are never paid to anyone but the receiver. There is no fallback address and no claim. A release is final only in one rare case: a bridged copy that cannot be minted. A sender cannot name the address that causes it.

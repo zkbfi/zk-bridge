@@ -22,6 +22,35 @@ export const entriesToPay = (head: bigint, queueIndex: bigint): bigint => {
 };
 
 /**
+ * A step that calls one function of the destination mediator, sends no value, and shows its own notes.
+ *
+ * @param input.chain The destination chain.
+ * @param input.functionName The mediator function to call.
+ * @param input.args Its arguments, in order.
+ * @param input.title The title of the review.
+ * @param input.notes The notes shown under the call.
+ */
+const mediatorStep = (input: { readonly chain: ChainConfig; readonly functionName: "releaseQueued" | "releaseParked"; readonly args: readonly [Address, bigint]; readonly title: string; readonly notes: readonly string[] }): WebStep => {
+  const { chain, functionName, args, title, notes } = input;
+  const item = (tokenMediatorAbi as Abi as readonly AbiFunction[]).find((candidate) => candidate.type === "function" && candidate.name === functionName) as AbiFunction;
+  return {
+    plan: {
+      title,
+      chain,
+      to: getAddress(chain.contracts.tokenMediator),
+      contractLabel: `${chain.name} token mediator (TokenMediator)`,
+      functionSignature: toFunctionSignature(item),
+      functionName,
+      data: encodeFunctionData({ abi: tokenMediatorAbi, functionName, args: [...args] }),
+      value: 0n,
+      arguments: displayArguments(item.inputs, [...args]),
+      notes,
+    },
+    disclosure: { feesApplyTo: "this-transaction", deliveryCall: null, destinationNativeSymbol: null, destinationChainId: null, amountToken: null, delivery: null },
+  };
+};
+
+/**
  * The step that pays the queue of a token.
  *
  * @param input.chain The destination chain.
@@ -31,24 +60,37 @@ export const entriesToPay = (head: bigint, queueIndex: bigint): bigint => {
  */
 export const planReleaseQueued = (input: { readonly chain: ChainConfig; readonly token: Address; readonly symbol: string; readonly maxEntries: bigint }): WebStep => {
   const { chain, token, symbol, maxEntries } = input;
-  const item = (tokenMediatorAbi as Abi as readonly AbiFunction[]).find((candidate) => candidate.type === "function" && candidate.name === "releaseQueued") as AbiFunction;
-  return {
-    plan: {
-      title: `Pay the ${symbol} queue on ${chain.name}`,
-      chain,
-      to: getAddress(chain.contracts.tokenMediator),
-      contractLabel: `${chain.name} token mediator (TokenMediator)`,
-      functionSignature: toFunctionSignature(item),
-      functionName: "releaseQueued",
-      data: encodeFunctionData({ abi: tokenMediatorAbi, functionName: "releaseQueued", args: [token, maxEntries] }),
-      value: 0n,
-      arguments: displayArguments(item.inputs, [token, maxEntries]),
-      notes: [
-        `It pays the first entries of the ${symbol} queue, at most ${maxEntries.toString()}, from what the current window allows. It stops at the first entry that the window cannot finish.`,
-        `A queued transfer that carries a call is sent together with its call when its last part is counted, and the call needs the gas that its sender gave it. The wallet's estimate includes it.`,
-        `It sends no ${chain.nativeSymbol} except the gas.`,
-      ],
-    },
-    disclosure: { feesApplyTo: "this-transaction", deliveryCall: null, destinationNativeSymbol: null, destinationChainId: null, amountToken: null, delivery: null },
-  };
+  return mediatorStep({
+    chain,
+    functionName: "releaseQueued",
+    args: [token, maxEntries],
+    title: `Pay the ${symbol} queue on ${chain.name}`,
+    notes: [
+      `It pays the first entries of the ${symbol} queue, at most ${maxEntries.toString()}, from what the current window allows. It stops at the first entry that the window cannot finish.`,
+      `A queued transfer that carries a call is sent together with its call when its last part is counted, and the call needs the gas that its sender gave it. The wallet's estimate includes it.`,
+      `It sends no ${chain.nativeSymbol} except the gas.`,
+    ],
+  });
+};
+
+/**
+ * The step that retries one parked entry: `releaseParked(token, index)`. It pays only the recipient of the entry.
+ *
+ * @param input.chain The destination chain.
+ * @param input.token The token of the entry.
+ * @param input.symbol The token's symbol, for the title.
+ * @param input.queueIndex The place of the parked entry.
+ */
+export const planReleaseParked = (input: { readonly chain: ChainConfig; readonly token: Address; readonly symbol: string; readonly queueIndex: bigint }): WebStep => {
+  const { chain, token, symbol, queueIndex } = input;
+  return mediatorStep({
+    chain,
+    functionName: "releaseParked",
+    args: [token, queueIndex],
+    title: `Try again for a parked ${symbol} payout on ${chain.name}`,
+    notes: [
+      `It pays the parked ${symbol} entry at place ${queueIndex.toString()} to its recipient, and no one else. If the token still refuses, the transaction reverts and the entry stays parked.`,
+      `It sends no ${chain.nativeSymbol} except the gas.`,
+    ],
+  });
 };

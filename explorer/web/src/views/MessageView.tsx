@@ -224,7 +224,7 @@ const DeliveryDrawer = ({ detail, reverted, pair, outcome }: { readonly detail: 
     return (
       <DrawerGrid
         rows={[
-          ["Reason", "the mediator could not release the tokens; final"],
+          ["Reason", "the mediator could not finish the release; this is final"],
           transaction,
           ["Gas used", gasUsed ?? <Missing why={NOT_RECORDED} />],
           ["Cost", cost],

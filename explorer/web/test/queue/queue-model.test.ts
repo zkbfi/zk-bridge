@@ -106,7 +106,7 @@ describe("the line on the message page", () => {
   });
   it("has a line for an entry that was paid and one that the token refused", () => {
     expect(queuedDoneLine(usdc(100), TOKEN)).toBe("Queued, then paid in full: 100 USDC.");
-    expect(queuedFailedLine).toContain("the token refused the payout");
+    expect(queuedFailedLine).toContain("the release failed");
   });
 });
 

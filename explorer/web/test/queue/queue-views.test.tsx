@@ -64,6 +64,8 @@ const entryOf = (patch: Partial<NonNullable<EntryReading["entry"]>> = {}, rest: 
 const port = (facts: { readonly reading?: QueueReading | null; readonly entry?: EntryReading | null }): QueuePort => ({
   reading: vi.fn(async () => facts.reading ?? null),
   entry: vi.fn(async () => facts.entry ?? null),
+  parked: vi.fn(async () => null),
+  checkParkedRetry: vi.fn(async () => ({ kind: "unreadable" as const })),
 });
 
 const withQueue = (queue: QueuePort, extra: Partial<Services> = {}): Partial<Services> => ({ queue, ...extra });
@@ -104,9 +106,9 @@ describe("the queued delivery on the message page", () => {
     expect(screen.getByText("Queued, then paid in full: 100 zUSDC.")).toBeInTheDocument();
   });
 
-  it("says that the token refused the payout, and offers no button", () => {
+  it("says that the release failed, and offers no button", () => {
     renderWithServices(<QueuedDelivery queued={queued({ state: "failed" })} chainId={CHAIN} />, withQueue(port({})));
-    expect(screen.getByText(/the token refused the payout/)).toBeInTheDocument();
+    expect(screen.getByText(/the release failed\. This is final/)).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -183,7 +185,7 @@ describe("the queue page of Explore", () => {
   });
   const queueOf = (readings: Record<string, QueueReading | null>): QueuePort => ({
     reading: async (_chainId, token) => readings[token.toLowerCase()] ?? null,
-    entry: async () => null,
+    entry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }),
   });
 
   it("lists each token that has releases waiting: how many, what they owe, the first place, the allowance and the expected clearance", async () => {
@@ -232,12 +234,12 @@ describe("the queue page of Explore", () => {
   });
 
   it("says that it is reading while the chain has not answered", async () => {
-    renderWithServices(<QueuePage />, { queue: { reading: () => new Promise(() => undefined), entry: async () => null } });
+    renderWithServices(<QueuePage />, { queue: { reading: () => new Promise(() => undefined), entry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }), } });
     expect(await screen.findByText("Reading the queues…")).toBeInTheDocument();
   });
 
   it("reads each token on its own chain", async () => {
-    const queue = { reading: vi.fn(async () => null), entry: async () => null };
+    const queue = { reading: vi.fn(async () => null), entry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }), };
     renderWithServices(<QueuePage />, { queue });
     await waitFor(() => expect(queue.reading).toHaveBeenCalledWith(FIXTURE_PAIR.first.chainId, USDC.address));
     expect(queue.reading).toHaveBeenCalledWith(FIXTURE_PAIR.second.chainId, ZUSDC.address);
