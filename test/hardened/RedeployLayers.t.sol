@@ -259,6 +259,41 @@ contract RedeployLayersTest is WorldSupport {
         assertEq(script.MEDIATOR_CREATIONS(), 5);
     }
 
+    /// Claim: the configuration of the redeploy of 2026-12-11 names the contracts live after the run of 2026-12-08 and the
+    /// owner's bound, and both chains use the nonce read on 2026-12-11. Shows: the previous mediator and router are the
+    /// TokenMediator and DeliveryRouter of 2026-12-08 (not the retired pair of 2026-12-06), the bridge is kept, and the
+    /// mediator mode plans five creations at consecutive nonces, the router at n + 4. Matters: a wrong nonce or previous
+    /// address moves every predicted address.
+    function test_theMediatorConfigurationOf11DecemberNamesTheLiveContracts() public {
+        string memory json = vm.readFile("script/testnet/redeploy-2026-12-11.config.testnet.json");
+        RedeployLayers.ChainConfig memory chainA = script.readChain(json, ".chainA");
+        RedeployLayers.ChainConfig memory chainB = script.readChain(json, ".chainB");
+        assertEq(vm.parseJsonAddress(json, ".deployer"), 0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc);
+        assertEq(chainA.chainId, 11155111);
+        assertEq(chainB.chainId, 943);
+        assertEq(chainA.deployerNonce, 66);
+        assertEq(chainB.deployerNonce, 66);
+        assertEq(chainA.previousBridge, 0xa58a852F79E12aE9A9bd463d870f6A3D8dAF5c41);
+        assertEq(chainA.previousMediator, 0x876C4444324e4e472De3099e1AA9B7334a62c7dE);
+        assertEq(chainA.previousRouter, 0x50a90def0390B102573191d293a8848C49f97ac0);
+        assertEq(chainB.previousBridge, chainA.previousBridge, "one bridge address on both chains");
+        assertEq(chainB.previousMediator, chainA.previousMediator, "one mediator address on both chains");
+        assertEq(chainB.previousRouter, chainA.previousRouter, "one router address on both chains");
+        assertEq(chainA.boundShareBps, 1000);
+        assertEq(chainA.boundWindowSeconds, 86_400);
+        assertEq(chainB.boundShareBps, 1000);
+        assertEq(chainB.boundWindowSeconds, 86_400);
+
+        address deployer = vm.parseJsonAddress(json, ".deployer");
+        RedeployLayers.PlannedMediator memory planned = script.planMediator(deployer, 66);
+        assertEq(script.MEDIATOR_CREATIONS(), 5);
+        assertEq(planned.mediatorPayloadsLib, vm.computeCreateAddress(deployer, 66));
+        assertEq(planned.queuedPayoutsLib, vm.computeCreateAddress(deployer, 67));
+        assertEq(planned.factory, vm.computeCreateAddress(deployer, 68));
+        assertEq(planned.mediator, vm.computeCreateAddress(deployer, 69));
+        assertEq(planned.router, vm.computeCreateAddress(deployer, 70));
+    }
+
     function test_aRouterIsReplacedAlone() public {
         RedeployLayers.ChainConfig memory chainA = _chain(uint64(CHAIN_A), NONCE_A, bridgeA, mediatorA, routerA);
         vm.chainId(CHAIN_A);

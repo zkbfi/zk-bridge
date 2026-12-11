@@ -1,0 +1,31 @@
+{
+  "_notes": [
+    "Input of script/hardened/RedeployLayers.s.sol in REDEPLOY_MODE=mediator for the fourth testnet redeploy of 2026-12 (prepared and rehearsed on two local Anvil forks, not sent). Five creations on each chain at deployerNonce to deployerNonce + 4: MediatorPayloads (n), QueuedPayouts (n + 1), TokenFactory (n + 2, naming the mediator), TokenMediator (n + 3, over the running bridge), DeliveryRouter (n + 4; its RouterCaller is made by the router at the router's nonce 1).",
+    "The message bridge and its three libraries (ReceiptProofLib, OpeningProofLib, BeaconLayoutLib) stay: the bridge names no mediator, and the mediator names the bridge. The new mediator runs over the bridge of 2026-12-06 (0xa58a... on both chains). The bridge is open (depositsOpen is true on both chains), so no reopening step is needed.",
+    "previous*: the live contracts of the run of 2026-12-08 (deploy/deployments/sepolia-pls943.json, the contracts with deployed_on 2026-12-08). previousMediator is the TokenMediator 0x876C... of that run and previousRouter is its DeliveryRouter 0x50a9... . The script reads from the previous mediator and router every value the new mediator and router keep: the light clients, the gate, the send cutoff, the home chain name, the wrapped native token, the reward and the failed delivery addresses.",
+    "boundShareBps and boundWindowSeconds: the owner's bound (decision of 2026-12-04, docs/superpowers/specs/2026-12-04-forgery-bound-decision.md). The running mediator has it, so the script accepts these values only when they repeat the running bound exactly. Keep 1000 and 86400. Both were read from the live chains on 2026-12-11.",
+    "deployerNonce: 66 on both chains, read on 2026-12-11 with `cast nonce <deployer> --rpc-url <endpoint>`. Equal nonces give every new contract one address on both chains. Read both nonces again right before the run; if either moved, write the new value and dry-run again.",
+    "deployer: the testnet deployer 0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc, which deployed the running contracts. The script refuses another signer. Never write a key into this file."
+  ],
+  "deployer": "0xF71cBAA5a165fad2FfFf6B0D68E84D67b1f75eAc",
+  "chainA": {
+    "rpcAlias": "sepolia",
+    "chainId": "11155111",
+    "deployerNonce": "66",
+    "previousBridge": "0xa58a852F79E12aE9A9bd463d870f6A3D8dAF5c41",
+    "previousMediator": "0x876C4444324e4e472De3099e1AA9B7334a62c7dE",
+    "previousRouter": "0x50a90def0390B102573191d293a8848C49f97ac0",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400"
+  },
+  "chainB": {
+    "rpcAlias": "pulsechain_testnet_v4",
+    "chainId": "943",
+    "deployerNonce": "66",
+    "previousBridge": "0xa58a852F79E12aE9A9bd463d870f6A3D8dAF5c41",
+    "previousMediator": "0x876C4444324e4e472De3099e1AA9B7334a62c7dE",
+    "previousRouter": "0x50a90def0390B102573191d293a8848C49f97ac0",
+    "boundShareBps": "1000",
+    "boundWindowSeconds": "86400"
+  }
+}
