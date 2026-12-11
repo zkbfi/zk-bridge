@@ -17,8 +17,10 @@ PATH="$HOME/.foundry/bin:$PATH" pnpm test:fork
 - Anvil is needed. The test looks for `$ANVIL_BIN`, then `~/.foundry/bin/anvil`. Without it, the test is skipped.
 - The fork endpoint defaults to the public Sepolia endpoint. Set `ZKB_FORK_RPC_URL` to use another endpoint. The test
   checks that the endpoint reports Sepolia (chain 11155111) and skips otherwise.
-- When the endpoint does not answer within eight seconds, the test is skipped, not failed. The normal `pnpm test` in
-  `explorer/data` runs the same file, so it skips without a network and runs with one.
+- The test runs only when `ZKB_FORK_TEST=1` is set. `pnpm test:fork` sets it. Without the flag, the test is skipped
+  and reaches no endpoint, so the normal `pnpm test` in `explorer/data` and CI never touch the network.
+- With the flag set, the test is skipped, not failed, when no Anvil binary is found or the endpoint does not answer
+  within eight seconds.
 - A run takes about 15 seconds. It starts one Anvil process on a random local port and stops it at the end.
 
 ## What it checks

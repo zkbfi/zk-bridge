@@ -27,7 +27,7 @@
     "prepare": "tsc -p tsconfig.build.json",
     "test": "vitest run --coverage",
     "test:unit": "vitest run",
-    "test:fork": "vitest run test/queued-release-fork.test.ts",
+    "test:fork": "ZKB_FORK_TEST=1 vitest run test/queued-release-fork.test.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {

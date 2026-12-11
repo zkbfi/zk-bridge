@@ -22,8 +22,8 @@ import { planTransfer } from "../src/transfer-plan.js";
  *    planner, given the same views, predicts the same split, and the chain's queue then holds the planner's rest.
  * 3. In the next window the queue is paid up to that window's allowance, and the queue shrinks by the same amount.
  *
- * Skipped, not failed, when no Anvil binary is found or the fork endpoint does not answer. Run it alone with
- * `pnpm test:fork` in `explorer/data`. The endpoint comes from `ZKB_FORK_RPC_URL`; it must report Sepolia.
+ * Skipped, not failed, unless `ZKB_FORK_TEST=1` is set, and also when no Anvil binary is found or the fork endpoint does
+ * not answer. Run it with `pnpm test:fork` in `explorer/data`. The endpoint comes from `ZKB_FORK_RPC_URL`; it must report Sepolia.
  */
 
 const MEDIATOR: Address = "0x876C4444324e4e472De3099e1AA9B7334a62c7dE";
@@ -66,9 +66,14 @@ async function chainIdOf(endpoint: string): Promise<number | null> {
   }
 }
 
+/**
+ * The fork test runs only when `ZKB_FORK_TEST=1` is set (`pnpm test:fork` sets it). The normal suite, and CI, must not
+ * touch the network, so nothing below reaches an endpoint unless the flag is set.
+ */
+const forkTestRequested = process.env.ZKB_FORK_TEST === "1";
 const anvilPath = findAnvil();
 const forkUrl = process.env.ZKB_FORK_RPC_URL ?? DEFAULT_FORK_URL;
-const forkIsSepolia = anvilPath === null ? false : (await chainIdOf(forkUrl)) === SEPOLIA_CHAIN_ID;
+const forkIsSepolia = forkTestRequested && anvilPath !== null && (await chainIdOf(forkUrl)) === SEPOLIA_CHAIN_ID;
 const suite = forkIsSepolia ? describe : describe.skip;
 
 async function waitForEndpoint(endpoint: string, timeoutMilliseconds: number): Promise<void> {
