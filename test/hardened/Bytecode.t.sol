@@ -77,7 +77,7 @@ contract BytecodeTest is MessageScenes {
 
     /// @dev The runtime code of every contract that runs on both chains, with the names that the logs print. The fork
     /// gate in enforcing mode and the fork registry are scanned in other tests, with the probe.
-    function _deployedContracts() internal returns (string[12] memory names, bytes[12] memory codes) {
+    function _deployedContracts() internal returns (string[13] memory names, bytes[13] memory codes) {
         (TokenMediator mediator, TokenFactory factory, address copy, DeliveryRouter deliveryRouter) =
             _mediatorContracts();
         names = [
@@ -92,7 +92,8 @@ contract BytecodeTest is MessageScenes {
             "ReceiptProofLib",
             "OpeningProofLib",
             "BeaconLayoutLib",
-            "MediatorPayloads"
+            "MediatorPayloads",
+            "QueuedPayouts"
         ];
         codes = [
             address(lightClientForA).code,
@@ -106,7 +107,8 @@ contract BytecodeTest is MessageScenes {
             vm.getDeployedCode("ReceiptProofLib.sol:ReceiptProofLib"),
             vm.getDeployedCode("OpeningProofLib.sol:OpeningProofLib"),
             vm.getDeployedCode("BeaconLayoutLib.sol:BeaconLayoutLib"),
-            vm.getDeployedCode("MediatorPayloads.sol:MediatorPayloads")
+            vm.getDeployedCode("MediatorPayloads.sol:MediatorPayloads"),
+            vm.getDeployedCode("QueuedPayouts.sol:QueuedPayouts")
         ];
     }
 
@@ -117,7 +119,7 @@ contract BytecodeTest is MessageScenes {
     /// opcodes). Every contract that runs on both chains must pass. The storage reentrancy guard, not the transient
     /// one, is what makes this pass for the bridge and the mediator.
     function test_R2_10_noMcopyOrTstoreInHardenedBytecode() public {
-        (string[12] memory names, bytes[12] memory codes) = _deployedContracts();
+        (string[13] memory names, bytes[13] memory codes) = _deployedContracts();
         for (uint256 i = 0; i < codes.length; i++) {
             assertGt(codes[i].length, 500, string.concat(names[i], " has code"));
             _assertNoNewOpcodes(codes[i]);
@@ -163,7 +165,7 @@ contract BytecodeTest is MessageScenes {
     /// is below the limit, for the light client, both message bridges, the fork gate, the token mediator, its factory,
     /// a bridged token, the delivery router. Matters: each contract is deployable on both chains.
     function test_R2_10_hardenedContractsFitTheSizeLimit() public {
-        (string[12] memory names, bytes[12] memory codes) = _deployedContracts();
+        (string[13] memory names, bytes[13] memory codes) = _deployedContracts();
         for (uint256 i = 0; i < codes.length; i++) {
             emit log_named_uint(names[i], codes[i].length);
             assertLt(codes[i].length, 24_576, names[i]);

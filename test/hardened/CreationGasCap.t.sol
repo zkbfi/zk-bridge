@@ -30,12 +30,13 @@ contract CreationGasCapTest is Test {
     /// the budget. Matters: a creation above the cap is refused by the node, and the bridges and the mediators name their
     /// twins by predicted address, so a refused creation in the middle of the run strands the plan.
     function test_everyCreationFitsTheGasCapWithRoom() public view {
-        string[11] memory names = [
+        string[12] memory names = [
             "ReceiptProofLib",
             "OpeningProofLib",
             "BeaconLayoutLib",
             "MessageBridge",
             "MediatorPayloads",
+            "QueuedPayouts",
             "TokenFactory",
             "TokenMediator",
             "DeliveryRouter",

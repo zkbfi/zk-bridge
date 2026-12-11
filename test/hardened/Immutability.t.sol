@@ -247,7 +247,8 @@ contract ImmutabilityTest is Test {
     /// layout. Matters: the split for the gas cap must not add an owner, a setter or a second copy of state to layers 1
     /// and 2. A linked library is fixed in the bytecode of the bridge and of the mediator.
     function test_theLinkedLibrariesHaveNoStateAndNoStateChangingEntryPoint() public view {
-        string[4] memory libraries = ["ReceiptProofLib", "OpeningProofLib", "BeaconLayoutLib", "MediatorPayloads"];
+        string[5] memory libraries =
+            ["ReceiptProofLib", "OpeningProofLib", "BeaconLayoutLib", "MediatorPayloads", "QueuedPayouts"];
         for (uint256 i = 0; i < libraries.length; i++) {
             string memory json = vm.readFile(string.concat("out/", libraries[i], ".sol/", libraries[i], ".json"));
             for (uint256 j = 0;; j++) {
