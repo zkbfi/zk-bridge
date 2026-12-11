@@ -5,6 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Address } from "viem";
 import { useServices } from "../app/services";
+import { parkedKeyOf, readParkedListing, type ParkedPlaces } from "./parked-listing";
 
 const POLL_MILLISECONDS = 15_000;
 
@@ -43,13 +44,23 @@ export const useQueuedReleases = (token?: Address) => {
   });
 };
 
-/** The parked entries of a token on a chain's mediator (null: unreadable). An older mediator reads as none parked. */
-export const useParkedReading = (chainId: number, token: Address, options: { readonly enabled: boolean }) => {
-  const { queue } = useServices();
+/**
+ * The parked listing of each token, keyed by `parkedKeyOf`. The chain says the total; the indexer names the places, which
+ * the chain confirms. A token that the chain cannot read lists as none parked, and an indexer that cannot answer falls back
+ * to the chain scan.
+ */
+export const useParkedListings = (targets: readonly { readonly chainId: number; readonly token: Address }[]) => {
+  const { queue, explore } = useServices();
   return useQuery({
-    queryKey: ["queue", "parked", chainId, token],
-    queryFn: () => queue.parked(chainId, token),
-    enabled: options.enabled,
+    queryKey: ["queue", "parked", targets.map((target) => parkedKeyOf(target.chainId, target.token))],
+    queryFn: async () => {
+      const places: ParkedPlaces = (chainId, token) => explore.parkedReleases(chainId, token).then(
+        (rows) => rows.map((row) => row.queueIndex),
+        () => null,
+      );
+      const listings = await Promise.all(targets.map(async (target) => [parkedKeyOf(target.chainId, target.token), await readParkedListing({ port: queue, places, chainId: target.chainId, token: target.token })] as const));
+      return new Map(listings);
+    },
     refetchInterval: POLL_MILLISECONDS,
     retry: 0,
   });

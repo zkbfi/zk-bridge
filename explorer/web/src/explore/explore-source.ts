@@ -146,6 +146,8 @@ export interface ExploreSource {
   beaconClocks(): Promise<readonly BeaconClock[]>;
   /** The releases that still wait in a queue of the forgery bound, first in line first; one token's when `token` is given (`GET /api/queued-releases`). */
   queuedReleases(token?: Address): Promise<readonly QueuedReleaseRow[]>;
+  /** The parked entries of one token on one chain, from the indexer (`GET /api/queued-releases?state=parked`). Rejects when the indexer cannot answer. */
+  parkedReleases(chainId: number, token: Address): Promise<readonly QueuedReleaseRow[]>;
   /** The all-time counts and the paged, filtered, sorted lists (`GET /api/counts`, `GET /api/browse/*`). */
   readonly browse: BrowseClient;
 }
@@ -332,6 +334,7 @@ export const createIndexerExploreSource = (baseUrl: () => string | null, request
     delivered: async () => parseDelivered(await get("/api/delivered")),
     beaconClocks: async () => parseBeaconClocks(await get("/api/heads")),
     queuedReleases: async (token) => parseQueuedReleases(await get(token === undefined ? "/api/queued-releases?limit=500" : `/api/queued-releases?limit=500&token=${token.toLowerCase()}`)),
+    parkedReleases: async (chainId, token) => parseQueuedReleases(await get(`/api/queued-releases?state=parked&limit=500&chainId=${chainId}&token=${token.toLowerCase()}`)),
     counts: async () => {
       const [escrow, undelivered, releases] = await Promise.all([get("/api/escrow"), get("/api/undelivered"), get("/api/release-events")]);
       return {

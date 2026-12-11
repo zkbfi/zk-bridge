@@ -64,7 +64,7 @@ const entryOf = (patch: Partial<NonNullable<EntryReading["entry"]>> = {}, rest: 
 const port = (facts: { readonly reading?: QueueReading | null; readonly entry?: EntryReading | null }): QueuePort => ({
   reading: vi.fn(async () => facts.reading ?? null),
   entry: vi.fn(async () => facts.entry ?? null),
-  parked: vi.fn(async () => null),
+  parkedTotal: vi.fn(async () => 0n), parkedEntry: vi.fn(async () => null), parked: vi.fn(async () => null),
   checkParkedRetry: vi.fn(async () => ({ kind: "unreadable" as const })),
 });
 
@@ -185,7 +185,7 @@ describe("the queue page of Explore", () => {
   });
   const queueOf = (readings: Record<string, QueueReading | null>): QueuePort => ({
     reading: async (_chainId, token) => readings[token.toLowerCase()] ?? null,
-    entry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }),
+    entry: async () => null, parkedTotal: async () => 0n, parkedEntry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }),
   });
 
   it("lists each token that has releases waiting: how many, what they owe, the first place, the allowance and the expected clearance", async () => {
@@ -220,12 +220,28 @@ describe("the queue page of Explore", () => {
     renderWithServices(<QueuePage />, { queue, explore: { ...buildTestServices().explore, queuedReleases: async () => [] } });
     expect(await screen.findByTestId("queue-zUSDC")).toHaveTextContent(/Share now25% per day, 24% from \d+ [A-Za-z]+/);
     expect(screen.getByTestId("queue-USDC")).toHaveTextContent(/Share nowNo limit until \d+ [A-Za-z]+/);
-    expect(screen.getByTestId("queue-empty")).toHaveTextContent("Nothing waits on any token right now.");
+    expect(screen.getByTestId("queue-empty")).toHaveTextContent("Nothing waits in a queue or is parked on any token right now.");
+  });
+
+  it("lists a parked entry, and does not say that nothing waits, when a token has one", async () => {
+    const parkedEntry = { queueIndex: 7n, recipient: "0x00000000000000000000000000000000000000bb" as const, withCall: false, value: usdc(100), remaining: usdc(60) };
+    const queue = { ...queueOf({ [ZUSDC.address.toLowerCase()]: reading() }), parkedTotal: async () => usdc(60), parkedEntry: async () => parkedEntry };
+    renderWithServices(<QueuePage />, { queue, explore: { ...buildTestServices().explore, queuedReleases: async () => [], parkedReleases: async () => [row({ queueIndex: 7n, state: "parked" })] } });
+    expect(await screen.findByTestId("parked-entry")).toHaveTextContent("60 zUSDC to");
+    expect(screen.queryByTestId("queue-empty")).toBeNull();
+  });
+
+  it("lists the parked entries from the chain scan when the indexer cannot answer", async () => {
+    const entry = { queueIndex: 4n, recipient: "0x00000000000000000000000000000000000000bb" as const, withCall: false, value: usdc(100), remaining: usdc(60) };
+    const queue = { ...queueOf({ [ZUSDC.address.toLowerCase()]: reading() }), parkedTotal: async () => usdc(60), parked: async () => ({ total: usdc(60), entries: [entry], complete: true }) };
+    renderWithServices(<QueuePage />, { queue, explore: { ...buildTestServices().explore, queuedReleases: async () => [], parkedReleases: async () => Promise.reject(new Error("older indexer")) } });
+    expect(await screen.findByTestId("parked-entry")).toHaveTextContent("Place 4");
+    expect(screen.queryByTestId("queue-empty")).toBeNull();
   });
 
   it("says that nothing waits when every queue is empty", async () => {
     renderWithServices(<QueuePage />, { queue: queueOf({ [ZUSDC.address.toLowerCase()]: reading() }), explore: { ...buildTestServices().explore, queuedReleases: async () => [] } });
-    expect(await screen.findByTestId("queue-empty")).toHaveTextContent("Nothing waits on any token right now.");
+    expect(await screen.findByTestId("queue-empty")).toHaveTextContent("Nothing waits in a queue or is parked on any token right now.");
   });
 
   it("says that no queue could be read for a pair whose mediators have no bound, and shows no entries from the indexer then", async () => {
@@ -234,12 +250,12 @@ describe("the queue page of Explore", () => {
   });
 
   it("says that it is reading while the chain has not answered", async () => {
-    renderWithServices(<QueuePage />, { queue: { reading: () => new Promise(() => undefined), entry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }), } });
+    renderWithServices(<QueuePage />, { queue: { reading: () => new Promise(() => undefined), entry: async () => null, parkedTotal: async () => 0n, parkedEntry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }), } });
     expect(await screen.findByText("Reading the queues…")).toBeInTheDocument();
   });
 
   it("reads each token on its own chain", async () => {
-    const queue = { reading: vi.fn(async () => null), entry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }), };
+    const queue = { reading: vi.fn(async () => null), entry: async () => null, parkedTotal: async () => 0n, parkedEntry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }), };
     renderWithServices(<QueuePage />, { queue });
     await waitFor(() => expect(queue.reading).toHaveBeenCalledWith(FIXTURE_PAIR.first.chainId, USDC.address));
     expect(queue.reading).toHaveBeenCalledWith(FIXTURE_PAIR.second.chainId, ZUSDC.address);

@@ -34,7 +34,7 @@ const reading = (patch: Partial<QueueReading> = {}): QueueReading => ({
 
 const port = (value: QueueReading | null): QueuePort => ({
   reading: vi.fn(async () => value),
-  entry: vi.fn(async () => null), parked: vi.fn(async () => null), checkParkedRetry: vi.fn(async () => ({ kind: "unreadable" as const })),
+  entry: vi.fn(async () => null), parkedTotal: vi.fn(async () => 0n), parkedEntry: vi.fn(async () => null), parked: vi.fn(async () => null), checkParkedRetry: vi.fn(async () => ({ kind: "unreadable" as const })),
 });
 
 const memoryStorage = (): PlanStorage => {

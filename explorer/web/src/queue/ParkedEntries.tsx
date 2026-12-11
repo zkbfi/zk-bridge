@@ -15,8 +15,8 @@ import type { WebStep } from "../tx/bridge-steps";
 import { useWallet } from "../wallet/wallet-port";
 import { planReleaseParked } from "./plan-release";
 import { PARKED_INCOMPLETE_NOTE, PARKED_NOTE, parkedRetryBlockedText } from "./queue-model";
+import type { ParkedListing } from "./parked-listing";
 import type { ParkedEntryReading } from "./queue-port";
-import { useParkedReading } from "./use-queue";
 
 /** The retry that the page is showing the reason of: the entry and its words. */
 type Blocked = { readonly queueIndex: bigint; readonly text: string };
@@ -30,16 +30,15 @@ type Blocked = { readonly queueIndex: bigint; readonly text: string };
  * @param props.token The token's address on that chain.
  * @param props.symbol The token's symbol.
  * @param props.decimals The token's decimals.
+ * @param props.listing The token's parked entries, from `useParkedListings`.
  */
-export const ParkedEntries = ({ pair, chainId, token, symbol, decimals }: { readonly pair: PairConfig; readonly chainId: number; readonly token: Address; readonly symbol: string; readonly decimals: number }) => {
+export const ParkedEntries = ({ pair, chainId, token, symbol, decimals, listing }: { readonly pair: PairConfig; readonly chainId: number; readonly token: Address; readonly symbol: string; readonly decimals: number; readonly listing: ParkedListing }) => {
   const { queue } = useServices();
   const wallet = useWallet();
   const queryClient = useQueryClient();
-  const parked = useParkedReading(chainId, token, { enabled: true });
   const [review, setReview] = useState<readonly WebStep[] | null>(null);
   const [blocked, setBlocked] = useState<Blocked | null>(null);
-  const reading = parked.data ?? null;
-  if (reading === null || reading.total === 0n) return null;
+  if (listing.total === 0n) return null;
   const chain = pair.first.chainId === chainId ? pair.first : pair.second;
 
   const tryAgain = async (entry: ParkedEntryReading): Promise<void> => {
@@ -59,11 +58,11 @@ export const ParkedEntries = ({ pair, chainId, token, symbol, decimals }: { read
 
   return (
     <section data-testid={`parked-${symbol}`}>
-      <XGroup title={`${symbol} parked on ${chain.name}`} right={`${reading.entries.length}`} />
+      <XGroup title={`${symbol} parked on ${chain.name}`} right={`${listing.entries.length}`} />
       <p className="zb-small" data-testid="parked-note">{PARKED_NOTE}</p>
-      <KV k="Owed in total">{amountText(reading.total, decimals)} {symbol}</KV>
-      {reading.entries.length === 0 ? <p className="zb-small" data-testid="parked-unlisted">Parked entries are owed, but this page cannot list them.</p> : null}
-      {reading.entries.map((entry) => (
+      <KV k="Owed in total">{amountText(listing.total, decimals)} {symbol}</KV>
+      {listing.entries.length === 0 ? <p className="zb-small" data-testid="parked-unlisted">Parked entries are owed, but this page cannot list them.</p> : null}
+      {listing.entries.map((entry) => (
         <div key={entry.queueIndex.toString()} className="zb-small" data-testid="parked-entry">
           <KV k={`Place ${entry.queueIndex.toString()}`}>
             {amountText(entry.remaining, decimals)} {symbol} to {shortHex(entry.recipient)}
@@ -74,7 +73,7 @@ export const ParkedEntries = ({ pair, chainId, token, symbol, decimals }: { read
           {blocked?.queueIndex === entry.queueIndex ? <p role="alert" className="zb-small">{blocked.text}</p> : null}
         </div>
       ))}
-      {reading.complete ? null : <p className="zb-small" data-testid="parked-incomplete">{PARKED_INCOMPLETE_NOTE}</p>}
+      {listing.complete ? null : <p className="zb-small" data-testid="parked-incomplete">{PARKED_INCOMPLETE_NOTE}</p>}
       {review === null ? null : (
         <TransactionDialog
           steps={review}

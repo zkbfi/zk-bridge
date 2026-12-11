@@ -80,7 +80,11 @@ export type QueuePort = {
   reading(chainId: number, token: Address): Promise<QueueReading | null>;
   /** The place of one entry of a token's queue, or null when it cannot be read. */
   entry(chainId: number, token: Address, queueIndex: bigint): Promise<EntryReading | null>;
-  /** The parked entries of a token, or null when the chain cannot be read. An older mediator reads as none parked. */
+  /** `parkedTotal(token)`: what the parked entries owe. Zero when the chain cannot be read, or on an older mediator without the view. */
+  parkedTotal(chainId: number, token: Address): Promise<bigint>;
+  /** Confirms one place with `parkedReleaseAt`: the entry when it is parked now, or null when it was paid, is not parked, or cannot be read. */
+  parkedEntry(chainId: number, token: Address, queueIndex: bigint): Promise<ParkedEntryReading | null>;
+  /** The parked entries of a token by scanning the places near the line, or null when the chain cannot be read. The fallback when the indexer is unreachable. */
   parked(chainId: number, token: Address): Promise<ParkedReading | null>;
   /** Simulates `releaseParked` for one entry, so a page can show the reason before anything is sent. */
   checkParkedRetry(chainId: number, token: Address, queueIndex: bigint): Promise<ParkedRetryCheck>;
@@ -90,6 +94,8 @@ export type QueuePort = {
 export const fixtureQueuePort: QueuePort = {
   reading: async () => null,
   entry: async () => null,
+  parkedTotal: async () => 0n,
+  parkedEntry: async () => null,
   parked: async () => null,
   checkParkedRetry: async () => ({ kind: "unreadable" }),
 };
@@ -137,6 +143,14 @@ export const createQueuePort = (input: { readonly pair: PairConfig; readonly con
   );
 
   return {
+    parkedTotal: parkedTotalOf,
+    parkedEntry: async (chainId, token, queueIndex) => {
+      try {
+        return await readParkedAt(chainId, token, queueIndex);
+      } catch {
+        return null;
+      }
+    },
     parked: async (chainId, token) => {
       try {
         const total = await parkedTotalOf(chainId, token);

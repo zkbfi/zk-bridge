@@ -16,10 +16,11 @@ type Parked = readonly [string, boolean, bigint, bigint, string, bigint];
  * A port over a fake chain. `parkedTotal` reverts when `oldMediator` is set (the view is missing on an older deployment).
  * `parked` answers the parked entries by place. `refusal` is the error that `releaseParked` simulation reverts with.
  */
-const portOf = (facts: { readonly total?: bigint; readonly head?: bigint; readonly length?: bigint; readonly parked?: Record<string, Parked>; readonly oldMediator?: boolean; readonly refusal?: Error | null; readonly simulated?: boolean }) => {
+const portOf = (facts: { readonly total?: bigint; readonly head?: bigint; readonly length?: bigint; readonly parked?: Record<string, Parked>; readonly oldMediator?: boolean; readonly refusal?: Error | null; readonly simulated?: boolean; readonly readFails?: boolean }) => {
   const calls: Call[] = [];
   const readContract = vi.fn(async (call: Call) => {
     calls.push(call);
+    if (facts.readFails) throw new Error("network is down");
     if (call.functionName === "parkedTotal" && facts.oldMediator) throw new Error("execution reverted");
     if (call.functionName === "parkedReleaseAt") return facts.parked?.[String(call.args[1])] ?? [zeroAddress, false, 0n, 0n, "0x", 0n];
     const answers: Record<string, unknown> = { parkedTotal: facts.total ?? 0n, queueHead: facts.head ?? 10n, queueLength: facts.length ?? 2n };
@@ -84,5 +85,24 @@ describe("the retry check", () => {
   it("says unreadable when the chain gives no named revert", async () => {
     const { port } = portOf({ refusal: new Error("network is down") });
     expect(await port.checkParkedRetry(chainId, token, 7n)).toEqual({ kind: "unreadable" });
+  });
+});
+
+describe("the single parked reads", () => {
+  it("reads the parked total, and none on a mediator without the view", async () => {
+    expect(await portOf({ total: 60n }).port.parkedTotal(chainId, token)).toBe(60n);
+    expect(await portOf({ oldMediator: true }).port.parkedTotal(chainId, token)).toBe(0n);
+  });
+
+  it("confirms a place: the entry while it is parked, and null once it reads as all zero", async () => {
+    const parked: Record<string, Parked> = { "7": [recipient, false, 100n, 60n, "0x", 0n] };
+    const { port } = portOf({ parked });
+    expect(await port.parkedEntry(chainId, token, 7n)).toEqual({ queueIndex: 7n, recipient, withCall: false, value: 100n, remaining: 60n });
+    expect(await port.parkedEntry(chainId, token, 8n)).toBeNull();
+  });
+
+  it("reads null when the chain cannot answer the confirmation", async () => {
+    const { port } = portOf({ readFails: true });
+    expect(await port.parkedEntry(chainId, token, 7n)).toBeNull();
   });
 });

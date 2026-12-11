@@ -21,7 +21,8 @@ import { useWallet } from "../wallet/wallet-port";
 import { entriesToPay, planReleaseQueued } from "./plan-release";
 import { boundSentence, CALL_NOTE, queuedDoneLine, queuedFailedLine, queuedLine, queueView, RELEASE_NOTE, shareWordsOf, waitOf } from "./queue-model";
 import { ParkedEntries } from "./ParkedEntries";
-import { useQueueEntry, useQueuedReleases, useQueueReading } from "./use-queue";
+import { parkedKeyOf } from "./parked-listing";
+import { useParkedListings, useQueueEntry, useQueuedReleases, useQueueReading } from "./use-queue";
 
 const chainOf = (pair: PairConfig, chainId: number) => (pair.first.chainId === chainId ? pair.first : pair.second);
 
@@ -114,6 +115,8 @@ export const QueuePage = () => {
     retry: 0,
   });
   const releases = useQueuedReleases().data ?? [];
+  const listings = useParkedListings(listed.map((token) => ({ chainId: token.side === "first" ? pair.first.chainId : pair.second.chainId, token: token.address }))).data;
+  const anyParked = [...(listings?.values() ?? [])].some((listing) => listing.total > 0n);
   const read = (readings.data ?? []).flatMap((item) => (item.reading === null ? [] : [{ token: item.token, reading: item.reading }]));
   const waiting = read.filter((item) => item.reading.length > 0n);
   const first = read[0];
@@ -128,6 +131,7 @@ export const QueuePage = () => {
           const view = queueView(reading, { symbol: token.symbol, decimals: token.decimals }, now());
           const chain = chainOf(pair, reading.chainId);
           const isWaiting = reading.length > 0n;
+          const listing = listings?.get(parkedKeyOf(reading.chainId, token.address));
           return (
             <section key={`${reading.chainId}:${token.address}`} data-testid={`queue-${token.symbol}`}>
               <XGroup title={`${token.symbol} on ${chain.name}`} right={view.entries} />
@@ -141,11 +145,11 @@ export const QueuePage = () => {
                   {releases.filter((row) => row.chainId === reading.chainId && row.token.toLowerCase() === token.address.toLowerCase()).map((row) => entryRow(row, token.symbol, token.decimals, reading.base))}
                 </>
               ) : null}
-              <ParkedEntries pair={pair} chainId={reading.chainId} token={token.address} symbol={token.symbol} decimals={token.decimals} />
+              {listing === undefined ? null : <ParkedEntries pair={pair} chainId={reading.chainId} token={token.address} symbol={token.symbol} decimals={token.decimals} listing={listing} />}
             </section>
           );
         })}
-        {first === undefined || waiting.length > 0 ? null : <p className="zb-small" data-testid="queue-empty">Nothing waits on any token right now.</p>}
+        {first === undefined || waiting.length > 0 || anyParked ? null : <p className="zb-small" data-testid="queue-empty">Nothing waits in a queue or is parked on any token right now.</p>}
         {waiting.length === 0 ? null : (
           <>
             <p className="zb-small">A large release that appears here is worth a look.</p>

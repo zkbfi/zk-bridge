@@ -89,6 +89,24 @@ describe("the queue list of the indexer", () => {
   });
 });
 
+describe("the parked list of the indexer", () => {
+  it("is asked for one token on one chain, in the parked state", async () => {
+    const urls: string[] = [];
+    const source = createIndexerExploreSource(() => "https://indexer.test/", async (url) => {
+      urls.push(url);
+      return { items: [{ ...entry, state: "parked", parkedAt: 160 }] };
+    });
+    const rows = await source.parkedReleases(369, "0x00000000000000000000000000000000000000AA");
+    expect(urls).toEqual(["https://indexer.test/api/queued-releases?state=parked&limit=500&chainId=369&token=0x00000000000000000000000000000000000000aa"]);
+    expect(rows).toEqual([expect.objectContaining({ queueIndex: 7n, state: "parked" })]);
+  });
+
+  it("rejects when no indexer is set, so the page falls back to the chain", async () => {
+    const source = createIndexerExploreSource(() => null, async () => ({ items: [] }));
+    await expect(source.parkedReleases(369, TOKEN)).rejects.toThrow("No indexer is set");
+  });
+});
+
 describe("the queue page route", () => {
   it("round-trips #/explore/queue and takes no id", () => {
     expect(formatRoute({ name: "explore", page: { kind: "queue", id: "" } })).toBe("#/explore/queue");
