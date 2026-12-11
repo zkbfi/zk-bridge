@@ -28,14 +28,21 @@ export interface BoundReading {
   readonly firstRelayAt: bigint
   /** `boundWindowSeconds()`. */
   readonly windowSeconds: bigint
+  /** `parkedTotal(token)`: what the parked entries owe. They are refused payouts, still owed to their receivers. Zero on a mediator without the view. */
+  readonly parkedTotal: bigint
 }
 
 /** Reads the bound views of one token. A read that fails, or a mediator without the bound, gives null. It never throws. */
 export async function readBoundReading(client: ReadClient, mediator: Address, token: Address): Promise<BoundReading | null> {
   const mediatorCall = (functionName: string, args: readonly unknown[] = []): Promise<unknown> =>
     client.readContract({ abi: tokenMediatorAbi as Abi, address: mediator, functionName, args })
+  // A mediator deployed before parked entries has no `parkedTotal` view: it reverts, and that reads as none parked.
+  const parkedTotal = mediatorCall('parkedTotal', [token]).then(
+    (total) => total as bigint,
+    () => 0n,
+  )
   try {
-    const [length, total, allowanceNow, shareBps, floorBps, firstRelayAt, windowSeconds, native] = (await Promise.all([
+    const [length, total, allowanceNow, shareBps, floorBps, firstRelayAt, windowSeconds, native, parked] = (await Promise.all([
       mediatorCall('queueLength', [token]),
       mediatorCall('queuedTotal', [token]),
       mediatorCall('allowanceRemaining', [token]),
@@ -44,12 +51,13 @@ export async function readBoundReading(client: ReadClient, mediator: Address, to
       mediatorCall('firstRelayAt', [token]),
       mediatorCall('boundWindowSeconds'),
       mediatorCall('nativeTokenAddress', [token]),
-    ])) as [bigint, bigint, bigint, bigint, bigint, bigint, bigint, Address]
+      parkedTotal,
+    ])) as [bigint, bigint, bigint, bigint, bigint, bigint, bigint, Address, bigint]
     const isCopy = native !== zeroAddress
     const base = (await (isCopy
       ? client.readContract({ abi: erc20Abi as Abi, address: token, functionName: 'totalSupply' })
       : mediatorCall('mediatorBalance', [token]))) as bigint
-    return { length, total, allowanceNow, base, isCopy, shareBps, floorBps, firstRelayAt, windowSeconds }
+    return { length, total, allowanceNow, base, isCopy, shareBps, floorBps, firstRelayAt, windowSeconds, parkedTotal: parked }
   } catch {
     return null
   }

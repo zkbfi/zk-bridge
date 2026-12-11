@@ -27,6 +27,7 @@ const READING: BoundReading = {
   floorBps: 1_000n,
   firstRelayAt: NOW - 40n * DAY,
   windowSeconds: DAY,
+  parkedTotal: 0n,
 }
 
 function dependencies(overrides: Partial<PlanCommandDependencies> = {}): PlanCommandDependencies {
@@ -57,6 +58,18 @@ describe('runPlanCommand', () => {
   test('an unreadable bound says so and makes no plan', async () => {
     const lines = await runPlanCommand({ symbol: 'TST', amount: '300', destination: 'Dest' }, dependencies({ readBound: async () => null }))
     expect(lines).toEqual(['The bound views of TST on Dest cannot be read, so no plan can be made.'])
+  })
+})
+
+describe('parked entries on the plan', () => {
+  test('a token with parked entries says what is parked and that the receivers stay owed', async () => {
+    const lines = await runPlanCommand({ symbol: 'TST', amount: '300', destination: 'Dest' }, dependencies({ readBound: async () => ({ ...READING, parkedTotal: 250n }) }))
+    expect(lines.some((line) => line.includes('is parked on Dest') && line.includes('They stay owed to the receivers'))).toBe(true)
+  })
+
+  test('a token with nothing parked says nothing about parked entries', async () => {
+    const lines = await runPlanCommand({ symbol: 'TST', amount: '300', destination: 'Dest' }, dependencies())
+    expect(lines.some((line) => line.includes('parked'))).toBe(false)
   })
 })
 

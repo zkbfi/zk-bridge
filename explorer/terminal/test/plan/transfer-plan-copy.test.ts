@@ -19,6 +19,7 @@ function reading(overrides: Partial<BoundReading> = {}): BoundReading {
     floorBps: 1_000n,
     firstRelayAt: NOW - 40n * DAY,
     windowSeconds: DAY,
+    parkedTotal: 0n,
     ...overrides,
   }
 }
