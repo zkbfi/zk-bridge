@@ -92,7 +92,7 @@ export function shareClause(input: { readonly reading: BoundReading; readonly no
   const share = `${percentText(reading.shareBps)} per ${reading.windowSeconds === 86_400n ? 'day' : 'window'}`
   const step = nextStepOf({ firstRelayAt: reading.firstRelayAt, at: now, windowSeconds: reading.windowSeconds, floorBps: reading.floorBps })
   if (step === null) return `${share}, at the floor`
-  const date = new Date(Number(step.at) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+  const date = new Date(Number(step.at) * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
   return `${share}, ${percentText(step.shareBps)} from ${date}`
 }
 

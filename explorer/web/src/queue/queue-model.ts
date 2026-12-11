@@ -100,7 +100,7 @@ export const shareWordsOf = (reading: Pick<QueueReading, "shareBps" | "floorBps"
 export const shareClause = (reading: Pick<QueueReading, "shareBps" | "floorBps" | "firstRelayAt" | "windowSeconds">, now: number): string => {
   const share = `${shareText(reading.shareBps)} per ${windowName(reading.windowSeconds)}`;
   const step = nextStepOf({ firstRelayAt: reading.firstRelayAt, at: BigInt(now), windowSeconds: reading.windowSeconds, floorBps: reading.floorBps });
-  return step === null ? `${share}, at the floor` : `${share}, ${shareText(step.shareBps)} from ${dateText(step.at, now)}`;
+  return step === null ? `${share}, at the floor` : `${share}, ${shareText(step.shareBps)} from ${dayMonthAndYearFormat.format(new Date(Number(step.at) * 1000))}`;
 };
 
 /**

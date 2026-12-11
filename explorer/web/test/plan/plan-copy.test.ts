@@ -93,7 +93,7 @@ describe("sendAtOnceLines", () => {
 
   it("says what the destination can release now, with this token's share and next step", () => {
     const stepping = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ allowanceNow: usdc(1_240), shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY_SECONDS }), now: NOW });
-    expect(stepping).toBe("PulseChain testnet can release 1,240 zUSDC today (this token: 25% per day, 24% from 2 March).");
+    expect(stepping).toBe("PulseChain testnet can release 1,240 zUSDC today (this token: 25% per day, 24% from 2 March 1970).");
     const none = planStatusLine({ destinationName: "PulseChain testnet", token: TOKEN, reading: reading({ allowanceNow: 0n }), now: NOW });
     expect(none).toBe("PulseChain testnet can release nothing today (this token: 10% per day, at the floor).");
   });

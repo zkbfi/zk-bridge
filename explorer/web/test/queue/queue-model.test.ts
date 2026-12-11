@@ -58,7 +58,7 @@ describe("the words of the bound", () => {
   });
 
   it("names the share, its next step and the date, or that the share is at the floor", () => {
-    expect(shareClause(reading({ shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY }), NOW)).toBe("25% per day, 24% from 2 March");
+    expect(shareClause(reading({ shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY }), NOW)).toBe("25% per day, 24% from 2 March 1970");
     expect(shareClause(reading(), NOW)).toBe("10% per day, at the floor");
     expect(dateText(BigInt(NOW) + 50n * DAY, NOW)).toBe("2 March");
     // A date in a later year names the year, so that a reader does not take it for this year.
@@ -67,7 +67,7 @@ describe("the words of the bound", () => {
 
   it("says a token's share for Explore: its limit date while young, its share and next step once capped, nothing for a token never relayed", () => {
     expect(shareWordsOf(reading({ shareBps: 0n, firstRelayAt: BigInt(NOW) - 2n * DAY }), NOW)).toBe("No limit until 8 February");
-    expect(shareWordsOf(reading({ shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY }), NOW)).toBe("25% per day, 24% from 2 March");
+    expect(shareWordsOf(reading({ shareBps: 2_500n, firstRelayAt: BigInt(NOW) - 40n * DAY }), NOW)).toBe("25% per day, 24% from 2 March 1970");
     expect(shareWordsOf(reading({ shareBps: 0n, firstRelayAt: 0n }), NOW)).toBe("No limit yet: not relayed yet");
 
   });
