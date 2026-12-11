@@ -476,37 +476,23 @@ contract TokenMediatorTest is MediatorFixture {
         vm.stopPrank();
     }
 
-    /// Claim: a recipient that the token refuses ends the release for good, and nobody else is paid. Shows: the
-    /// delivery does not revert, `ReleaseFailed` names the recipient, the recipient and the sender receive nothing, the
-    /// record falls by the release (the copies are burned) and the tokens stay in the mediator, owed to nobody. A
-    /// second delivery of a later message to an accepted account still works. Matters: the mediator pays the
-    /// recipient and only the recipient, there is no claim, and the books of the two chains agree.
-    function test_aRecipientThatTheTokenRefusesEndsTheReleaseForGood() public {
+    /// Claim: a recipient that the token refuses reverts the delivery, so the message stays undelivered and can run
+    /// again. Shows: the delivery reverts, nothing moves, the record is unchanged, and the same message delivers once the
+    /// recipient is accepted. Matters: a refusal is no longer final (docs/hardened-build-contract.md, 2026-12-11).
+    function test_aRecipientThatTheTokenRefusesRevertsTheDeliveryAndStaysWaiting() public {
         DenyListToken token = _denyListTokenSentBackTo(bob, 60 ether);
 
-        bytes32 id = ambB.messageAt(0).id;
-        vm.expectEmit(true, true, true, true, address(mediatorA));
-        emit ReleaseFailed(address(token), bob, 60 ether, id);
         (bool ok,) = _deliverBtoA(0);
-        assertTrue(ok, "the delivery does not revert");
-        assertEq(token.balanceOf(bob), 0, "the recipient received nothing");
-        assertEq(token.balanceOf(alice), 0, "nobody else is paid");
+        assertFalse(ok, "the delivery reverts");
         assertEq(token.balanceOf(address(mediatorA)), 100 ether, "the tokens are still in the mediator");
-        assertEq(mediatorA.mediatorBalance(address(token)), 40 ether, "the record fell by the release");
-        assertEq(IERC20(_copyOf(address(token))).totalSupply(), 40 ether, "the record equals the copies that remain");
+        assertEq(mediatorA.mediatorBalance(address(token)), 100 ether, "the record is unchanged");
+        assertEq(mediatorA.queueLength(address(token)), 0, "nothing queued");
 
         token.setDenied(bob, false);
-        vm.prank(dave);
-        (bool claimed,) = address(mediatorA).call(abi.encodeWithSignature("claim(address,address)", address(token), bob));
-        assertFalse(claimed, "the mediator has no claim function");
-        assertEq(token.balanceOf(bob), 0, "nothing pays the release later");
-
-        vm.startPrank(alice);
-        mediatorB.relayTokens(_copyOf(address(token)), carol, 10 ether);
-        vm.stopPrank();
-        _deliverBtoA(1);
-        assertEq(token.balanceOf(carol), 10 ether, "a later release to an accepted account is paid");
-        assertEq(mediatorA.mediatorBalance(address(token)), 30 ether);
+        (bool delivered,) = _deliverBtoA(0);
+        assertTrue(delivered, "the same message delivers once the recipient is accepted");
+        assertEq(token.balanceOf(bob), 60 ether, "the recipient is paid");
+        assertEq(mediatorA.mediatorBalance(address(token)), 40 ether, "the record falls by the release");
     }
 
     function test_aMintToTheZeroAddressFailsAndMintsNothing() public {

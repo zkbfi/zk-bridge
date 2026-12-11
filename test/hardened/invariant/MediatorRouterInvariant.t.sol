@@ -244,7 +244,7 @@ contract MediatorRouterInvariantTest is StdInvariant, Test {
         handler.deliver(0, 1, 0x55, 30 gwei);
 
         // A recipient that the token refuses. Actor 2 holds copies of the deny list token. Actors 0 and 1 are denied.
-        // The releases name denied receivers (the release fails, and nobody else is paid). They are
+        // The releases name denied receivers (each delivery reverts, the message waits, and nobody else is paid). They are
         // delivered at once (timing seed 0).
         handler.relay(4, 0, 1, 0, 9e18, 2 | (2 << 8), 0);
         handler.toggleDeny(0);
@@ -253,10 +253,15 @@ contract MediatorRouterInvariantTest is StdInvariant, Test {
         // first release holds 10,000 units, and a seed above the balance would spend all of it.
         handler.relay(4, 1, 1, 2, 1_000, 0 | (3 << 8), 0);
         handler.relay(4, 1, 1, 2, 1_000, 0 | (1 << 8), 0);
-        assertGt(handler.releasesFailed(), 0, "a release failed");
-        assertGt(handler.stuckOf(handler.tokenAt(4)), 0, "the failed value is counted");
+        assertEq(handler.releasesFailed(), 0, "a refused release reverts; it is not recorded as failed");
+        assertEq(handler.stuckOf(handler.tokenAt(4)), 0, "a refused release leaves nothing stuck: the value is still owed");
         handler.toggleDeny(0);
         handler.toggleDeny(1);
+        // The refused releases wait for their recipients. With the freeze lifted, each one delivers once.
+        for (uint256 i = 0; i < 8 && handler.pendingCount() > 0; i++) {
+            handler.deliver(0, 0, 0x55, 30 gwei);
+        }
+        assertEq(handler.pendingCount(), 0, "every refused release delivered after the freeze lifted");
 
         // The three cases that used to strand value in a delivery router, each with a recipient that the sender chose. Token 4
         // refuses the denied accounts, and the copies on chain B go back to it on chain A. In `detail`, bits 136.. choose

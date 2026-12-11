@@ -65,6 +65,8 @@ contract MediatorHandler is Test {
 
     uint256 public pendingCount;
     uint256 public failedDeliveries;
+    /// @notice Deliveries that reverted because the recipient refused the native token. The message waits for a retry.
+    uint256 public refusedDeliveries;
     uint256 public relaysFromNative;
     uint256 public relaysFromCopy;
     uint256 public deliveredReleases;
@@ -337,8 +339,15 @@ contract MediatorHandler is Test {
         bool isRelease = _isRelease(message);
         uint256 index = _nativeIndexOf(token);
         uint256 heldBefore = IERC20(token).balanceOf(address(homeMediator(index)));
-        if (message.direction == Direction.AtoB) (ok,) = ambB.deliver(ambA, message.index);
-        if (message.direction == Direction.BtoA) (ok,) = ambA.deliver(ambB, message.index);
+        bytes memory returned;
+        if (message.direction == Direction.AtoB) (ok, returned) = ambB.deliver(ambA, message.index);
+        if (message.direction == Direction.BtoA) (ok, returned) = ambA.deliver(ambB, message.index);
+        if (!ok && _isRefusal(returned)) {
+            message.delivered = false;
+            pendingCount++;
+            refusedDeliveries++;
+            return;
+        }
         if (!ok) failedDeliveries++;
         if (!ok) return;
         inFlight[index] -= value;
@@ -350,6 +359,11 @@ contract MediatorHandler is Test {
             failedReleases++;
             stuck[index] += value;
         }
+    }
+
+    /// @dev Whether a delivery reverted because the recipient refused a native token (`ReleaseRefused`).
+    function _isRefusal(bytes memory returned) private pure returns (bool) {
+        return returned.length >= 4 && bytes4(returned) == TokenMediator.ReleaseRefused.selector;
     }
 
     /// @dev The token that a message names and the value that it delivers. The token, the recipient and the
@@ -559,15 +573,16 @@ contract TokenMediatorInvariantTest is StdInvariant, MediatorFixture {
         assertTrue(handler.copyOf(1) != address(0));
         assertTrue(handler.copyOf(3) != address(0));
 
-        // A release to a denied account is final: it fails, and the tokens stay in the mediator.
+        // A release to a denied account is refused: the delivery reverts and the message waits, with its value still owed.
         handler.relayNativeAndDeliver(2, 0, 80 ether, 0);
         handler.toggleDeny(1);
         handler.toggleDeny(2);
         // Seed 9: the receiver is actor 1, who is denied.
         handler.relayCopyAndDeliver(2, 0, 10 ether, 9);
-        assertEq(handler.failedReleases(), 1, "the release to a denied account failed");
-        assertEq(handler.stuck(2), 10 ether, "its value stays in the mediator");
-        assertEq(handler.failedDeliveries(), 0, "the handler did not revert");
+        assertEq(handler.refusedDeliveries(), 1, "the release to a denied account was refused");
+        assertEq(handler.failedReleases(), 0, "nothing was recorded as failed");
+        assertEq(handler.stuck(2), 0, "nothing is stuck: the value is still owed");
+        assertEq(handler.failedDeliveries(), 0, "the handler did not revert on a fault");
         assertEq(
             mediatorA.mediatorBalance(handler.nativeAt(2)) + handler.stuck(2),
             IERC20(handler.nativeAt(2)).balanceOf(address(mediatorA)),

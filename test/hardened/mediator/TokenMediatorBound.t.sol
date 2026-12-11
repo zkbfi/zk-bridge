@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {TokenMediator} from "../../../src/hardened/mediator/TokenMediator.sol";
 import {ExactGasCall} from "../../../src/hardened/mediator/ExactGasCall.sol";
 import {BoundScheduleLib} from "../../../src/hardened/mediator/BoundScheduleLib.sol";
@@ -408,10 +409,11 @@ contract TokenMediatorBoundTest is MediatorFixture {
         assertEq(mediatorA.queueLength(_token()), 1);
     }
 
-    /// Claim: a token that refuses the payout of a queued entry ends the entry, as a refused release ends today.
-    /// Shows: a deny-list token queues 200 for bob; bob is denied; the payout emits `ReleaseFailed` for the whole 200,
-    /// the queue is empty, the record falls by 200 and the tokens stay in the mediator. Matters: rule 7.
-    function test_native_aRefusalAtPayoutEndsTheEntry() public {
+    /// Claim: a token that refuses the payout of a queued entry parks the entry, and the record keeps what it owes. Shows:
+    /// a deny-list token queues 200 for bob; in the next window bob is denied, so the payout of 90 is refused. The entry
+    /// leaves the line parked, with 200 owed and nothing counted; the record stays 900 and the tokens stay in the mediator.
+    /// Matters: rules 2 and 4 (2026-12-11).
+    function test_native_aRefusalAtPayoutParksTheEntry() public {
         DenyListToken deny = _denyToken(1_000 ether);
         bytes32 id = _release(address(deny), bob, 300 ether);
         assertEq(deny.balanceOf(bob), 100 ether);
@@ -419,26 +421,224 @@ contract TokenMediatorBoundTest is MediatorFixture {
         deny.setDenied(bob, true);
         _nextWindow();
         vm.expectEmit(address(mediatorA));
-        emit TokenMediator.ReleaseFailed(address(deny), bob, 200 ether, id);
+        emit TokenMediator.ReleaseParked(address(deny), bob, 200 ether, id, 0);
         mediatorA.releaseQueued(address(deny), 10);
-        assertEq(mediatorA.queueLength(address(deny)), 0);
-        assertEq(mediatorA.queuedTotal(address(deny)), 0);
-        assertEq(mediatorA.mediatorBalance(address(deny)), 700 ether);
-        assertEq(deny.balanceOf(address(mediatorA)), 900 ether);
+        assertEq(mediatorA.queueLength(address(deny)), 0, "the line is empty");
+        assertEq(mediatorA.queuedTotal(address(deny)), 0, "nothing is queued");
+        assertEq(mediatorA.parkedTotal(address(deny)), 200 ether, "the parked entry owes 200");
+        _assertParked(address(deny), 0, bob, 200 ether, 200 ether);
+        assertEq(mediatorA.mediatorBalance(address(deny)), 900 ether, "the record keeps the parked 200");
+        assertEq(deny.balanceOf(address(mediatorA)), 900 ether, "the tokens stay in the mediator");
+        _assertBooks(address(deny));
     }
 
-    /// Claim: a refusal of the part paid at once ends the whole release, the queued rest included. Shows: bob is
-    /// denied, a release of 300 emits `ReleaseFailed` for 300 and nothing queues. Matters: rule 7, a release fails as
-    /// one.
-    function test_native_aRefusalOfThePartPaidAtOnceEndsTheWholeRelease() public {
+    /// Claim: a refusal of the part paid at once reverts the whole delivery, the queued rest included, and counts nothing.
+    /// Shows: bob is denied, a release of 300 reverts with `ReleaseRefused` for the 100 paid now; nothing is queued, the
+    /// record is unchanged, and the window allowance is as it was. Matters: rule 1; the message can run again.
+    function test_native_aDirectReleaseRefusedInFullRevertsAndCountsNothing() public {
         DenyListToken deny = _denyToken(1_000 ether);
         deny.setDenied(bob, true);
-        bytes32 id = _nextIdPeek();
-        vm.expectEmit(address(mediatorA));
-        emit TokenMediator.ReleaseFailed(address(deny), bob, 300 ether, id);
+        uint256 allowanceBefore = mediatorA.allowanceRemaining(address(deny));
+        (bool ok, bytes memory returned) = ambA.execute(
+            address(mediatorA),
+            abi.encodeCall(TokenMediator.handleNativeTokens, (address(deny), bob, 300 ether)),
+            address(mediatorB),
+            bytes32(CHAIN_B),
+            _nextId(),
+            gasleft()
+        );
+        assertFalse(ok, "the delivery reverts");
+        assertEq(bytes4(returned), TokenMediator.ReleaseRefused.selector, "the revert is a refusal");
+        assertEq(mediatorA.queueLength(address(deny)), 0, "nothing queued");
+        assertEq(mediatorA.allowanceRemaining(address(deny)), allowanceBefore, "nothing counted");
+        assertEq(mediatorA.mediatorBalance(address(deny)), 1_000 ether, "the record is unchanged");
+        _assertBooks(address(deny));
+    }
+
+    // ---------------------------------------------------------------- refusals and parked entries (2026-12-11)
+
+    /// @dev The books: the balance of the mediator covers its record, and the record covers what the queue and the parked
+    /// entries owe.
+    function _assertBooks(address token) internal view {
+        assertGe(
+            IERC20(token).balanceOf(address(mediatorA)), mediatorA.mediatorBalance(token), "the balance covers the record"
+        );
+        assertGe(
+            mediatorA.mediatorBalance(token),
+            mediatorA.queuedTotal(token) + mediatorA.parkedTotal(token),
+            "the record covers the queue and the parked entries"
+        );
+    }
+
+    /// @dev The parked entry at `index`: its recipient, what it owes, and what no window has counted yet.
+    function _assertParked(address token, uint256 index, address recipient, uint256 owed, uint256 uncounted)
+        internal
+        view
+    {
+        (address got,, uint256 value, uint256 remaining,,) = mediatorA.parkedReleaseAt(token, index);
+        assertEq(got, recipient, "the parked recipient");
+        assertEq(value, owed, "what the parked entry owes");
+        assertEq(remaining, uncounted, "what no window has counted yet");
+    }
+
+    /// @dev A release with a call of `token` to `recipient`, delivered on chain A from the message of chain B.
+    function _releaseWithCallOf(address token, address recipient, uint256 value, bytes memory data, uint256 callbackGas)
+        internal
+        returns (bytes32 id)
+    {
+        id = _nextId();
+        (bool ok, bytes memory returned) = ambA.execute(
+            address(mediatorA),
+            abi.encodeCall(TokenMediator.handleNativeTokensAndCall, (token, recipient, value, data, callbackGas)),
+            address(mediatorB),
+            bytes32(CHAIN_B),
+            id,
+            gasleft()
+        );
+        _bubble(ok, returned);
+    }
+
+    /// Claim: a queue payout refused by the token parks its entry, the line goes on, and the later entries are paid in the
+    /// same call. Shows: bob (queued first) is refused; the 90 that his entry counted returns to the window; carol's 50
+    /// behind him is paid from it. Bob's 200 is parked with nothing counted. Matters: rule 2; a refused head does not hold
+    /// the line back.
+    function test_native_aRefusedEntryIsParkedAndTheLineGoesOnInTheSameCall() public {
+        DenyListToken deny = _denyToken(1_000 ether);
         _release(address(deny), bob, 300 ether);
-        assertEq(mediatorA.queueLength(address(deny)), 0);
-        assertEq(mediatorA.mediatorBalance(address(deny)), 700 ether);
+        _release(address(deny), carol, 50 ether);
+        assertEq(mediatorA.queueLength(address(deny)), 2, "bob and carol wait");
+
+        deny.setDenied(bob, true);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+        assertEq(deny.balanceOf(carol), 50 ether, "carol, behind the refused head, is paid in the same call");
+        assertEq(deny.balanceOf(bob), 100 ether, "bob is not paid");
+        assertEq(mediatorA.queueLength(address(deny)), 0, "the line is empty");
+        assertEq(mediatorA.parkedTotal(address(deny)), 200 ether, "bob's 200 is parked");
+        _assertParked(address(deny), 0, bob, 200 ether, 200 ether);
+        assertEq(mediatorA.mediatorBalance(address(deny)), 850 ether, "the record falls by what carol got");
+        assertEq(mediatorA.allowanceRemaining(address(deny)), 40 ether, "90 returned by bob, 50 paid to carol");
+        _assertBooks(address(deny));
+    }
+
+    /// Claim: a retry while the token still refuses reverts, and the entry stays parked with its numbers. Shows: the
+    /// retry in the same window tries the 90 the window allows, is refused with `ReleaseRefused`, and nothing changes.
+    /// Matters: rule 2; a retry never pays a refused recipient and never loses the entry.
+    function test_native_aRetryWhileStillRefusedRevertsAndTheEntryStaysParked() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        _release(address(deny), bob, 300 ether);
+        deny.setDenied(bob, true);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(TokenMediator.ReleaseRefused.selector, address(deny), bob, 90 ether));
+        mediatorA.releaseParked(address(deny), 0);
+        _assertParked(address(deny), 0, bob, 200 ether, 200 ether);
+        assertEq(mediatorA.parkedTotal(address(deny)), 200 ether, "the parked total is unchanged");
+        assertEq(deny.balanceOf(bob), 100 ether, "bob is not paid");
+        _assertBooks(address(deny));
+    }
+
+    /// Claim: after the freeze lifts, a retry pays the recipient only, and no more than the window allows; the rest waits
+    /// for later windows, each of which counts its own allowance. Shows: 90, then 81, then the last 29 (the record falls
+    /// by each payment). Matters: rule 3; a parked amount never leaves ahead of the window that pays it.
+    function test_native_aRetryAfterUnfreezePaysTheRecipientOnlyWithinTheBound() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        bytes32 id = _release(address(deny), bob, 300 ether);
+        assertTrue(id != bytes32(0));
+        deny.setDenied(bob, true);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+        deny.setDenied(bob, false);
+
+        vm.prank(carol);
+        mediatorA.releaseParked(address(deny), 0);
+        assertEq(deny.balanceOf(bob), 190 ether, "bob gets the window's 90 on the retry");
+        assertEq(deny.balanceOf(carol), 0, "nobody but the recipient is paid");
+        _assertParked(address(deny), 0, bob, 110 ether, 110 ether);
+        assertEq(mediatorA.allowanceRemaining(address(deny)), 0, "the window is used up");
+        _assertBooks(address(deny));
+
+        _nextWindow();
+        vm.prank(carol);
+        mediatorA.releaseParked(address(deny), 0);
+        assertEq(deny.balanceOf(bob), 271 ether, "81, which is 10% of the 810 left in the record");
+        _assertParked(address(deny), 0, bob, 29 ether, 29 ether);
+
+        _nextWindow();
+        mediatorA.releaseParked(address(deny), 0);
+        assertEq(deny.balanceOf(bob), 300 ether, "the last 29");
+        assertEq(mediatorA.parkedTotal(address(deny)), 0, "nothing stays parked");
+        (address gone,,,,,) = mediatorA.parkedReleaseAt(address(deny), 0);
+        assertEq(gone, address(0), "the entry left the parked set");
+        assertEq(mediatorA.mediatorBalance(address(deny)), 700 ether, "the record falls by what was paid");
+        _assertBooks(address(deny));
+    }
+
+    /// Claim: a parked entry with a call is paid whole, and calls back once, after the freeze lifts. Shows: the call entry
+    /// is refused once it is complete and parked with nothing uncounted; the retry moves the whole 300 and calls
+    /// `onTokenBridged` with the amount that arrived. Matters: rule 2, the call case, with the gas rules of the callback.
+    function test_withCall_aParkedEntryWithACallIsPaidWholeOnRetryAndCallsBack() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        RecordingReceiver receiver = new RecordingReceiver();
+        bytes memory data = hex"c0de";
+        _nextWindow();
+        _releaseWithCallOf(address(deny), address(receiver), 300 ether, data, TEST_CALLBACK_GAS);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+        assertEq(mediatorA.queueLength(address(deny)), 1, "the call entry waits until its whole value is counted");
+
+        deny.setDenied(address(receiver), true);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+        _assertParked(address(deny), 0, address(receiver), 300 ether, 0);
+        assertEq(mediatorA.parkedTotal(address(deny)), 300 ether, "parked whole");
+
+        deny.setDenied(address(receiver), false);
+        vm.expectCall(
+            address(receiver),
+            abi.encodeWithSignature("onTokenBridged(address,uint256,bytes)", address(deny), 300 ether, data)
+        );
+        mediatorA.releaseParked(address(deny), 0);
+        assertEq(deny.balanceOf(address(receiver)), 300 ether, "the receiver is paid the whole value");
+        assertEq(mediatorA.parkedTotal(address(deny)), 0, "nothing stays parked");
+        assertEq(mediatorA.mediatorBalance(address(deny)), 700 ether, "the record falls by 300");
+        _assertBooks(address(deny));
+    }
+
+    /// Claim: no sequence of windows, payouts, retries and freezes lets the recipients receive more than the bound allows,
+    /// and the books hold after every step. Shows: a false release of a random value is refused, then random steps move
+    /// time, pay the queue, retry the parked entry, and toggle the freeze. The recipients together never receive more than
+    /// 10% of the record (the record only falls here, so 100) per window that has passed, counting the window of the
+    /// release. Matters: rule 3 (no bypass of the bound) and rule 4 (the books), over many orders of events.
+    function testFuzz_native_aParkedValueNeverPaysAboveTheBound(uint256 seed, uint256 firstValue) public {
+        firstValue = bound(firstValue, 101 ether, 1_000 ether);
+        DenyListToken deny = _denyToken(1_000 ether);
+        _release(address(deny), bob, firstValue);
+        deny.setDenied(bob, true);
+        uint256 windowsPassed;
+        for (uint256 i = 0; i < 40; i++) {
+            seed = uint256(keccak256(abi.encode(seed, i)));
+            uint256 operation = seed % 4;
+            if (operation == 0) {
+                _nextWindow();
+                windowsPassed++;
+            } else if (operation == 1) {
+                mediatorA.releaseQueued(address(deny), 10);
+            } else if (operation == 2) {
+                vm.prank(carol);
+                try mediatorA.releaseParked(address(deny), 0) {} catch {}
+            } else {
+                deny.setDenied(bob, (seed >> 8) % 2 == 0);
+            }
+            _assertBooks(address(deny));
+            assertLe(
+                deny.balanceOf(bob) + deny.balanceOf(carol),
+                100 ether * (windowsPassed + 1),
+                "the recipients received more than the bound allows"
+            );
+        }
     }
 
     // ---------------------------------------------------------------- bridged copies

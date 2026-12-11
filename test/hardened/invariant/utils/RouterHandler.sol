@@ -101,6 +101,10 @@ contract RouterHandler is RouterWorld {
     uint256 public relaysFromNative;
     uint256 public relaysFromCopy;
     uint256 public directDeliveries;
+    /// @notice Direct deliveries that reverted because the recipient refused a native token. The message waits.
+    uint256 public refusedDeliveries;
+    /// @dev Set by `_execute` when its direct delivery was refused, and read by `_operate` in the same call.
+    bool private lastDirectRefused;
     uint256 public routerDeliveries;
     uint256 public batchDeliveries;
     uint256 public routedDeliveries;
@@ -806,6 +810,13 @@ contract RouterHandler is RouterWorld {
         vm.recordLogs();
         vm.getRecordedLogs();
         _execute(items, path, destination);
+        if (lastDirectRefused) {
+            // A native release that the recipient refuses reverts: nothing moved and the message waits for a retry.
+            lastDirectRefused = false;
+            refusedDeliveries++;
+            for (uint256 u = 0; u < UNIVERSE; u++) expectedValue[u] = 0;
+            return;
+        }
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
         _readLogs(logs, destination);
@@ -831,7 +842,8 @@ contract RouterHandler is RouterWorld {
         if (path == Path.Direct) {
             Message storage message = _messages[items[0].messageId];
             directDeliveries++;
-            bridge.deliver(bridgeOf(message.sourceChain), message.index);
+            (bool ok, bytes memory returned) = bridge.deliver(bridgeOf(message.sourceChain), message.index);
+            lastDirectRefused = !ok && _isRefusal(returned);
             return;
         }
         if (path == Path.RouterSingle) {
@@ -925,6 +937,11 @@ contract RouterHandler is RouterWorld {
             if (_messages[_pending[i]].sourceChain == _messages[id].sourceChain) return true;
         }
         return false;
+    }
+
+    /// @dev Whether a delivery reverted because the recipient refused a native token (`ReleaseRefused`).
+    function _isRefusal(bytes memory returned) private pure returns (bool) {
+        return returned.length >= 4 && bytes4(returned) == TokenMediator.ReleaseRefused.selector;
     }
 
     /// @dev Takes the message out of the list of messages that wait, and out of the value in flight.

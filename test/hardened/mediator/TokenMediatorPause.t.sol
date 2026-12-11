@@ -56,33 +56,29 @@ contract TokenMediatorPauseTest is WorldSupport {
         }
     }
 
-    /// Claim: a token that is paused during a release ends the release for good. Shows: with the pause on, the
-    /// handler does not revert, `ReleaseFailed` names the recipient and the amount, nobody holds tokens, the record
-    /// falls by the release and the tokens stay in the mediator, owed to nobody. After the unpause nothing pays the
-    /// recipient: the mediator has no claim. Matters: this is the cost of a token that an issuer freezes, and it is
-    /// the rule of the design: if tokens get stuck, they are stuck for good.
-    function test_aPausedTokenEndsTheReleaseForGood() public {
+    /// Claim: a paused token makes the delivery revert, so the message waits, and the same message pays the recipient once
+    /// the pause ends. Shows: with the pause on, the delivery reverts, nothing moves and the record is unchanged; after the
+    /// unpause, the recipient is paid. Matters: a freeze is no longer a final loss (2026-12-11).
+    function test_aPausedTokenRevertsTheDeliveryUntilItIsUnpaused() public {
         PausableToken token = new PausableToken("Pausable Dollar", "PAUSE");
         token.mint(alice, AMOUNT);
         address copy = _lockAndDeliver(address(token));
         Transit memory transit = _sendBack(copy, recipient);
 
         token.pause();
-        Vm.Log[] memory logs = _executeOnA(transit);
-
-        assertEq(_count(logs, address(mediatorA), TokenMediator.ReleaseFailed.selector), 1, "one failure event");
-        assertEq(_count(logs, address(mediatorA), TokenMediator.TokensBridged.selector), 0, "nobody was paid");
-        assertEq(token.balanceOf(recipient), 0, "the recipient holds nothing");
-        assertEq(token.balanceOf(address(mediatorA)), AMOUNT, "the mediator still holds the tokens");
-        assertEq(mediatorA.mediatorBalance(address(token)), 0, "the record fell by the release");
-        assertEq(IERC20(copy).totalSupply(), 0, "the copies are burned");
+        vm.chainId(bridgeA.localChainId());
+        vm.expectRevert(abi.encodeWithSelector(TokenMediator.ReleaseRefused.selector, address(token), recipient, AMOUNT));
+        bridgeA.executeMessage(transit.proof);
+        assertFalse(bridgeA.messageCallStatus(transit.messageId), "the delivery reverts, so the message waits");
+        assertEq(token.balanceOf(recipient), 0, "nobody is paid");
+        assertEq(token.balanceOf(address(mediatorA)), AMOUNT, "the tokens stay in the mediator");
+        assertEq(mediatorA.mediatorBalance(address(token)), AMOUNT, "the record is unchanged");
 
         token.unpause();
-        (bool claimed,) = address(mediatorA).call(abi.encodeWithSignature("claim(address,address)", address(token), recipient));
-        assertFalse(claimed, "the mediator has no claim function");
-        assertEq(token.balanceOf(recipient), 0, "nothing pays the recipient later");
-        assertEq(token.balanceOf(stranger), 0);
-        assertEq(token.balanceOf(address(mediatorA)), AMOUNT, "the tokens stay in the mediator");
+        _execute(bridgeA, transit);
+        assertTrue(bridgeA.messageCallStatus(transit.messageId), "the same message delivers once unpaused");
+        assertEq(token.balanceOf(recipient), AMOUNT, "the recipient is paid");
+        assertEq(mediatorA.mediatorBalance(address(token)), 0, "the record is zero");
     }
 
     /// Claim: when the pause ends before the release, the recipient is paid and nothing is claimable. Shows: the control
@@ -122,9 +118,10 @@ contract TokenMediatorPauseTest is WorldSupport {
         assertEq(token.balanceOf(address(mediatorA)), 0, "the mediator holds nothing");
     }
 
-    /// Claim: a contract recipient that the token refuses ends the release for good. Shows: `ReleaseFailed` names
-    /// Multicall3, no other account is paid, the record falls by the release, and the tokens stay in the mediator.
-    function test_aContractRecipientThatTheTokenRefusesEndsTheReleaseForGood() public {
+    /// Claim: a contract recipient that the token refuses reverts the delivery, and it is paid when the refusal ends.
+    /// Shows: Multicall3 holds nothing while refused, the mediator holds the amount, and once allowed the same message pays
+    /// Multicall3 the whole amount. Matters: a contract recipient gets the same rule as an account.
+    function test_aContractRecipientThatTheTokenRefusesRevertsUntilItIsAllowed() public {
         DenyListToken token = new DenyListToken();
         token.mint(alice, AMOUNT);
         address copy = _lockAndDeliver(address(token));
@@ -132,13 +129,19 @@ contract TokenMediatorPauseTest is WorldSupport {
         Transit memory transit = _sendBack(copy, address(multicall));
         token.setDenied(address(multicall), true);
 
-        Vm.Log[] memory logs = _executeOnA(transit);
-
-        assertEq(_count(logs, address(mediatorA), TokenMediator.ReleaseFailed.selector), 1, "one failure event");
-        assertEq(_count(logs, address(mediatorA), TokenMediator.TokensBridged.selector), 0, "nobody was paid");
+        vm.chainId(bridgeA.localChainId());
+        vm.expectRevert(
+            abi.encodeWithSelector(TokenMediator.ReleaseRefused.selector, address(token), address(multicall), AMOUNT)
+        );
+        bridgeA.executeMessage(transit.proof);
+        assertFalse(bridgeA.messageCallStatus(transit.messageId), "the delivery reverts, so the message waits");
         assertEq(token.balanceOf(address(multicall)), 0, "Multicall3 holds nothing");
         assertEq(token.balanceOf(address(mediatorA)), AMOUNT, "the mediator holds the amount");
-        assertEq(mediatorA.mediatorBalance(address(token)), 0, "the record fell by the release");
+
+        token.setDenied(address(multicall), false);
+        _execute(bridgeA, transit);
+        assertTrue(bridgeA.messageCallStatus(transit.messageId), "the same message delivers once allowed");
+        assertEq(token.balanceOf(address(multicall)), AMOUNT, "Multicall3 is paid");
     }
 
     /// Claim: a contract sender that calls a relay function names the receiver and nothing else, and the sender adds

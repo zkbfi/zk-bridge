@@ -126,12 +126,10 @@ contract TokenMediatorGapsTest is MediatorFixture {
 
     // ------------------------------------------------------------------------------------------------ odd tokens
 
-    /// Claim: a token whose `transfer` returns false can be relayed, and its release never reverts. Shows: the relay
-    /// works (its `transferFrom` is fine); the release does not revert, so the message stays delivered; `ReleaseFailed`
-    /// names the recipient; nobody is paid; the record falls by the release (the copies are burned) and the tokens stay
-    /// in the mediator, owed to nobody. Matters: replaces `test_H13_withdraw_returnsFalseTokenRevertsAndKeepsClaim`.
-    /// The vault reverted. The mediator cannot, and a failed release is final.
-    function test_aTokenThatReturnsFalseOnTransferEndsWithAFinalFailedRelease() public {
+    /// Claim: a token that returns false on transfer makes the delivery revert, so the message waits. Shows: the delivery
+    /// reverts with the refusal, nobody is paid, and the record keeps the 100. Matters: the 60 are not lost; the release can
+    /// run again once the token pays (2026-12-11).
+    function test_aTokenThatReturnsFalseOnTransferRevertsTheDeliveryAndWaits() public {
         ReturnsFalseToken bad = new ReturnsFalseToken("Bad", "BAD");
         bad.mint(alice, 100 ether);
         vm.prank(alice);
@@ -140,16 +138,11 @@ contract TokenMediatorGapsTest is MediatorFixture {
         address copy = _copyOf(address(bad));
 
         uint256 index = _sendBack(copy, alice, bob, 60 ether);
-        bytes32 id = ambB.messageAt(index).id;
-        vm.expectEmit(true, true, true, true, address(mediatorA));
-        emit ReleaseFailed(address(bad), bob, 60 ether, id);
         (bool ok,) = _deliverBtoA(index);
-        assertTrue(ok, "the delivery does not revert, which would lose the tokens");
+        assertFalse(ok, "the delivery reverts, so the message waits");
         assertEq(bad.balanceOf(bob), 0);
         assertEq(bad.balanceOf(alice), 0);
-        assertEq(mediatorA.mediatorBalance(address(bad)), 40 ether, "the record fell by the release");
-        assertEq(bad.balanceOf(address(mediatorA)), 100 ether, "the tokens stay in the mediator");
-        assertEq(IERC20(copy).totalSupply(), 40 ether, "the record equals the copies that remain");
+        assertEq(mediatorA.mediatorBalance(address(bad)), 100 ether, "the record is unchanged");
     }
 
     /// Claim: a token that returns nothing (as USDT does) works in both directions. Shows: relay, mint of the copy
@@ -199,11 +192,10 @@ contract TokenMediatorGapsTest is MediatorFixture {
         _assertBacked(address(token), _copyOf(address(token)));
     }
 
-    /// Claim: the same, when the token refuses the first payment after its callback. Shows: the first payment
-    /// fails, `ReleaseFailed` names carol, and the record still counts the nested lock of 10: the record equals the
-    /// supply of the copies. The 60 stay in the mediator, owed to nobody. Matters: a release lowers the record once,
-    /// before the transfer. A stale write after the refusal would erase what the nested relay locked.
-    function test_aTokenThatRelaysDuringAReleaseAndThenRefusesKeepsTheNestedLock() public {
+    /// Claim: a token that relays during a release and then refuses reverts the whole delivery, the nested lock included.
+    /// Shows: the delivery reverts, carol is not paid, nobody else is paid, and the record is unchanged: the nested lock
+    /// reverted with the delivery. Matters: a refused release leaves no partial state behind.
+    function test_aTokenThatRelaysDuringAReleaseAndThenRefusesRevertsTheNestedLockToo() public {
         MedHostileToken token = _hostileWorld(mediatorA, 100 ether);
         token.fundSelf(address(mediatorA), 10 ether);
         uint256 index = _sendBack(_copyOf(address(token)), alice, carol, 60 ether);
@@ -214,17 +206,10 @@ contract TokenMediatorGapsTest is MediatorFixture {
             MedHostileToken.Ending.Refuse
         );
 
-        vm.expectEmit(true, true, true, true, address(mediatorA));
-        emit ReleaseFailed(address(token), carol, 60 ether, ambB.messageAt(index).id);
-        assertTrue(_deliverBtoAWithGas(index, 1_500_000));
+        assertFalse(_deliverBtoAWithGas(index, 1_500_000), "the delivery reverts");
         assertEq(token.balanceOf(alice), aliceBefore, "nobody else is paid");
         assertEq(token.balanceOf(carol), 0, "carol is not paid");
-        (bool delivered,) = _deliverAtoB(_lastIndexA());
-        assertTrue(delivered);
-        assertEq(mediatorA.mediatorBalance(address(token)), 50 ether, "the nested lock stays in the record");
-        address copy = _copyOf(address(token));
-        assertEq(IERC20(copy).totalSupply(), 50 ether, "the copies equal the record");
-        assertEq(token.balanceOf(address(mediatorA)), 110 ether, "the failed 60 stay in the mediator");
+        assertEq(mediatorA.mediatorBalance(address(token)), 100 ether, "the nested lock reverted with the delivery");
     }
 
     /// Claim: a release that reaches the transfer with no more gas than `TRANSFER_GAS_RESERVE` makes no call to the

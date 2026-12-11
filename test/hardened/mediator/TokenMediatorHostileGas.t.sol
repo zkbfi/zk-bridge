@@ -76,20 +76,6 @@ contract TokenMediatorHostileGasTest is WorldSupport {
         }
     }
 
-    /// @dev What a refusing token ends with: the delivery went through, one `ReleaseFailed` event names the recipient and
-    /// the amount, nobody was paid, the record fell by the release, and the mediator still holds the tokens, owed to
-    /// nobody.
-    function _assertReleaseFailed(address token, Vm.Log[] memory deliveryLogs, bytes32 messageId) internal view {
-        assertTrue(bridgeA.messageCallStatus(messageId), "the handler did not revert");
-        assertEq(
-            _countOf(deliveryLogs, address(mediatorA), TokenMediator.ReleaseFailed.selector), 1, "one failure event"
-        );
-        assertEq(_countOf(deliveryLogs, address(mediatorA), TokenMediator.TokensBridged.selector), 0, "nobody was paid");
-        assertEq(IERC20(token).balanceOf(recipient), 0, "recipient balance");
-        assertEq(IERC20(token).balanceOf(address(mediatorA)), AMOUNT, "the mediator still holds the tokens");
-        assertEq(mediatorA.mediatorBalance(token), 0, "the record fell by the release");
-        assertEq(IERC20(mediatorB.bridgedTokenAddress(token)).totalSupply(), 0, "the copies are burned");
-    }
 
     /// Claim: a token whose transfer burns 300,000 gas is paid when the executor brings the gas, and an executor that
     /// brings too little only reverts its own transaction. Shows: below the least gas that delivers, every attempt
@@ -155,54 +141,52 @@ contract TokenMediatorHostileGasTest is WorldSupport {
         assertEq(IERC20(address(token)).balanceOf(recipient), AMOUNT, "the recipient is paid");
     }
 
-    /// Claim: a recipient that the token blocks ends with a failed release through the real bridge, and the message is
-    /// delivered. Shows: the assertions of a refusal. Matters: a refusal is final, so it cannot hold a message back.
-    function test_aBlockedRecipientEndsWithAFailedRelease() public {
-        DenyListToken token = new DenyListToken();
-        token.mint(alice, AMOUNT);
-        address copy = _lockAndDeliver(address(token));
-        token.setDenied(recipient, true);
-
-        (Vm.Log[] memory logs, bytes32 id) = _returnAndDeliver(copy);
-
-        _assertReleaseFailed(address(token), logs, id);
-    }
-
-    /// Claim: a blocked recipient stays unpaid even after the token unblocks it. Shows: the release failed, and after
-    /// `setDenied(recipient, false)` nothing pays: the mediator has no claim function, and the tokens stay in it; the
-    /// same proof is refused as delivered.
-    function test_aRecipientThatTheTokenUnblocksLaterIsNotPaid() public {
+    /// Claim: a recipient that the token blocks makes the delivery revert, so the message waits. Shows: the delivery reverts
+    /// through the real bridge, the message is not delivered, and nothing moved. Matters: the refusal is not final, so the
+    /// release runs once the block lifts.
+    function test_aBlockedRecipientRevertsTheDeliveryAndTheReleaseWaits() public {
         DenyListToken token = new DenyListToken();
         token.mint(alice, AMOUNT);
         address copy = _lockAndDeliver(address(token));
         token.setDenied(recipient, true);
         Transit memory transit = _returnRelease(copy);
+
         (bool ok,,) = _deliverWithGas(transit, 10_000_000);
-        assertTrue(ok);
-        assertTrue(bridgeA.messageCallStatus(transit.messageId));
+        assertFalse(ok, "the delivery reverts");
+        _assertWaiting(address(token), transit.messageId);
+    }
+
+    /// Claim: a blocked recipient is paid when the same message runs after the token unblocks it. Shows: the first attempt
+    /// reverts, the unblocked attempt delivers, and the recipient receives the whole release once. Matters: the message is
+    /// not lost by a refusal.
+    function test_aRecipientThatTheTokenUnblocksLaterIsPaidOnRedelivery() public {
+        DenyListToken token = new DenyListToken();
+        token.mint(alice, AMOUNT);
+        address copy = _lockAndDeliver(address(token));
+        token.setDenied(recipient, true);
+        Transit memory transit = _returnRelease(copy);
+        (bool blocked,,) = _deliverWithGas(transit, 10_000_000);
+        assertFalse(blocked, "the delivery reverts while the recipient is blocked");
 
         token.setDenied(recipient, false);
-        vm.chainId(CHAIN_A);
-        vm.prank(makeAddr("a stranger"));
-        (bool claimed,) = address(mediatorA).call(abi.encodeWithSignature("claim(address,address)", address(token), recipient));
-        assertFalse(claimed, "the mediator has no claim function");
-        (bool replayed,,) = _deliverWithGas(transit, 10_000_000);
-        assertFalse(replayed, "the delivered message cannot run again");
-        assertEq(token.balanceOf(recipient), 0, "the recipient is not paid");
-        assertEq(token.balanceOf(address(mediatorA)), AMOUNT, "the tokens stay in the mediator");
+        (bool delivered,,) = _deliverWithGas(transit, 10_000_000);
+        assertTrue(delivered, "the same message delivers once the recipient is unblocked");
+        assertEq(token.balanceOf(recipient), AMOUNT, "the recipient is paid");
+        assertEq(token.balanceOf(address(mediatorA)), 0, "the mediator holds nothing");
         assertEq(mediatorA.mediatorBalance(address(token)), 0, "the record is zero");
     }
 
-    /// Claim: a token whose transfer always reverts (with gas to spare) ends with a failed release through the real
-    /// bridge, and the release is final. Shows: the assertions of a refusal. Matters: the token said no, so the
-    /// delivery records it and completes.
-    function test_aTokenThatRevertsOnEveryTransferEndsWithAFailedRelease() public {
+    /// Claim: a token whose transfer always reverts (with gas to spare) makes the delivery revert, so the message waits.
+    /// Shows: the refusal reverts the delivery through the real bridge, and nothing moved. Matters: the token said no, and
+    /// the release stays undelivered until the token stops refusing.
+    function test_aTokenThatRevertsOnEveryTransferRevertsTheDeliveryAndWaits() public {
         RevertingToken token = new RevertingToken();
         token.mint(alice, AMOUNT);
         address copy = _lockAndDeliver(address(token));
+        Transit memory transit = _returnRelease(copy);
 
-        (Vm.Log[] memory logs, bytes32 id) = _returnAndDeliver(copy);
-
-        _assertReleaseFailed(address(token), logs, id);
+        (bool ok,,) = _deliverWithGas(transit, 10_000_000);
+        assertFalse(ok, "the delivery reverts");
+        _assertWaiting(address(token), transit.messageId);
     }
 }
