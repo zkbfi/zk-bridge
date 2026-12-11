@@ -804,11 +804,11 @@ The vault today mixes four jobs: proving a log, lock-and-release token accountin
 
 | Question | Decision |
 |---|---|
-| Delivery of a message | Final. The bridge marks a message delivered whether the target call succeeds or reverts. Downstream contracts handle their own failures. **Superseded 2026-11-01:** a failed call reverts the delivery and the message waits; see "Gas reverts up, and three layers (user decisions 2026-11-01)". |
+| Delivery of a message | Final. The bridge marks a message delivered whether the target call succeeds or reverts. Downstream contracts handle their own failures. **Superseded 2026-11-01:** a failed call reverts the delivery and the message waits; see "Gas reverts up, and three layers (user decisions 2026-11-01)". (Superseded on 2026-12-11 for a refused native payment: see "Refusals and parked entries (decision 2026-12-11)" at the end of this file.) |
 | Fees | The sender names a fee contract in the message. The bridge calls it after delivery through a fixed interface. Any failure of the fee contract falls back to the default: no payment. |
 | Order | Messages are independent. No per-sender sequence. |
 | PulseChain's existing OmniBridge tokens | Ignored. This bridge cannot mint them, so it deploys its own bridged tokens. |
-| A failed token transfer in the mediator | Decided 2026-10-27: the release is final and emits `ReleaseFailed`. There is no claim record (see "Token mediator"). |
+| A failed token transfer in the mediator | Decided 2026-10-27: the release is final and emits `ReleaseFailed`. There is no claim record (see "Token mediator"). (Superseded on 2026-12-11 for a refused native payment: see "Refusals and parked entries (decision 2026-12-11)" at the end of this file.) |
 
 ### Layer 1: proof (exists)
 
@@ -874,7 +874,7 @@ It is a target of the message bridge on each chain, and it trusts only the media
 - Native coins: ETH and PLS are wrapped on deposit (WETH, WPLS) and unwrapped on delivery. The mediator does not do this itself: `DeliveryRouter` wraps and unwraps the native coin.
 - Bridge and call: `relayTokensAndCall(token, recipient, amount, data, gasLimit, feeContract)` delivers the tokens and then calls the recipient with `data`.
 - The optional fee switch and the empty flow limiter hook move here from the vault.
-- A failed transfer on delivery (decided 2026-10-27): if releasing a native token to the recipient fails (a blacklist, a pause, a token that burns its gas, a token that reverts, a refusal of the flow limiter), the mediator emits `ReleaseFailed(token, recipient, value, messageId)` and stops. The handler never reverts, so the message stays delivered. The release is final: there is no claim, no retry and no payee but the recipient. The record `mediatorBalance` falls by the value, because the other chain burned the copies, and the tokens stay in the mediator as a surplus that nobody owns.
+- A failed transfer on delivery (decided 2026-10-27): if releasing a native token to the recipient fails (a blacklist, a pause, a token that burns its gas, a token that reverts, a refusal of the flow limiter), the mediator emits `ReleaseFailed(token, recipient, value, messageId)` and stops. The handler never reverts, so the message stays delivered. The release is final: there is no claim, no retry and no payee but the recipient. The record `mediatorBalance` falls by the value, because the other chain burned the copies, and the tokens stay in the mediator as a surplus that nobody owns. *(Superseded on 2026-12-11 for a refused native payment: see "Refusals and parked entries (decision 2026-12-11)" at the end of this file.)*
 
 ### Layer 4: bridged token (`BridgedToken`)
 
@@ -929,7 +929,7 @@ The user asked for the same interfaces as OmniBridge wherever possible, one to o
 | Recipient callback `onTokenBridged(address _token, uint256 _value, bytes _data)` | Same (called by `...AndCall` deliveries). |
 | `fixFailedMessage`, `requestFailedMessageFix`, `messageFixed`, `event FailedMessageFixed` | Not included: delivery is final, there are no refunds. |
 | Owner functions: `setCustomTokenAddressPair`, `fixMediatorBalance`, `claimTokens`, `claimTokensFromTokenContract`, limit setters, gas limit setters, interest functions | Not included: no admin. The limit views (`dailyLimit`, `maxPerTx`, `withinLimit` and the rest) are left out; the empty flow limiter hook covers limits. |
-| — | None. OmniBridge has no claim for a failed release, and this mediator has none either (decided 2026-10-27). |
+| — | None. OmniBridge has no claim for a failed release, and this mediator has none either (decided 2026-10-27). (Superseded on 2026-12-11 for a refused native payment: see "Refusals and parked entries (decision 2026-12-11)" at the end of this file.) |
 | — | New: `detachFlowLimiter`. There is no fee and no fee admin. |
 
 #### Bridged token: `IBurnableMintableERC677Token`
@@ -1051,7 +1051,7 @@ These are user decisions of 2026-10-27, for `DeliveryRouter`.
 #### Decisions (2026-10-24, later)
 
 - **`transactionHash()` is proven.** `MessageProof` carries a second Merkle Patricia trie branch from the execution header's `transactionsRoot` to the transaction at the same index as the proven receipt. The bridge hashes the transaction bytes and exposes the result through `transactionHash()` during the call. A mismatch between the two indexes is refused.
-- **A failed release is final (decided 2026-10-27; this replaces the fallback address of 2026-10-24).** The message carries no fallback address. On delivery the mediator tries the recipient once. If the transfer fails, it emits `ReleaseFailed` and stops. The message stays delivered. The handlers have the OmniBridge signatures only (`handleNativeTokens`, `handleNativeTokensAndCall`, `handleBridgedTokens`, `handleBridgedTokensAndCall`, `deployAndHandleBridgedTokens` and `deployAndHandleBridgedTokensAndCall`), and the payload is the OmniBridge payload byte for byte. `relayTokens`, `relayTokensAndCall` and `onTokenTransfer` keep their signatures.
+- **A failed release is final (decided 2026-10-27; this replaces the fallback address of 2026-10-24).** The message carries no fallback address. On delivery the mediator tries the recipient once. If the transfer fails, it emits `ReleaseFailed` and stops. The message stays delivered. The handlers have the OmniBridge signatures only (`handleNativeTokens`, `handleNativeTokensAndCall`, `handleBridgedTokens`, `handleBridgedTokensAndCall`, `deployAndHandleBridgedTokens` and `deployAndHandleBridgedTokensAndCall`), and the payload is the OmniBridge payload byte for byte. `relayTokens`, `relayTokensAndCall` and `onTokenTransfer` keep their signatures. *(Superseded on 2026-12-11 for a refused native payment: see "Refusals and parked entries (decision 2026-12-11)" at the end of this file.)*
 - **The bridge has no executor entry point and no executor fee.** Anyone may call `executeMessage(MessageProof)`. Executors set their own fees on top of the bridge's optional fee switch, with their own router that records the runner and starting gas, executes the message, and takes its fee in `onTokenBridged` from a `FeeDirector` in the payload. This repository ships such a router as an optional helper that reads the `FeeDirector` delivery terms, but the bridge and the mediator do not depend on it.
 
 ### Gate evidence: confirm, then send (user decision, 2026-10-24)
@@ -1179,7 +1179,7 @@ The build follows the design. This list holds every place where it differs from 
 - **The deploy gas follows the length of the name and symbol (2026-10-27; superseded 2026-11-01, a first message carries no gas number).** The copy stores the name and the symbol, and the factory holds them while it deploys, so the cost grows with their length. Measured: 1,058,000 gas for a short name when each call is its own transaction and 1,153,000 in one test transaction. Each byte of name and symbol together costs 1,142 gas (isolated) to 1,419 gas (one transaction). A fixed limit of 2,000,000 ran out at about 627 bytes, and then every later relay of that token failed. On the source side, the default limit of a first message is the larger of `DEPLOY_GAS_LIMIT` (2,000,000) and `DEPLOY_GAS_BASE` (1,300,000) plus `DEPLOY_GAS_PER_BYTE` (1,600) for each byte of name and symbol. It is above 2,000,000 from 437 bytes. The callback limit comes on top for a first message with a call. A name so long that the limit passes the maximum of the bridge (above 5,437 bytes) is refused at the source with `GasLimitAboveBridgeMaximum`, before any token moves. A test deploys a 5,000-byte name through the real bridge. The sender can still ask for more gas.
 - **Decimals (2026-10-27).** Amounts are integers everywhere. Decimals are metadata that the copy takes when it is created, and nothing else reads them. The source refuses the first relay of a token whose `decimals()` returns more than 255: `TokenReader.DecimalsOutOfRange(token, value)`. The old reader returned 0 for such a value. The destination refuses a deploy message whose decimals are above 255 too: the four `deployAndHandle...` handlers take a `uint8`, so the decoder of the call reverts before the handler runs, no copy is made and the message fails. A mediator of this repository never sends such a message, because the source refuses first. The mediator runs on both chains, so both sides check. **A missing `decimals()` is still read as 0.** The rule is kept: when both selectors fail or return less than one word, the copy has 0 decimals. A holder loses nothing but the display, because the amounts are exact integers.
 - **A recipient may be a contract (2026-10-27, by design).** This is an arbitrary message bus. Contract senders, routers and contract recipients are allowed, and a release to a contract such as Multicall3 works as a release to any account. The payload names the receiver only, so a contract sender need not exist on the other chain. A test shows two messages through Multicall3 with the same payload.
-- **No fallback in the mediator, and no claim records (2026-10-27).** The mediator does not carry a fallback recipient in its message and does not take one in calldata. `relayTokensWithFallback`, `relayTokensWithOptions` and the `RelayOptions` struct are deleted, with the six `...WithFallback` handlers, the `FallbackUsed` event and `ZeroFallback`. A release that the recipient cannot take is final: the mediator emits `ReleaseFailed` and keeps the tokens, and there is no `claim`, no `claimable` mapping and no claim event. The mediator never pays anyone but the recipient. Fallback handling, if wanted, belongs in a router, as an opt-in option and never as a default. "If tokens get stuck, they are stuck for good." **Books of the two chains.** The record of a native token falls by the value of every release, paid or failed, because the other chain burned the copies when it sent the message. The balance of the mediator is at least the record, and the surplus belongs to nobody. **Bridged copies.** A failed release of a copy mints nothing. The mint of `BridgedToken` has no block list and no pause, so it fails only for the zero address, and a sender cannot name that address (`InvalidReceiver`). Only a forged message could reach that case, and the native tokens would then stay locked on the other chain. A test shows it.
+- **No fallback in the mediator, and no claim records (2026-10-27).** The mediator does not carry a fallback recipient in its message and does not take one in calldata. `relayTokensWithFallback`, `relayTokensWithOptions` and the `RelayOptions` struct are deleted, with the six `...WithFallback` handlers, the `FallbackUsed` event and `ZeroFallback`. A release that the recipient cannot take is final: the mediator emits `ReleaseFailed` and keeps the tokens, and there is no `claim`, no `claimable` mapping and no claim event. The mediator never pays anyone but the recipient. Fallback handling, if wanted, belongs in a router, as an opt-in option and never as a default. "If tokens get stuck, they are stuck for good." **Books of the two chains.** The record of a native token falls by the value of every release, paid or failed, because the other chain burned the copies when it sent the message. The balance of the mediator is at least the record, and the surplus belongs to nobody. **Bridged copies.** A failed release of a copy mints nothing. The mint of `BridgedToken` has no block list and no pause, so it fails only for the zero address, and a sender cannot name that address (`InvalidReceiver`). Only a forged message could reach that case, and the native tokens would then stay locked on the other chain. A test shows it. *(Superseded on 2026-12-11 for a refused native payment: see "Refusals and parked entries (decision 2026-12-11)" at the end of this file.)*
 
 **Deploy script and tools**
 - `DeployBridge.s.sol` deploys the stack of each chain with predicted addresses (see "Launch sequence"). The configuration has no token pairs. It gains `wrappedNative` and `deployDeliveryRouter` per chain. When `deployDeliveryRouter` is `true`, the chain also needs `deliveryRouter.rewardAddress` (the one address that receives the tips) and `deliveryRouter.failedDeliveryAddress` (the address that receives what the router cannot deliver; it may equal the reward address). The script refuses a placeholder or the zero address for either, passes them to the constructor, and reads them back (`DeploymentMismatch("deliveryRouter.rewardAddress")` or `DeploymentMismatch("deliveryRouter.failedDeliveryAddress")` on a difference). Each chain also needs `remoteChainName`, the name of the other chain (for example `PulseChain` on the Ethereum side), which the mediator stores for the names of its copies. The script reads it back from the factory.
@@ -1527,3 +1527,66 @@ This section supersedes the gate notes in the 2026-10-20 sections above ("seal d
   `shape`). It can now report plain depths 8 to 31, so the registry can record a disallowed shape: the gate then refuses
   deposits, and `seal()` with empty evidence succeeds.
 - The light-client program accepts depth 7 too, because the genesis validators root branch pins the depth.
+
+
+## Refusals and parked entries (decision 2026-12-11)
+
+**The owner's words.** "why shouldn't we just fail out if the token transfer fails", and, after the plan below, "go".
+
+**What this supersedes.** The decision of 2026-10-27 that a refused native release is final and emits `ReleaseFailed` no longer holds for a native token. The message bridge marks a message delivered only when its handler succeeds, so a release that reverts stays undelivered, and nothing is lost by a revert. The lines marked superseded above (807, 811, 877, 932, 1054, 1182) say the old rule. `ReleaseFailed` now means one thing only: the mint of a bridged copy was refused, which happens only for the zero address.
+
+**The rules.**
+
+1. A direct release (a delivery) that the token refuses reverts with `ReleaseRefused(token, recipient, value)`, where `value` is the part paid now. This includes a release whose rest would queue: the whole delivery reverts. The message stays undelivered, so the other chain can run it again when the refusal ends. Nothing is counted against the bound, nothing is queued, and the record does not change, because the transaction reverts.
+2. A queue payout (`releaseQueued`) that the token refuses parks its entry. The entry keeps its index and everything it owes, it leaves the line, `ReleaseParked` is emitted, and the line goes on with the next entry in the same call. `releaseParked(token, index)` retries a parked entry; anyone may call it, and it pays only the recipient. An entry with a call moves its whole value and calls `onTokenBridged` with the gas of its callback, as before. If the token still refuses, the retry reverts with `ReleaseRefused` and the entry stays parked.
+3. Gas is unchanged. A token that uses the gas it got reads as a lack of gas and reverts (`ReleaseOutOfGas`), so a parked entry never comes from a lack of gas. The writes after a refusal (the parked entry, the totals, the event) are a few storage words, within `TRANSFER_GAS_RESERVE_AMOUNT`. That figure is an estimate from the writes, not a measurement; the gas tests of the hostile token cover the path.
+4. Bridged copies keep their current behavior. A copy has no deny list. Its mint fails only for the zero address, which a sender cannot name, so a refused mint ends its release with `ReleaseFailed`, mints nothing, and drops the rest of a queued entry, as before.
+5. No admin, owner, or fallback payee is added. The mediator pays nobody but the recipient.
+
+**Bound safety.** The forgery bound (`docs/decisions/2026-11-25-forgery-bound-design.md`) limits what a window may pay. The rule that keeps the bound with parked entries:
+
+- Each unit of value is counted against a window's allowance once, before it is paid, and a counted unit is paid at most once.
+- A plain entry refused at payout gives back the allowance it counted, because nothing left the mediator. It is parked with its whole value uncounted. A retry counts it again, against the window of the retry, so a parked plain entry never pays more than the window that pays it allows.
+- An entry with a call keeps the count it reached. Its value moves whole once complete, so a count from an earlier window stays spent and is never counted again.
+- The new-release check (`_admit`) subtracts the parked total as well as the queued total, so a new release cannot take value that a parked entry owes.
+
+The test `testFuzz_native_aParkedValueNeverPaysAboveTheBound` runs random sequences of windows, payouts, retries, and freezes, and asserts that the recipients together never receive more than the allowance of the windows that have passed.
+
+**The books.** `mediatorBalance(token)` is what the mediator still owes for a native token. It falls only when tokens leave the mediator, so a refusal never lowers it: a refused direct release reverts, and a parked entry is still owed to its recipient. Queued and parked entries are part of it: `queuedTotal` and `parkedTotal` say what each owes. The invariant, checked after every step of the tests, is:
+
+    balance of the mediator >= mediatorBalance >= queuedTotal + parkedTotal
+
+A token that arrives by a plain transfer is in no record and belongs to nobody, as before. A native token no longer has any stuck value: a refusal never leaves tokens owed to nobody.
+
+**Interface changes (for the indexer, the runner, the web app, the terminal, and the deploy scripts).** Nothing below is done yet; this is phase 1.
+
+- New error `ReleaseRefused(address token, address recipient, uint256 value)`. A delivery that reverts with it is not final. The runner must retry it, and the indexer must show it as waiting, not failed.
+- New error `NotParked(address token, uint256 index)`.
+- New event `ReleaseParked(address indexed token, address indexed recipient, uint256 value, bytes32 indexed messageId, uint256 queueIndex)`.
+- New function `releaseParked(address token, uint256 index)`, a write that anyone may call. The web app and the terminal need a retry action for parked entries.
+- New view `parkedReleaseAt(address token, uint256 index)`, returning the same six fields as `queuedReleaseAt`, and all zero when the entry is not parked.
+- New view `parkedTotal(address token)`.
+- Changed view: `queuedReleaseAt` returns all zero for a parked entry (use `parkedReleaseAt`).
+- `ReleaseFailed` is emitted only for a bridged copy now. Its signature does not change.
+- The `QueuedRelease` storage layout changed (a `parked` flag, and `parkedTotal` in each token's bound). Storage is not in the application binary interface, but the mediator is redeployed, so the indexer and the deploy scripts must read the new deployment.
+- Deploy scripts (`script/hardened/LinkedCode.sol`, `script/hardened/DeployBridge.s.sol`, `script/hardened/RedeployLayers.s.sol`) link `MediatorPayloads`. The library changed, so the link and the deployment addresses in `script/testnet/*.json` change at the next redeploy.
+
+**Sizes.** The deployed `TokenMediator` is 9,523 bytes (it was 9,152), under the limit of 24,576. The `MediatorPayloads` library is 10,182 bytes after the change; its size before was not measured in this pass.
+
+**Tests.** The mediator test files pass: `TokenMediator.t.sol` (45), `TokenMediatorBound.t.sol` (58, including six new tests and one fuzz test), `TokenMediatorHostileGas.t.sol` (5), `TokenMediatorPause.t.sol` (5), `TokenMediatorGaps.t.sol` (9), `TokenMediatorStarvation.t.sol` (6), `TokenMediatorInvariant.t.sol` (2), the `DeliveryRouter*` files, `MediatorRouterInvariant.t.sol` (3), `ForgeryBoundInvariant.t.sol` (1), `RealBridgeInvariant.t.sol` (2), and `RouterAttacks.t.sol` (12). The full suite was not run in this pass.
+
+**Tests changed, and why.** Each test below asserted the 2026-10-27 finality. Each now asserts the rule above:
+
+- `TokenMediator.t.sol`: a refused recipient reverts and waits (was: final `ReleaseFailed`).
+- `TokenMediatorHostileGas.t.sol`: blocked and always-reverting tokens revert and wait; the unblocked message is paid on redelivery (was: final).
+- `TokenMediatorPause.t.sol`: paused token and contract recipient revert until allowed (was: final).
+- `TokenMediatorGaps.t.sol`: a token that returns false reverts; a nested relay reverts with the delivery (was: final).
+- `TokenMediatorBound.t.sol`: a queued refusal parks (was: ended); a refused direct release reverts with nothing counted (was: final).
+- `TokenMediatorInvariant.t.sol` and `RouterHandler.sol`: a refused delivery is recorded as refused, and the message returns to the pending set (the handler had marked it delivered first).
+- `MediatorRouterInvariant.t.sol`: the freeze case now asserts a refusal and a redelivery after unfreezing.
+
+**Not done.**
+
+- The full `forge test` run (see the note above).
+- Stale comments in the headers of `TokenMediatorHostileGas.t.sol`, `TokenMediatorGaps.t.sol`, and `TokenMediatorPause.t.sol` still say "final" in prose.
+- The off-chain changes listed above (phase 2).
