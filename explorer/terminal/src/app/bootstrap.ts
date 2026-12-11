@@ -71,13 +71,37 @@ export interface BootstrapResult {
   readonly initialSigner: Signer | null
 }
 
+/** Reads the connection settings that the user saved, given the Prover setup services and the pair. */
+type SettingsLoader = (proverSetup: ProverSetupServices, pair: PairConfig) => Promise<ConnectionSettings>
+
 /**
- * Builds the services from the environment, without opening the signer. The read-only commands use it, so they never reach
- * the secret store or a private key.
+ * Builds the services from the environment, for the read-only commands. It never opens the secret store and never opens the
+ * signer, so it never prompts for a keychain or reads a private key. The URLs the user saved in the Connections view do not
+ * apply here: the environment and the deployment file decide them.
  *
  * @throws Error when the deployment file cannot be read, or when a setting is malformed.
  */
 export async function buildReadOnlyServices(machine: BootstrapMachine): Promise<Omit<BootstrapResult, 'initialSigner'>> {
+  return assembleServices(machine, async () => EMPTY_CONNECTION_SETTINGS)
+}
+
+/**
+ * Builds the services and opens the signer that the environment names (a private key or its file), for the dashboard.
+ *
+ * @throws Error when the deployment file cannot be read, or when a setting is malformed.
+ */
+export async function buildServices(machine: BootstrapMachine): Promise<BootstrapResult> {
+  const { services } = await assembleServices(machine, startupSettings)
+  return { services, initialSigner: await startupSigner(services.signing) }
+}
+
+/**
+ * Reads the environment and the deployment file and builds the services. The user's settings come from `loadSettings`.
+ *
+ * @param machine The part of the machine that startup touches.
+ * @param loadSettings Reads the connection settings that the user saved. Only the live mode calls it.
+ */
+async function assembleServices(machine: BootstrapMachine, loadSettings: SettingsLoader): Promise<Omit<BootstrapResult, 'initialSigner'>> {
   const { environment } = machine
   const signing = createDefaultSigningServices(environment)
   const useFixture = environment.EXPLORER_DATA === 'fixture'
@@ -85,7 +109,7 @@ export async function buildReadOnlyServices(machine: BootstrapMachine): Promise<
   const deployment = useFixture ? null : await readDeployment(machine, pairId)
   const pair = useFixture ? FIXTURE_PAIR : buildPairConfig(pairId, deployment)
   const proverSetup = machine.proverSetup ?? createDefaultProverSetupServices(environment, machine.platform === undefined ? {} : { platform: machine.platform })
-  const connection = useFixture ? null : createLiveConnection({ pairId, pair, deployment, environment, user: await startupSettings(proverSetup, pair) })
+  const connection = useFixture ? null : createLiveConnection({ pairId, pair, deployment, environment, user: await loadSettings(proverSetup, pair) })
   return {
     services: {
       pair,
@@ -101,16 +125,6 @@ export async function buildReadOnlyServices(machine: BootstrapMachine): Promise<
       forkSchedules: createForkScheduleStore(fileForkScheduleText(forkScheduleDirectory(environment))),
     },
   }
-}
-
-/**
- * Builds the services and opens the signer that the environment names (a private key or its file), for the dashboard.
- *
- * @throws Error when the deployment file cannot be read, or when a setting is malformed.
- */
-export async function buildServices(machine: BootstrapMachine): Promise<BootstrapResult> {
-  const { services } = await buildReadOnlyServices(machine)
-  return { services, initialSigner: await startupSigner(services.signing) }
 }
 
 /** The finality variables of the environment, which `loadPair` reads. No URL goes to `loadPair`. */

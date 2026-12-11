@@ -34,15 +34,15 @@ async function runDashboard(): Promise<void> {
  * unreadable view exits with code 1 and a message on standard error.
  */
 async function runPlan(request: { readonly symbol: string; readonly amount: string; readonly destination: string }): Promise<void> {
-  const [{ readFile }, { buildReadOnlyServices }] = await Promise.all([import('node:fs/promises'), import('./app/bootstrap')])
-  const { services } = await buildReadOnlyServices({
-    environment: process.env,
-    workingDirectory: process.cwd(),
-    readTextFile: (path) => readFile(path, 'utf8'),
-    now: () => Math.floor(Date.now() / 1000),
-  })
-  const tokens = await services.dataSource.listTokens(services.pair.id)
   try {
+    const [{ readFile }, { buildReadOnlyServices }] = await Promise.all([import('node:fs/promises'), import('./app/bootstrap')])
+    const { services } = await buildReadOnlyServices({
+      environment: process.env,
+      workingDirectory: process.cwd(),
+      readTextFile: (path) => readFile(path, 'utf8'),
+      now: () => Math.floor(Date.now() / 1000),
+    })
+    const tokens = await services.dataSource.listTokens(services.pair.id)
     const lines = await runPlanCommand(request, {
       pair: services.pair,
       tokens,
