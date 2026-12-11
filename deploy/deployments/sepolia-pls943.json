@@ -181,10 +181,10 @@
         }
       },
       {
-        "name": "MediatorPayloads",
+        "name": "MediatorPayloads (retired 2026-12-11)",
         "address": "0x8cd25783C210eD83168d00d71ee3e1f821252293",
         "role": "Library that encodes and decodes the token messages that the mediator sends across the bridge.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads",
         "source_commit": "03980a97",
         "deployed_on": "2026-12-08",
@@ -195,10 +195,10 @@
         }
       },
       {
-        "name": "TokenFactory",
+        "name": "TokenFactory (retired 2026-12-11)",
         "address": "0xfDf9E0FdA8cf26540177D2878cc612715E407FEF",
         "role": "Creates the bridged copy of a token the first time that token is sent here.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/TokenFactory.sol:TokenFactory",
         "source_commit": "03980a97",
         "deployed_on": "2026-12-08",
@@ -209,13 +209,13 @@
         }
       },
       {
-        "name": "TokenMediator",
+        "name": "TokenMediator (retired 2026-12-11)",
         "address": "0x876C4444324e4e472De3099e1AA9B7334a62c7dE",
         "role": "Moves tokens through the bridge: it locks a native token here and mints a bridged copy on the other chain, or burns a copy and unlocks the native token.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/TokenMediator.sol:TokenMediator",
         "libraries": [
-          "MediatorPayloads"
+          "MediatorPayloads (retired 2026-12-11)"
         ],
         "source_commit": "03980a97",
         "deployed_on": "2026-12-08",
@@ -226,10 +226,10 @@
         }
       },
       {
-        "name": "DeliveryRouter",
+        "name": "DeliveryRouter (retired 2026-12-11)",
         "address": "0x50a90def0390B102573191d293a8848C49f97ac0",
         "role": "Optional entry point for delivery: it wraps the native coin, delivers the message, pays a voluntary tip, unwraps, and has its RouterCaller make the follow-up call.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/DeliveryRouter.sol:DeliveryRouter",
         "source_commit": "03980a97",
         "deployed_on": "2026-12-08",
@@ -240,10 +240,10 @@
         }
       },
       {
-        "name": "RouterCaller",
+        "name": "RouterCaller (retired 2026-12-11)",
         "address": "0x2BFA10FEb594dd2f6Ff0E7FcA960e1c0bd1CBD3b",
         "role": "Makes the follow-up call of a delivery for the router above, which created it and is the only account that may use it. It holds nothing, so the call cannot reach tokens that sit in the router.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/RouterCaller.sol:RouterCaller",
         "created_by": "factory",
         "source_commit": "03980a97",
@@ -253,6 +253,95 @@
           "etherscan": false,
           "sourcify": true
         }
+      },
+      {
+        "name": "MediatorPayloads",
+        "address": "0x630F785A0b728F1dD6F048F6ff674b559E126352",
+        "role": "Library that encodes and decodes the token messages that the mediator sends across the bridge.",
+        "group": "live",
+        "source": "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "QueuedPayouts",
+        "address": "0xecBC344E467594bbc5c4b94331Dd99a69606bEDb",
+        "role": "Library that holds the queue payouts of the mediator and the refusals that are parked, so each one keeps its place in the queue.",
+        "group": "live",
+        "source": "src/hardened/mediator/QueuedPayouts.sol:QueuedPayouts",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "TokenFactory",
+        "address": "0x500d11e205b3b12c1Deaf2e86974bf7f3C106E33",
+        "role": "Creates the bridged copy of a token the first time that token is sent here.",
+        "group": "live",
+        "source": "src/hardened/mediator/TokenFactory.sol:TokenFactory",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "TokenMediator",
+        "address": "0x22E2145B1e0C2C7EB1748413A101db008C25b403",
+        "role": "Moves tokens through the bridge: it locks a native token here and mints a bridged copy on the other chain, or burns a copy and unlocks the native token.",
+        "group": "live",
+        "source": "src/hardened/mediator/TokenMediator.sol:TokenMediator",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        },
+        "libraries": [
+          "MediatorPayloads",
+          "QueuedPayouts"
+        ]
+      },
+      {
+        "name": "DeliveryRouter",
+        "address": "0xF268EeE7592654f203069155e8172B1A1a3ff74D",
+        "role": "Optional entry point for delivery: it wraps the native coin, delivers the message, pays a voluntary tip, unwraps, and has its RouterCaller make the follow-up call.",
+        "group": "live",
+        "source": "src/hardened/mediator/DeliveryRouter.sol:DeliveryRouter",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        }
+      },
+      {
+        "name": "RouterCaller",
+        "address": "0x87AC541d99777477de7450B046ffc8847cF124d8",
+        "role": "Makes the follow-up call of a delivery for the router above, which created it and is the only account that may use it. It holds nothing, so the call cannot reach tokens that sit in the router.",
+        "group": "live",
+        "source": "src/hardened/mediator/RouterCaller.sol:RouterCaller",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": true,
+          "etherscan": false,
+          "sourcify": true
+        },
+        "created_by": "factory"
       },
       {
         "name": "TestToken tUSD",
@@ -640,21 +729,21 @@
         }
       }
     ],
-    "delivery_router": "0x50a90def0390B102573191d293a8848C49f97ac0",
+    "delivery_router": "0xF268EeE7592654f203069155e8172B1A1a3ff74D",
     "delivery_routers": [
-      "0xaf99a9f099b9afacda5913bad670163aaaa0fc39"
+      "0x50a90def0390b102573191d293a8848c49f97ac0"
     ],
     "gate": "0x85fbe4c5f7992fbd97a8e4dafc821fad3b0d20f3",
     "light_client": "0x64ddc23ff43ea0cd2ce9a13ef6681ee651e76e4e",
     "light_client_start_block": 12020692,
-    "mediator": "0x876C4444324e4e472De3099e1AA9B7334a62c7dE",
+    "mediator": "0x22E2145B1e0C2C7EB1748413A101db008C25b403",
     "mediator_bound": {
       "share_bps": 1000,
       "window_seconds": 86400
     },
-    "start_block": 12296059,
-    "token_factory": "0xfDf9E0FdA8cf26540177D2878cc612715E407FEF",
-    "verification_checked": "2026-12-08",
+    "start_block": 12316932,
+    "token_factory": "0x500d11e205b3b12c1Deaf2e86974bf7f3C106E33",
+    "verification_checked": "2026-12-11",
     "wrapped_native": "0x7b79995e5f793a07bc00c21412e50ecae098e7f9"
   },
   "chain_b": {
@@ -867,10 +956,10 @@
         }
       },
       {
-        "name": "MediatorPayloads",
+        "name": "MediatorPayloads (retired 2026-12-11)",
         "address": "0x8cd25783C210eD83168d00d71ee3e1f821252293",
         "role": "Library that encodes and decodes the token messages that the mediator sends across the bridge.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads",
         "source_commit": "03980a97",
         "deployed_on": "2026-12-08",
@@ -881,10 +970,10 @@
         }
       },
       {
-        "name": "TokenFactory",
+        "name": "TokenFactory (retired 2026-12-11)",
         "address": "0xfDf9E0FdA8cf26540177D2878cc612715E407FEF",
         "role": "Creates the bridged copy of a token the first time that token is sent here.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/TokenFactory.sol:TokenFactory",
         "source_commit": "03980a97",
         "deployed_on": "2026-12-08",
@@ -895,13 +984,13 @@
         }
       },
       {
-        "name": "TokenMediator",
+        "name": "TokenMediator (retired 2026-12-11)",
         "address": "0x876C4444324e4e472De3099e1AA9B7334a62c7dE",
         "role": "Moves tokens through the bridge: it locks a native token here and mints a bridged copy on the other chain, or burns a copy and unlocks the native token.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/TokenMediator.sol:TokenMediator",
         "libraries": [
-          "MediatorPayloads"
+          "MediatorPayloads (retired 2026-12-11)"
         ],
         "source_commit": "03980a97",
         "deployed_on": "2026-12-08",
@@ -912,10 +1001,10 @@
         }
       },
       {
-        "name": "DeliveryRouter",
+        "name": "DeliveryRouter (retired 2026-12-11)",
         "address": "0x50a90def0390B102573191d293a8848C49f97ac0",
         "role": "Optional entry point for delivery: it wraps the native coin, delivers the message, pays a voluntary tip, unwraps, and has its RouterCaller make the follow-up call.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/DeliveryRouter.sol:DeliveryRouter",
         "source_commit": "03980a97",
         "deployed_on": "2026-12-08",
@@ -926,10 +1015,10 @@
         }
       },
       {
-        "name": "RouterCaller",
+        "name": "RouterCaller (retired 2026-12-11)",
         "address": "0x2BFA10FEb594dd2f6Ff0E7FcA960e1c0bd1CBD3b",
         "role": "Makes the follow-up call of a delivery for the router above, which created it and is the only account that may use it. It holds nothing, so the call cannot reach tokens that sit in the router.",
-        "group": "live",
+        "group": "retired",
         "source": "src/hardened/mediator/RouterCaller.sol:RouterCaller",
         "created_by": "factory",
         "source_commit": "03980a97",
@@ -939,6 +1028,95 @@
           "etherscan": "unsupported",
           "sourcify": "unsupported"
         }
+      },
+      {
+        "name": "MediatorPayloads",
+        "address": "0x630F785A0b728F1dD6F048F6ff674b559E126352",
+        "role": "Library that encodes and decodes the token messages that the mediator sends across the bridge.",
+        "group": "live",
+        "source": "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "QueuedPayouts",
+        "address": "0xecBC344E467594bbc5c4b94331Dd99a69606bEDb",
+        "role": "Library that holds the queue payouts of the mediator and the refusals that are parked, so each one keeps its place in the queue.",
+        "group": "live",
+        "source": "src/hardened/mediator/QueuedPayouts.sol:QueuedPayouts",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "TokenFactory",
+        "address": "0x500d11e205b3b12c1Deaf2e86974bf7f3C106E33",
+        "role": "Creates the bridged copy of a token the first time that token is sent here.",
+        "group": "live",
+        "source": "src/hardened/mediator/TokenFactory.sol:TokenFactory",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "TokenMediator",
+        "address": "0x22E2145B1e0C2C7EB1748413A101db008C25b403",
+        "role": "Moves tokens through the bridge: it locks a native token here and mints a bridged copy on the other chain, or burns a copy and unlocks the native token.",
+        "group": "live",
+        "source": "src/hardened/mediator/TokenMediator.sol:TokenMediator",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        },
+        "libraries": [
+          "MediatorPayloads",
+          "QueuedPayouts"
+        ]
+      },
+      {
+        "name": "DeliveryRouter",
+        "address": "0xF268EeE7592654f203069155e8172B1A1a3ff74D",
+        "role": "Optional entry point for delivery: it wraps the native coin, delivers the message, pays a voluntary tip, unwraps, and has its RouterCaller make the follow-up call.",
+        "group": "live",
+        "source": "src/hardened/mediator/DeliveryRouter.sol:DeliveryRouter",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        }
+      },
+      {
+        "name": "RouterCaller",
+        "address": "0x87AC541d99777477de7450B046ffc8847cF124d8",
+        "role": "Makes the follow-up call of a delivery for the router above, which created it and is the only account that may use it. It holds nothing, so the call cannot reach tokens that sit in the router.",
+        "group": "live",
+        "source": "src/hardened/mediator/RouterCaller.sol:RouterCaller",
+        "source_commit": "37db7e7d698079b1d04b382bad33a742428dae0a",
+        "deployed_on": "2026-12-11",
+        "verified": {
+          "blockscout": false,
+          "etherscan": "unsupported",
+          "sourcify": "unsupported"
+        },
+        "created_by": "factory"
       },
       {
         "name": "TestToken tUSD",
@@ -1326,22 +1504,22 @@
         }
       }
     ],
-    "delivery_router": "0x50a90def0390B102573191d293a8848C49f97ac0",
+    "delivery_router": "0xF268EeE7592654f203069155e8172B1A1a3ff74D",
     "delivery_routers": [
-      "0xaf99a9f099b9afacda5913bad670163aaaa0fc39"
+      "0x50a90def0390b102573191d293a8848c49f97ac0"
     ],
     "fork_registry": "0x0f094a965f280599b41f57a5182955f4afad063f",
     "gate": "0x85fbe4c5f7992fbd97a8e4dafc821fad3b0d20f3",
     "light_client": "0x1dbbcc0bc25de5f6ae122fb0009b3ee4931fd958",
     "light_client_start_block": 25767015,
-    "mediator": "0x876C4444324e4e472De3099e1AA9B7334a62c7dE",
+    "mediator": "0x22E2145B1e0C2C7EB1748413A101db008C25b403",
     "mediator_bound": {
       "share_bps": 1000,
       "window_seconds": 86400
     },
-    "start_block": 26099865,
-    "token_factory": "0xfDf9E0FdA8cf26540177D2878cc612715E407FEF",
-    "verification_checked": "2026-12-08",
+    "start_block": 26125668,
+    "token_factory": "0x500d11e205b3b12c1Deaf2e86974bf7f3C106E33",
+    "verification_checked": "2026-12-11",
     "wrapped_native": "0x70499adebb11efd915e3b69e700c331778628707"
   }
 }
