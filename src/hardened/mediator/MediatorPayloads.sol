@@ -8,6 +8,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {ExactGasCall} from "./ExactGasCall.sol";
 import {IERC20Receiver} from "./IERC20Receiver.sol";
 import {IAMB} from "../IAMB.sol";
+import {BoundScheduleLib} from "./BoundScheduleLib.sol";
 
 /// @dev The name and the symbol rule of a bridged copy, one copy for this library and the public constants of
 /// `TokenMediator` (`NAME_CONNECTOR`, `SYMBOL_PREFIX`).
@@ -82,7 +83,8 @@ interface IMediatorHandlers {
 /// @title MediatorPayloads
 /// @notice The messages that `TokenMediator` sends to the mediator on the other chain, the reading of the ERC-677
 /// data of a transfer (an internal function, compiled into the mediator), and the receiving side under the forgery
-/// bound: the admission of a release, the queue and every payout (`deliverRelease`, `payQueue`). It reads the name, the
+/// bound: the admission of a release and its direct payout (`deliverRelease`). The queue and its parked entries are in
+/// `QueuedPayouts`. It reads the name, the
 /// symbol and the decimals of a native token for its first message (`TokenReader`).
 /// @dev An external library, linked into `TokenMediator`, so that the creation of the mediator stays under the
 /// per-transaction gas cap of EIP-7825 (16,777,216). It has no owner and no storage, and its address is fixed in the
@@ -374,43 +376,6 @@ library MediatorPayloads {
         emit ReleaseFailed(bound.token, request.recipient, value, request.messageId);
     }
 
-    /// @notice Pays the queue of a token from the allowance of the current window, head first, for at most
-    /// `maxEntries` entries (`TokenMediator.releaseQueued`). It stops at an entry that the window cannot complete. A
-    /// native payment that the recipient refuses parks its entry (`ReleaseParked`), gives back the allowance it counted,
-    /// and the line goes on with the next entry in the same call. A parked entry keeps its slot but no longer holds the
-    /// line: a new release may take the window allowance ahead of it, and nothing gives it priority (owner's decision of
-    /// 2026-12-11), so a recipient that stays refused never blocks the others. While a token is paused every payout is
-    /// refused, so this call parks each entry it reaches.
-    /// @dev Runs with DELEGATECALL in the storage of the mediator, under the release guard of the mediator.
-    function payQueue(
-        mapping(address => TokenBound) storage bounds,
-        mapping(address => NativeRecord) storage native,
-        Bound memory bound,
-        uint256 maxEntries
-    ) external {
-        TokenBound storage b = bounds[bound.token];
-        for (uint256 i = 0; i < maxEntries; i++) {
-            if (b.head == b.tail) break;
-            if (!_payEntry(b, native, bound, b.head)) break;
-        }
-    }
-
-    /// @notice Pays a parked release again (`TokenMediator.releaseParked`). A parked plain entry holds no allowance: the
-    /// window of this call counts its whole uncounted value, so the payment is at most what that window allows. An
-    /// entry with a call keeps the count it reached and moves its whole value once nothing is left uncounted. A refusal
-    /// reverts with `ReleaseRefused`, and the entry stays parked.
-    /// @dev Runs with DELEGATECALL in the storage of the mediator, under the release guard of the mediator.
-    function releaseParked(
-        mapping(address => TokenBound) storage bounds,
-        mapping(address => NativeRecord) storage native,
-        Bound memory bound,
-        uint256 index
-    ) external {
-        TokenBound storage b = bounds[bound.token];
-        if (!b.queue[index].parked) revert NotParked(bound.token, index);
-        _payEntry(b, native, bound, index);
-    }
-
     /// @dev Checks the record of a native token, opens the window when it is new, and decides what the mediator pays
     /// now. What the window does not allow goes to the end of the queue. A release behind a queue waits whole (no
     /// overtaking). A plain release pays the part within the allowance now; a release with a call pays now only when all
@@ -454,76 +419,12 @@ library MediatorPayloads {
         emit ReleaseQueued(bound.token, release.recipient, owed, release.messageId, index);
     }
 
-    /// @dev Counts the allowance of the current window against the entry at `index` and pays what the count allows.
-    /// Returns true when the entry left the line (paid whole, or parked after a refusal), so the next entry may follow.
-    /// A refusal of a native entry that is not parked yet parks it. A refusal of a parked entry reverts. A refused copy
-    /// ends its entry with `ReleaseFailed`, as a refused mint always did.
-    function _payEntry(
-        TokenBound storage b,
-        mapping(address => NativeRecord) storage native,
-        Bound memory bound,
-        uint256 index
-    ) private returns (bool complete) {
-        QueuedRelease storage entry = b.queue[index];
-        uint256 counted = _count(b, native, bound, entry.remaining);
-        entry.remaining -= counted;
-        complete = entry.remaining == 0;
-        uint256 payNow = entry.withCall ? (complete ? entry.value : 0) : counted;
-        if (payNow != 0 && !_pay(native, bound, _releaseOf(entry, payNow))) {
-            if (entry.parked) revert ReleaseRefused(bound.token, entry.recipient, payNow);
-            _refuseHead(b, bound, counted, index);
-            return true;
-        }
-        if (counted != 0) {
-            emit QueuedReleasePaid(bound.token, entry.recipient, counted, entry.messageId, entry.remaining);
-        }
-        if (payNow == 0) return false;
-        bool parked = entry.parked;
-        if (parked) b.parkedTotal -= payNow;
-        else b.queuedTotal -= payNow;
-        entry.value -= payNow;
-        if (!complete) return false;
-        delete b.queue[index];
-        if (!parked) b.head = uint64(index) + 1;
-        return true;
-    }
-
-    /// @dev A refused payment at the head of a queue. A native entry is parked: it keeps everything it owes and leaves the
-    /// line. A plain entry gives back the allowance it counted (nothing left the mediator), so it waits uncounted, and the
-    /// next entry may use that allowance in the same call. An entry with a call keeps its count (its value moves whole
-    /// once complete, so the count of an earlier window stays spent). A bridged copy's entry ends with `ReleaseFailed`.
-    /// The writes here stay within `TRANSFER_GAS_RESERVE_AMOUNT`, so a refusal always leaves the gas to park.
-    function _refuseHead(TokenBound storage b, Bound memory bound, uint256 counted, uint256 index) private {
-        QueuedRelease storage entry = b.queue[index];
-        uint256 owed = entry.value;
-        address recipient = entry.recipient;
-        bytes32 messageId = entry.messageId;
-        if (bound.bridged) {
-            _leaveHead(b);
-            emit ReleaseFailed(bound.token, recipient, owed, messageId);
-            return;
-        }
-        if (!entry.withCall) {
-            b.allowanceLeft += counted;
-            entry.remaining = owed;
-        }
-        entry.parked = true;
-        _leaveHead(b);
-        b.parkedTotal += owed;
-        emit ReleaseParked(bound.token, recipient, owed, messageId, index);
-    }
-
     /// @dev Moves the head past its entry. The entry's value leaves the queued total; the entry keeps its slot, and an
     /// index below the head is never read for a payout.
-    function _leaveHead(TokenBound storage b) private {
+    function _leaveHead(TokenBound storage b) internal {
         uint64 head = b.head;
         b.queuedTotal -= b.queue[head].value;
         b.head = head + 1;
-    }
-
-    /// @dev The payment of `payNow` from a queued entry, as a release.
-    function _releaseOf(QueuedRelease storage entry, uint256 payNow) private view returns (Release memory) {
-        return Release(entry.recipient, payNow, entry.messageId, entry.withCall, entry.callbackGas, entry.data);
     }
 
     /// @dev Pays a release and calls the account that received the tokens, when the release asks for a call. Returns
@@ -531,7 +432,7 @@ library MediatorPayloads {
     /// release). The record of a native token falls only by what is paid, so a refusal leaves it as it was. Only a
     /// contract is called back. It reverts on a lack of gas, so an executor cannot turn a lack of gas into a refusal.
     function _pay(mapping(address => NativeRecord) storage native, Bound memory bound, Release memory request)
-        private
+        internal
         returns (bool paid)
     {
         address token = bound.token;
@@ -647,6 +548,20 @@ library MediatorPayloads {
         }
     }
 
+    /// @notice Records the first relay of a token on this mediator (`BoundScheduleLib.markFirstRelay`), for `TokenMediator`.
+    function markFirstRelay(TokenBound storage record) external {
+        BoundScheduleLib.markFirstRelay(record);
+    }
+
+    /// @notice The share in force for a token of this age (`BoundScheduleLib.shareBps`), for `TokenMediator`.
+    function shareBpsOf(TokenBound storage record, uint256 windowSeconds, uint256 floorBps)
+        external
+        view
+        returns (uint256)
+    {
+        return BoundScheduleLib.shareBps(record, windowSeconds, floorBps);
+    }
+
     /// @notice What the current window may still release for a token, as `admit` would see it now. A bridged copy
     /// with no supply returns the largest number: its window opens with the value of the release that opens it.
     function allowanceRemaining(
@@ -682,7 +597,7 @@ library MediatorPayloads {
         mapping(address => NativeRecord) storage native,
         Bound memory bound,
         uint256 wanted
-    ) private returns (uint256 counted) {
+    ) internal returns (uint256 counted) {
         uint256 left = _openWindow(b, native, bound, wanted);
         counted = left < wanted ? left : wanted;
         b.allowanceLeft = left - counted;

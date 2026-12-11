@@ -7,8 +7,8 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {IAMB} from "../IAMB.sol";
 import {ITokenMediator} from "./ITokenMediator.sol";
 import {IBurnableMintableERC677Token} from "./IBurnableMintableERC677Token.sol";
+import {QueuedPayouts} from "./QueuedPayouts.sol";
 import {TokenFactory} from "./TokenFactory.sol";
-import {BoundScheduleLib} from "./BoundScheduleLib.sol";
 import {
     UNCAPPED_SHARE_BPS,
     MediatorPayloads,
@@ -455,8 +455,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @param maxEntries The most entries that this call pays.
     function releaseQueued(address token, uint256 maxEntries) external {
         _enterRelease();
-        Side side = nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged;
-        MediatorPayloads.payQueue(_bound, _native, _boundOf(token, side), maxEntries);
+        QueuedPayouts.payQueue(_bound, _native, _queueBoundOf(token), maxEntries);
         _releaseState = NOT_RELEASING;
     }
 
@@ -469,8 +468,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// @param index The index of the parked entry (the index of its `ReleaseQueued` or `ReleaseParked`).
     function releaseParked(address token, uint256 index) external {
         _enterRelease();
-        Side side = nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged;
-        MediatorPayloads.releaseParked(_bound, _native, _boundOf(token, side), index);
+        QueuedPayouts.releaseParked(_bound, _native, _queueBoundOf(token), index);
         _releaseState = NOT_RELEASING;
     }
 
@@ -499,8 +497,7 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
     /// see it. A bridged copy with no supply returns the largest number. A release also queues whole while the queue of
     /// its token is not empty (`queueLength`).
     function allowanceRemaining(address token) external view returns (uint256) {
-        Side side = nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged;
-        return MediatorPayloads.allowanceRemaining(_bound, _native, _boundOf(token, side));
+        return MediatorPayloads.allowanceRemaining(_bound, _native, _queueBoundOf(token));
     }
 
     /// @notice The number of entries in the queue of `token`.
@@ -701,12 +698,17 @@ contract TokenMediator is ITokenMediator, IMediatorHandlers, ReentrancyGuard {
 
     /// @dev The share in force for a token now, from its age (`BoundScheduleLib.shareBps`).
     function _shareOf(address token) private view returns (uint256) {
-        return BoundScheduleLib.shareBps(_bound[token], boundWindowSeconds, boundShareBps);
+        return MediatorPayloads.shareBpsOf(_bound[token], boundWindowSeconds, boundShareBps);
     }
 
     /// @dev Records the first relay of a token on this mediator (`BoundScheduleLib.markFirstRelay`).
     function _markFirstRelay(address token) private {
-        BoundScheduleLib.markFirstRelay(_bound[token]);
+        MediatorPayloads.markFirstRelay(_bound[token]);
+    }
+
+    /// @dev The bound of a token whose queue is paid: a native token has no twin, a bridged copy has one.
+    function _queueBoundOf(address token) private view returns (MediatorPayloads.Bound memory) {
+        return _boundOf(token, nativeTokenAddress[token] == address(0) ? Side.Native : Side.Bridged);
     }
 
     /// @dev The terms of the bound for one token, with the share in force for it now (its age decides, `_shareOf`).
