@@ -4,8 +4,8 @@
  * larger than the window allows in a queue; these reads say how long it waits. They are information only. A mediator that
  * was deployed without the bound has none of these views, and every read then answers null, so the page shows nothing.
  */
-import { erc20Abi, zeroAddress, type Abi, type Address } from "viem";
-import { tokenMediatorAbi } from "@zk-bridge/shared";
+import { erc20Abi, zeroAddress, type Abi, type Address, type Hex } from "viem";
+import { decodeRevert, tokenMediatorAbi } from "@zk-bridge/shared";
 import type { ConnectionRuntime } from "@terminal/data/connection-runtime";
 import type { PairConfig } from "@terminal/model/types";
 
@@ -45,21 +45,69 @@ export type EntryReading = {
   readonly exact: boolean;
 };
 
+/**
+ * One parked entry: a queued part that the token refused when its turn came. It left the line, keeps its place, and stays
+ * owed to its recipient. Anyone may retry it with `releaseParked`.
+ */
+export type ParkedEntryReading = {
+  /** The place of the entry in the queue, which is its index for `releaseParked`. */
+  readonly queueIndex: bigint;
+  readonly recipient: Address;
+  readonly withCall: boolean;
+  /** The whole value of the entry. */
+  readonly value: bigint;
+  /** What the entry still waits for. */
+  readonly remaining: bigint;
+};
+
+/** The parked entries of one token. `complete` is false when the scan stopped before the entries that `total` counts were all found. */
+export type ParkedReading = {
+  /** `parkedTotal`: what the parked entries owe. Zero on a mediator without parked entries (or without the view). */
+  readonly total: bigint;
+  readonly entries: readonly ParkedEntryReading[];
+  readonly complete: boolean;
+};
+
+/**
+ * What a simulated `releaseParked` says. `pays`: the retry would pay now. `refused`: the chain reverted with a named error
+ * (`ReleaseRefused` while the token still refuses). `unreadable`: the chain did not answer, or the revert had no name.
+ */
+export type ParkedRetryCheck = { readonly kind: "pays" } | { readonly kind: "refused"; readonly errorName: string } | { readonly kind: "unreadable" };
+
 /** The reads of the queue surfaces. */
 export type QueuePort = {
   /** The queue of a token, or null when the mediator has no bound (an older deployment) or cannot be read. */
   reading(chainId: number, token: Address): Promise<QueueReading | null>;
   /** The place of one entry of a token's queue, or null when it cannot be read. */
   entry(chainId: number, token: Address, queueIndex: bigint): Promise<EntryReading | null>;
+  /** The parked entries of a token, or null when the chain cannot be read. An older mediator reads as none parked. */
+  parked(chainId: number, token: Address): Promise<ParkedReading | null>;
+  /** Simulates `releaseParked` for one entry, so a page can show the reason before anything is sent. */
+  checkParkedRetry(chainId: number, token: Address, queueIndex: bigint): Promise<ParkedRetryCheck>;
 };
 
 /** The sample page and a page without chain access: nothing is read. */
-export const fixtureQueuePort: QueuePort = { reading: async () => null, entry: async () => null };
+export const fixtureQueuePort: QueuePort = {
+  reading: async () => null,
+  entry: async () => null,
+  parked: async () => null,
+  checkParkedRetry: async () => ({ kind: "unreadable" }),
+};
 
 /** The most entries that are read one by one to add up what stands ahead. A longer queue uses its total. */
 export const MAXIMUM_ENTRIES_READ = 25;
 
+/**
+ * The most places that are scanned for parked entries, counting down from the end of the line. The mediator has no view of
+ * the parked places, so a long history can leave some entries unlisted; `complete` then says so.
+ */
+export const MAXIMUM_PARKED_SCAN = 100;
+
+/** Places read at once while scanning for parked entries. */
+const PARKED_SCAN_CHUNK = 10;
+
 type ContractReader = { readContract(parameters: { abi: Abi; address: Address; functionName: string; args?: readonly unknown[] }): Promise<unknown> };
+type ContractSimulator = { simulateContract(parameters: { abi: Abi; address: Address; functionName: string; args?: readonly unknown[] }): Promise<unknown> };
 
 /**
  * The queue port of a live page.
@@ -78,7 +126,48 @@ export const createQueuePort = (input: { readonly pair: PairConfig; readonly con
   const mediatorCall = (chainId: number, functionName: string, args: readonly unknown[] = []): Promise<unknown> =>
     call(chainId, mediatorOf(chainId), tokenMediatorAbi as Abi, functionName, args);
 
+  const readParkedAt = async (chainId: number, token: Address, queueIndex: bigint): Promise<ParkedEntryReading | null> => {
+    const [recipient, withCall, value, remaining] = (await mediatorCall(chainId, "parkedReleaseAt", [token, queueIndex])) as [Address, boolean, bigint, bigint, Hex, bigint];
+    return recipient === zeroAddress ? null : { queueIndex, recipient, withCall, value, remaining };
+  };
+  // A mediator without parked entries has no `parkedTotal` view: it reverts, and that reads as none parked.
+  const parkedTotalOf = async (chainId: number, token: Address): Promise<bigint> => mediatorCall(chainId, "parkedTotal", [token]).then(
+    (total) => total as bigint,
+    () => 0n,
+  );
+
   return {
+    parked: async (chainId, token) => {
+      try {
+        const total = await parkedTotalOf(chainId, token);
+        if (total === 0n) return { total, entries: [], complete: true };
+        const [head, length] = (await Promise.all([mediatorCall(chainId, "queueHead", [token]), mediatorCall(chainId, "queueLength", [token])])) as [bigint, bigint];
+        // A parked entry left the line below the head, or sits inside the line, so the places read run from
+        // MAXIMUM_PARKED_SCAN below the head to MAXIMUM_PARKED_SCAN past the end of the line. Reading stops once the total is found.
+        const lowest = head > BigInt(MAXIMUM_PARKED_SCAN) ? head - BigInt(MAXIMUM_PARKED_SCAN) : 0n;
+        const highest = head + length + BigInt(MAXIMUM_PARKED_SCAN);
+        const entries: ParkedEntryReading[] = [];
+        let owed = 0n;
+        for (let place = lowest; place < highest && owed < total; place += BigInt(PARKED_SCAN_CHUNK)) {
+          const places = Array.from({ length: PARKED_SCAN_CHUNK }, (_, offset) => place + BigInt(offset)).filter((item) => item < highest);
+          const found = await Promise.all(places.map((item) => readParkedAt(chainId, token, item)));
+          for (const entry of found) if (entry !== null) entries.push(entry);
+          owed = entries.reduce((sum, entry) => sum + entry.remaining, 0n);
+        }
+        return { total, entries, complete: owed >= total };
+      } catch {
+        return null;
+      }
+    },
+    checkParkedRetry: async (chainId, token, queueIndex) => {
+      try {
+        await (input.connection.chainAccess.flowClient(chainId) as unknown as ContractSimulator).simulateContract({ abi: tokenMediatorAbi as Abi, address: mediatorOf(chainId), functionName: "releaseParked", args: [token, queueIndex] });
+        return { kind: "pays" };
+      } catch (error) {
+        const name = decodeRevert(error)?.name;
+        return name === undefined ? { kind: "unreadable" } : { kind: "refused", errorName: name };
+      }
+    },
     reading: async (chainId, token) => {
       try {
         const [length, head, total, allowanceNow, shareBps, floorBps, firstRelayAt, windowSeconds, native] = (await Promise.all([

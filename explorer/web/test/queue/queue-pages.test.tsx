@@ -15,7 +15,7 @@ const copy = FIXTURE_TOKENS[1]!;
 
 const reading: QueueReading = { chainId: 369, token: copy.address, length: 1n, head: 3n, total: 100_000_000n, allowanceNow: 0n, base: 1_000_000_000n, isCopy: true, shareBps: 1_000n, floorBps: 1_000n, firstRelayAt: 0n, windowSeconds: 86_400n };
 const entry: EntryReading = { entry: { recipient: copy.address, withCall: false, value: 100_000_000n, remaining: 60_000_000n }, owed: 60_000_000n, exact: true };
-const queue: QueuePort = { reading: vi.fn(async () => reading), entry: vi.fn(async () => entry) };
+const queue: QueuePort = { reading: vi.fn(async () => reading), entry: vi.fn(async () => entry), parked: vi.fn(async () => null), checkParkedRetry: vi.fn(async () => ({ kind: "unreadable" as const })) };
 
 const queuedDetail = async (): Promise<MessageDetail> => {
   const detail = (await createFixtureIndexerClient().message(tokenItem.id))!;

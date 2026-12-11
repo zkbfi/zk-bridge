@@ -42,3 +42,15 @@ export const useQueuedReleases = (token?: Address) => {
     retry: 0,
   });
 };
+
+/** The parked entries of a token on a chain's mediator (null: unreadable). An older mediator reads as none parked. */
+export const useParkedReading = (chainId: number, token: Address, options: { readonly enabled: boolean }) => {
+  const { queue } = useServices();
+  return useQuery({
+    queryKey: ["queue", "parked", chainId, token],
+    queryFn: () => queue.parked(chainId, token),
+    enabled: options.enabled,
+    refetchInterval: POLL_MILLISECONDS,
+    retry: 0,
+  });
+};

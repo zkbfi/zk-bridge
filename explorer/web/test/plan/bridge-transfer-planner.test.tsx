@@ -23,7 +23,7 @@ describe("the planner on the Bridge screen", () => {
     const write = vi.fn<(next: BridgeQuery) => void>();
     const stored = storedPlanOf({ tokenAddress: ZUSDC.address, symbol: "zUSDC", decimals: 6, destinationChainId: CHAIN, amount: 250_000_000n, pieces: [{ dayOffset: 0, amount: 100_000_000n }], windowSeconds: DAY, now: FIXTURE_NOW });
     saveStoredPlan(window.localStorage, stored, FIXTURE_NOW);
-    renderWithServices(<BridgeTransferPlanner token={USDC} amount={null} tokens={FIXTURE_TOKENS} destination={destination} form={{ token: "side:x", receiver: "0x1" }} write={write} />, { queue: { reading: async () => null, entry: async () => null } });
+    renderWithServices(<BridgeTransferPlanner token={USDC} amount={null} tokens={FIXTURE_TOKENS} destination={destination} form={{ token: "side:x", receiver: "0x1" }} write={write} />, { queue: { reading: async () => null, entry: async () => null, parked: async () => null, checkParkedRetry: async () => ({ kind: "unreadable" as const }), } });
     await user.click(await screen.findByTestId("plan-use-piece"));
     expect(write).toHaveBeenCalledWith({ token: "side:x", receiver: "0x1", amount: "100" });
     expect(planKeyOf({ tokenAddress: ZUSDC.address, destinationChainId: CHAIN })).toBe(stored.key);

@@ -20,6 +20,7 @@ import type { WebStep } from "../tx/bridge-steps";
 import { useWallet } from "../wallet/wallet-port";
 import { entriesToPay, planReleaseQueued } from "./plan-release";
 import { boundSentence, CALL_NOTE, queuedDoneLine, queuedFailedLine, queuedLine, queueView, RELEASE_NOTE, shareWordsOf, waitOf } from "./queue-model";
+import { ParkedEntries } from "./ParkedEntries";
 import { useQueueEntry, useQueuedReleases, useQueueReading } from "./use-queue";
 
 const chainOf = (pair: PairConfig, chainId: number) => (pair.first.chainId === chainId ? pair.first : pair.second);
@@ -140,6 +141,7 @@ export const QueuePage = () => {
                   {releases.filter((row) => row.chainId === reading.chainId && row.token.toLowerCase() === token.address.toLowerCase()).map((row) => entryRow(row, token.symbol, token.decimals, reading.base))}
                 </>
               ) : null}
+              <ParkedEntries pair={pair} chainId={reading.chainId} token={token.address} symbol={token.symbol} decimals={token.decimals} />
             </section>
           );
         })}
