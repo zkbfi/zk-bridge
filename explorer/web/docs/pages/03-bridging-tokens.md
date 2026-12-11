@@ -95,11 +95,13 @@ The limit works per token, per day. A token gets its limit after its first relay
 - **After day 90:** the share falls by 1 point every 30 days, from 24% at day 90.
 - **From day 510:** the floor of 10% of the base applies, for good.
 
+The window is one day, counted from midnight Coordinated Universal Time (UTC), not a rolling 24 hours. A token's age counts separately on each chain, from its first relay on that chain's mediator. The floor is 10% of the base.
+
 A transfer larger than what the day still allows waits in a first-in-first-out queue on the destination chain. While anything waits in the queue, a new transfer waits behind it, even when the day has room left. The queue is paid window by window, one window per day:
 
 - A plain transfer is paid in parts, as each day allows.
 - A transfer with a call (see Advanced: a call after delivery) waits whole. It is paid in one step, when the day has room for all of it.
-- Anyone may trigger the payout of the queue. The bridge runner does it once a day, so you do not need to do anything. Nothing you do can cancel the queued part.
+- Anyone may trigger the payout of the queue. The bridge runner pays the queue on its regular passes as soon as a new day's allowance opens, so you do not need to do anything. Nothing you do can cancel the queued part.
 
 ### How to see the allowance and the queue
 
