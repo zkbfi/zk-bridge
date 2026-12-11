@@ -563,6 +563,77 @@ contract TokenMediatorBoundTest is MediatorFixture {
         _assertBooks(address(deny));
     }
 
+    /// Claim: a parked entry still counts against the balance, so a new release may take only what the record holds less
+    /// what the queue and the parked entries owe. Shows: after bob's 200 is parked, one wei more than the rest is refused
+    /// with `InsufficientMediatorBalance`. Matters: the parked value cannot be paid twice.
+    function test_native_aNewReleaseCannotTakeWhatAParkedEntryOwes() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        _release(address(deny), bob, 300 ether);
+        deny.setDenied(bob, true);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+        _assertParked(address(deny), 0, bob, 200 ether, 200 ether);
+        uint256 rest = mediatorA.mediatorBalance(address(deny)) - mediatorA.queuedTotal(address(deny))
+            - mediatorA.parkedTotal(address(deny));
+        (bool ok, bytes memory returned) = _releaseReturning(address(deny), carol, rest + 1);
+        assertFalse(ok, "one wei above the rest is refused");
+        assertEq(bytes4(returned), TokenMediator.InsufficientMediatorBalance.selector);
+        _assertBooks(address(deny));
+    }
+
+    /// Claim: a parked entry that completes after the head has moved past it leaves the head where it is. Shows: carol's
+    /// entry behind bob's parked one is paid in the same call and the head moves past her; bob's retries then complete,
+    /// and the queue is empty with the head still at 2. Matters: the head never moves back to an entry that is paid.
+    function test_native_aCompletedParkedEntryLeavesTheHeadWhereItIs() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        _release(address(deny), bob, 300 ether);
+        _release(address(deny), carol, 50 ether);
+        deny.setDenied(bob, true);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+        assertEq(mediatorA.queueHead(address(deny)), 2, "carol was paid behind the parked bob");
+        deny.setDenied(bob, false);
+        for (uint256 window = 0; window < 20 && mediatorA.parkedTotal(address(deny)) != 0; window++) {
+            _nextWindow();
+            mediatorA.releaseParked(address(deny), 0);
+        }
+        assertEq(mediatorA.parkedTotal(address(deny)), 0, "bob's entry completed");
+        assertEq(deny.balanceOf(bob), 300 ether, "bob is paid all of his 300");
+        assertEq(mediatorA.queueHead(address(deny)), 2, "the head stays past both entries");
+        assertEq(mediatorA.queueLength(address(deny)), 0, "the queue is empty");
+        _assertBooks(address(deny));
+    }
+
+    /// @dev A native release that returns what the mediator answered, so a test can read the revert of a refusal.
+    function _releaseReturning(address token, address recipient, uint256 value)
+        internal
+        returns (bool ok, bytes memory returned)
+    {
+        (ok, returned) = ambA.execute(
+            address(mediatorA),
+            abi.encodeCall(TokenMediator.handleNativeTokens, (token, recipient, value)),
+            address(mediatorB),
+            bytes32(CHAIN_B),
+            _nextId(),
+            gasleft()
+        );
+    }
+
+    /// Claim: the call that parks a refused entry is measured against the reserve that a token transfer keeps back
+    /// (`TRANSFER_GAS_RESERVE`). Shows: the whole call is logged with the reserve, and the entry is parked. The reserve
+    /// covers only the writes after the refusal, so the whole call (the release, the token's revert and the writes) can
+    /// use more than the reserve. Matters: the doc's figure for the park writes, which the log reports, not a bound it proves.
+    function test_gas_aParkingCallIsMeasuredAgainstTheTransferReserve() public {
+        DenyListToken deny = _denyToken(1_000 ether);
+        _release(address(deny), bob, 300 ether);
+        deny.setDenied(bob, true);
+        _nextWindow();
+        mediatorA.releaseQueued(address(deny), 10);
+        emit log_named_uint("park call gas used", vm.lastCallGas().gasTotalUsed);
+        emit log_named_uint("transfer reserve", mediatorA.TRANSFER_GAS_RESERVE());
+        _assertParked(address(deny), 0, bob, 200 ether, 200 ether);
+    }
+
     /// Claim: a retry of a parked entry that runs out of gas during the token transfer reverts with `ReleaseOutOfGas`,
     /// and the entry stays parked with its counts unchanged. Matters: the same as above, for `releaseParked`.
     function test_native_aRetryThatRunsOutOfGasRevertsAndTheEntryStaysParked() public {
@@ -650,38 +721,44 @@ contract TokenMediatorBoundTest is MediatorFixture {
         _assertBooks(address(deny));
     }
 
-    /// Claim: no sequence of windows, payouts, retries and freezes lets the recipients receive more than the bound allows,
-    /// and the books hold after every step. Shows: a false release of a random value is refused, then random steps move
-    /// time, pay the queue, retry the parked entry, and toggle the freeze. The recipients together never receive more than
-    /// 10% of the record (the record only falls here, so 100) per window that has passed, counting the window of the
-    /// release. Matters: rule 3 (no bypass of the bound) and rule 4 (the books), over many orders of events.
+    /// Claim: no order of windows, payouts, retries, freezes and competing releases lets the recipients receive more in a
+    /// window than that window's allowance, and the books hold after every step. Shows: three recipients (two accounts and
+    /// a contract that takes a call) hold a queue of plain and call entries; each window, the freeze of each recipient is
+    /// toggled at random, a competing release may come in, the queue is paid, and each of the first three slots is
+    /// retried. The two accounts together receive at most the allowance that the window showed before its first action.
+    /// A call entry counts its allowance in the windows before it and moves its whole value when complete, so the contract
+    /// is checked against its total value instead. Matters: rule 3 (no bypass of the bound through a parked entry).
     function testFuzz_native_aParkedValueNeverPaysAboveTheBound(uint256 seed, uint256 firstValue) public {
-        firstValue = bound(firstValue, 101 ether, 1_000 ether);
+        firstValue = bound(firstValue, 101 ether, 400 ether);
         DenyListToken deny = _denyToken(1_000 ether);
-        _release(address(deny), bob, firstValue);
-        deny.setDenied(bob, true);
-        uint256 windowsPassed;
-        for (uint256 i = 0; i < 40; i++) {
+        address token = address(deny);
+        RecordingReceiver contractRecipient = new RecordingReceiver();
+        _release(token, bob, firstValue);
+        _release(token, carol, firstValue / 2);
+        _releaseWithCallOf(token, address(contractRecipient), firstValue / 3, "", TEST_CALLBACK_GAS);
+        address[3] memory recipients = [bob, carol, address(contractRecipient)];
+        for (uint256 i = 0; i < 30; i++) {
             seed = uint256(keccak256(abi.encode(seed, i)));
-            uint256 operation = seed % 4;
-            if (operation == 0) {
-                _nextWindow();
-                windowsPassed++;
-            } else if (operation == 1) {
-                mediatorA.releaseQueued(address(deny), 10);
-            } else if (operation == 2) {
-                vm.prank(carol);
-                try mediatorA.releaseParked(address(deny), 0) {} catch {}
-            } else {
-                deny.setDenied(bob, (seed >> 8) % 2 == 0);
+            for (uint256 j = 0; j < recipients.length; j++) {
+                deny.setDenied(recipients[j], (seed >> (8 * j)) % 2 == 0);
             }
-            _assertBooks(address(deny));
-            assertLe(
-                deny.balanceOf(bob) + deny.balanceOf(carol),
-                100 ether * (windowsPassed + 1),
-                "the recipients received more than the bound allows"
-            );
+            _nextWindow();
+            uint256 allowance = mediatorA.allowanceRemaining(token);
+            uint256 receivedBefore = _plainReceived(token);
+            if (seed % 3 == 0) _releaseReturning(token, alice, bound(seed >> 16, 1, 200 ether));
+            mediatorA.releaseQueued(token, 10);
+            for (uint256 slot = 0; slot < 3; slot++) {
+                try mediatorA.releaseParked(token, slot) {} catch {}
+            }
+            assertLe(_plainReceived(token) - receivedBefore, allowance, "a window paid more than its allowance");
+            assertLe(IERC20(token).balanceOf(address(contractRecipient)), firstValue / 3, "the call entry overpaid");
+            _assertBooks(token);
         }
+    }
+
+    /// @dev What bob and carol hold of `token`, together: the two accounts whose entries are plain.
+    function _plainReceived(address token) private view returns (uint256) {
+        return IERC20(token).balanceOf(bob) + IERC20(token).balanceOf(carol);
     }
 
     // ---------------------------------------------------------------- bridged copies
