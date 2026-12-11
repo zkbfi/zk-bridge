@@ -84,6 +84,40 @@ What arrives is the amount less the fee. The Bridge screen shows it under the de
 
 When a route step holds up new sends or deliveries (deposits closed on a bridge, a deposit gate that can be sealed, or a light client within 12 h of stranding), the Bridge screen shows one line under the button that says which, with a link to the Route section of Explore, where you can carry the step out from your wallet.
 
+## Large transfers and the daily limit
+
+A large transfer can arrive in parts. This protects the bridge against a forged release. It does not lose you any money: the rest waits in a line, and it arrives later.
+
+The limit works per token, per day. A token gets its limit after its first relay on the bridge, and the limit changes with its age:
+
+- **Days 0 to 30:** no limit. A large transfer arrives in one step.
+- **Days 30 to 90:** each day, the bridge releases up to 25% of the token's base. The base is what the mediator holds on the chain (for a native token), or the copies in circulation (for a copy).
+- **After day 90:** the share falls by 1 point every 30 days, from 24% at day 90.
+- **From day 510:** the floor of 10% of the base applies, for good.
+
+A transfer larger than what the day still allows waits in a first-in-first-out queue on the destination chain. While anything waits in the queue, a new transfer waits behind it, even when the day has room left. The queue is paid window by window, one window per day:
+
+- A plain transfer is paid in parts, as each day allows.
+- A transfer with a call (see Advanced: a call after delivery) waits whole. It is paid in one step, when the day has room for all of it.
+- Anyone may trigger the payout of the queue. The bridge runner does it once a day, so you do not need to do anything. Nothing you do can cancel the queued part.
+
+### How to see the allowance and the queue
+
+On the Bridge screen, a line under the amount shows what the destination releases now, what waits in the queue, and when the rest is expected. Max is shown in the bound color. The **Arrives now** choice sends only the part that arrives now, and leaves the rest for you to send later.
+
+The queue screen, which shows the line and each payout, is planned for a later release.
+
+In the terminal, the Bridge review shows the same lines above the steps: what arrives now, what queues, and the queue ahead. Nothing in the terminal blocks the send. You pick.
+
+### How to split a large transfer
+
+Use the planner to see the split before you send:
+
+- **On the web:** the planner lists the pieces, one for each day. Each piece arrives whole. The plan is kept in this browser, and each day the page offers the next piece. You can drop the plan at any time. Pieces that you already sent stay sent.
+- **In the terminal:** run `zk-bridge-terminal plan SYMBOL AMOUNT DESTINATION`. For example, `zk-bridge-terminal plan USDC 250 PulseChain` prints the status line, the pieces with their days, and the day the last piece is due. It sends nothing.
+
+The days are estimates. Each later day is expected to allow the same share, and the share can change with the token's age.
+
 ## When the receiver cannot take the tokens
 
 A delivery can fail for the receiver. A token can, for example, block an address that is on a deny list. The bridge then records the failed release and stops. The message still counts as delivered: the bridge never runs it twice.

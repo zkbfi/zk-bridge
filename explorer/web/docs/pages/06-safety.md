@@ -75,6 +75,17 @@ Each bridge starts locked. A send on a locked bridge reverts with `DepositsNotOp
 
 A delivery that succeeds is final. A delivery that fails reverts and can be tried again. The bridge has no refund function. A refund without a proof of cancellation would let one send be paid twice.
 
+## The daily limit on large releases
+
+The mediator limits how much of a token it releases each day. The limit guards against a forged release that would drain a token in one step.
+
+- A token has no limit for its first 30 days after its first relay.
+- From day 30 to day 90, the bridge releases up to 25% of the base each day.
+- After day 90, the share falls by 1 point every 30 days, to a floor of 10% at day 510.
+- The day is one window, and the limit applies on both chains.
+
+A release above the day's limit waits in a first-in-first-out queue. No funds are lost: the queued part is paid window by window, a plain transfer in parts and a transfer with a call whole. Anyone may trigger the payout, and the bridge runner does it each day. The Bridge screen and the terminal show the queue before you send. Read the bridging guide, the section on large transfers, for how to split a large transfer.
+
 ## What the app does to keep you safe
 
 - It shows every transaction in full before your wallet asks you to sign: the chain, the contract, the function, the arguments, the value and the gas.
