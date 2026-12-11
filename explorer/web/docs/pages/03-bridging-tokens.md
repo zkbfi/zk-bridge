@@ -103,15 +103,15 @@ A transfer larger than what the day still allows waits in a first-in-first-out q
 
 ### How to see the allowance and the queue
 
-On the Bridge screen, a line under the amount shows what the destination releases now, what waits in the queue, and when the rest is expected. Max is shown in the bound color. The **Arrives now** choice sends only the part that arrives now, and leaves the rest for you to send later.
+On the Bridge screen, a line under the amount shows what the destination releases now, what waits in the queue, and when the rest is expected. When part of your balance would wait, **Max** is shown in the warning color, and an **Arrives now** choice appears beside it. **Arrives now** sends only the part that arrives now, and leaves the rest for you to send later.
 
-The queue screen, which shows the line and each payout, is planned for a later release.
+The **Review** step adds a **Queue** row that says how much waits and for about how long. After you send, a transfer that waits shows a link on its page to the queue page, which lists each token's line and its payouts.
 
-In the terminal, the Bridge review shows the same lines above the steps: what arrives now, what queues, and the queue ahead. Nothing in the terminal blocks the send. You pick.
+In the terminal, the Bridge review shows the same lines below the steps: what arrives now, what queues, and the queue ahead. Nothing in the terminal blocks the send. You pick.
 
 ### How to split a large transfer
 
-Use the planner to see the split before you send:
+Use the planner to see the split before you send. Under the **Bridge** button, choose **Send at once** to send the whole amount now and let the rest wait, or **Split over days** to see one piece for each day:
 
 - **On the web:** the planner lists the pieces, one for each day. Each piece arrives whole. The plan is kept in this browser, and each day the page offers the next piece. You can drop the plan at any time. Pieces that you already sent stay sent.
 - **In the terminal:** run `zk-bridge-terminal plan SYMBOL AMOUNT DESTINATION`. For example, `zk-bridge-terminal plan USDC 250 PulseChain` prints the status line, the pieces with their days, and the day the last piece is due. It sends nothing.
