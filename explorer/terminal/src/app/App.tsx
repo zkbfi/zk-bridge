@@ -111,7 +111,7 @@ function CurrentModal(props: { readonly state: AppState; readonly dispatch: Disp
   const close = () => dispatch({ type: 'close-modal' })
   const actionProps: ActionModalProps = {
     onClose: close,
-    onReview: (title, steps) => dispatch({ type: 'open-modal', modal: { kind: 'review', title, steps } }),
+    onReview: (title, steps, notes) => dispatch({ type: 'open-modal', modal: { kind: 'review', title, steps, notes } }),
   }
   if (modal.kind === 'signer') return <SignerModal onClose={close} />
   if (modal.kind === 'bridge') return <BridgeModal {...actionProps} />
@@ -122,6 +122,6 @@ function CurrentModal(props: { readonly state: AppState; readonly dispatch: Disp
     return <AddressFilterModal current={state.filter.address} onApply={(address) => dispatch({ type: 'set-address-filter', address })} onClose={close} />
   }
   if (modal.kind === 'detail') return <DetailModal item={modal.item} onClose={close} />
-  if (modal.kind === 'review') return <ReviewModal title={modal.title} steps={modal.steps} onClose={close} />
+  if (modal.kind === 'review') return <ReviewModal title={modal.title} steps={modal.steps} notes={modal.notes} onClose={close} />
   return null
 }

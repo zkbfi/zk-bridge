@@ -69,7 +69,7 @@ function useScroll(total: number, rows: number) {
 }
 
 /** The review of a sequence of transactions: shows each in full and sends only after an explicit yes. */
-export function ReviewModal(props: { readonly title: string; readonly steps: readonly FlowStep[]; readonly onClose: () => void }) {
+export function ReviewModal(props: { readonly title: string; readonly steps: readonly FlowStep[]; readonly notes?: readonly string[]; readonly onClose: () => void }) {
   const { chainAccess, connection, pair, forkSchedules } = useServices()
   const session = useSession()
   const terminal = useTerminalDimensions()
@@ -89,7 +89,7 @@ export function ReviewModal(props: { readonly title: string; readonly steps: rea
   const [calldata, setCalldata] = useState<'summary' | 'full'>('summary')
   const box = modalBox(terminal, { width: 100, height: 30 })
   const rows = box.height - 5
-  const lines = linesOf(state, state.steps.length > 0 ? state.steps : props.steps, { calldata, wrapWidth: box.width - 4 })
+  const lines = linesOf(state, state.steps.length > 0 ? state.steps : props.steps, { calldata, wrapWidth: box.width - 4, notes: props.notes ?? [] })
   const scroll = useScroll(lines.length, rows)
 
   useEffect(() => {
@@ -145,7 +145,7 @@ const NO_SIGNER_STATE: FlowState = {
   gateWait: null,
 }
 
-function linesOf(state: FlowState, steps: readonly FlowStep[], options: { calldata: 'summary' | 'full'; wrapWidth: number }): readonly Line[] {
+function linesOf(state: FlowState, steps: readonly FlowStep[], options: { calldata: 'summary' | 'full'; wrapWidth: number; notes: readonly string[] }): readonly Line[] {
   const position = steps.length > 1 ? `Step ${Math.min(state.stepIndex + 1, steps.length)} of ${steps.length}` : null
   const history: Line[] = state.outcomes.map((outcome): Line => [
     colored(`${outcome.status === 'success' ? 'done' : outcome.status} `, outcome.status === 'success' ? theme.good : outcome.status === 'skipped' ? theme.muted : theme.bad),
@@ -156,7 +156,8 @@ function linesOf(state: FlowState, steps: readonly FlowStep[], options: { callda
   if (state.phase === 'preparing') return [...heading, [muted('Preparing the transaction: checking the deposit gate, estimating gas and reading the nonce…')]]
   if (state.phase === 'waiting' && state.gateWait !== null) return [...heading, ...gateWaitLines(state.gateWait)]
   if (state.phase === 'review' && state.prepared !== null) {
-    return [...heading, ...reviewLines(state.prepared, { position, ...options })]
+    const notes: readonly Line[] = options.notes.length === 0 ? [] : [...options.notes.map((note): Line => [plain(note)]), []]
+    return [...heading, ...notes, ...reviewLines(state.prepared, { position, calldata: options.calldata, wrapWidth: options.wrapWidth })]
   }
   if (state.phase === 'signing') {
     return [...heading, [strong('Waiting for the signer', theme.accent)], [plain(state.devicePrompt ?? 'Signing in memory…')]]

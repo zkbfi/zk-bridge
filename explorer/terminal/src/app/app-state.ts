@@ -55,7 +55,7 @@ export type ModalState =
   | { readonly kind: ActionId }
   | { readonly kind: 'address-filter' }
   | { readonly kind: 'detail'; readonly item: FeedItem }
-  | { readonly kind: 'review'; readonly title: string; readonly steps: readonly FlowStep[] }
+  | { readonly kind: 'review'; readonly title: string; readonly steps: readonly FlowStep[]; readonly notes?: readonly string[] }
 
 /** The whole navigation state. */
 export interface AppState {

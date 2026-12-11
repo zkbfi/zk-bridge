@@ -25,6 +25,7 @@ import {
 import { useServices } from '../app/services'
 import { useSession } from '../app/session'
 import type { FlowStep } from '../flow/transaction-flow'
+import { bridgeSendLines } from '../plan/transfer-plan-copy'
 import { OperatorFileError, planLightClientUpdate, planMessageExecution } from '../tx/operator'
 import { PlanInputError } from '../tx/plan'
 import type { FieldSpec } from './form'
@@ -37,8 +38,8 @@ import { usePolling } from './use-polling'
 
 /** What every action modal receives. */
 export interface ActionModalProps {
-  /** Opens the review of these steps in place of this form. */
-  readonly onReview: (title: string, steps: readonly FlowStep[]) => void
+  /** Opens the review of these steps in place of this form. The notes, when given, are lines shown above the steps. */
+  readonly onReview: (title: string, steps: readonly FlowStep[], notes?: readonly string[]) => void
   readonly onClose: () => void
 }
 
@@ -163,6 +164,25 @@ export function BridgeModal(props: ActionModalProps) {
     { kind: 'text', name: DELIVERY_FIELD.callGas, label: 'Call gas (with a call)', placeholder: 'the exact gas the call gets', visibleWhen: whenActive((values) => (values[DELIVERY_FIELD.callTarget] ?? '').trim() !== '' || (values[DELIVERY_FIELD.callData] ?? '').trim() !== ''), hint: 'The exact gas the call gets, as a whole number. A call that needs more fails, and the recipient still keeps the tokens. The callback gas is worked out from it and the router\'s own work.' },
     { kind: 'text', name: DELIVERY_FIELD.recipient, label: 'Fee recipient', placeholder: 'blank is the receiver above', visibleWhen: whenActive(), hint: 'Receives the tokens after the fee. Blank means the receiver above.' },
   ]
+  /**
+   * The queue lines of a send: what arrives on the destination now, what queues, and the queue ahead. A read that fails gives
+   * the line that says so, and nothing here stops the send.
+   */
+  const queueNotesOf = async (values: Values): Promise<readonly string[]> => {
+    const source = bridgeSourceOf(values, session.tokens, pair)
+    if (source.kind !== 'token' || source.token.counterpart === null) return []
+    const destination = [pair.first, pair.second].find((chain) => chain.side !== source.side)
+    const amount = transferValueOf(values.amount ?? '', source.token.decimals)
+    if (destination === undefined || amount === null) return []
+    const reading = await chainAccess.readBound({ chainId: destination.chainId, token: source.token.counterpart })
+    return bridgeSendLines({
+      amount,
+      token: { symbol: source.token.symbol, decimals: source.token.decimals },
+      destinationName: destination.name,
+      reading,
+      now: BigInt(Math.floor(Date.now() / 1000)),
+    })
+  }
   /** Asks the router for its reward address and its failed delivery address, then builds the review. The read never throws; a failed read becomes a line on the review. */
   const submitBridge = async (values: Values): Promise<void> => {
     try {
@@ -170,7 +190,8 @@ export function BridgeModal(props: ActionModalProps) {
       const context = { pair, snapshots: session.snapshots, signerAddress: signer.address, deliveryCost: report.data, tokenValuationsWei }
       const wanted = deliveryRouterOf(values, session.tokens, context)
       const routerAddresses = wanted === null ? undefined : await chainAccess.readRouterAddresses(wanted)
-      props.onReview('Bridge tokens', buildBridgeSteps(values, session.tokens, { ...context, ...(routerAddresses === undefined ? {} : { routerAddresses }) }))
+      const notes = await queueNotesOf(values)
+      props.onReview('Bridge tokens', buildBridgeSteps(values, session.tokens, { ...context, ...(routerAddresses === undefined ? {} : { routerAddresses }) }), notes)
       setError(null)
     } catch (caught) {
       setError(messageOf(caught))
