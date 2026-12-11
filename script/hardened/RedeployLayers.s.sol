@@ -19,7 +19,7 @@ import {ForkRegistry} from "../../src/hardened/ForkRegistry.sol";
 /// SP1 verifiers, the light clients, the own-chain light client and the fork registry, and the deposit gates. None of
 /// them names a bridge, a mediator or a router, so they serve the new contracts as they are.
 /// @dev Two modes, chosen by the environment variable `REDEPLOY_MODE`:
-/// - `layers` (layers 1 to 3): on each chain, in this order, at the deployer nonce `n` of the chain, eight creations:
+/// - `layers` (layers 1 to 3): on each chain, in this order, at the deployer nonce `n` of the chain, nine creations:
 ///
 ///   | Nonce | Contract | Why it is its own transaction |
 ///   |---|---|---|
@@ -28,15 +28,16 @@ import {ForkRegistry} from "../../src/hardened/ForkRegistry.sol";
 ///   | n + 2 | `BeaconLayoutLib` (library of the bridge) | gas cap |
 ///   | n + 3 | `MessageBridge`, linked to the three libraries | |
 ///   | n + 4 | `MediatorPayloads` (library of the mediator) | gas cap |
-///   | n + 5 | `TokenFactory`, naming the mediator of n + 6 | gas cap (the mediator created it before the split) |
-///   | n + 6 | `TokenMediator`, linked to `MediatorPayloads`, taking the factory | |
-///   | n + 7 | `DeliveryRouter` (its constructor creates its `RouterCaller`, in the same transaction) | |
+///   | n + 5 | `QueuedPayouts` (library of the mediator) | gas cap |
+///   | n + 6 | `TokenFactory`, naming the mediator of n + 7 | gas cap (the mediator created it before the split) |
+///   | n + 7 | `TokenMediator`, linked to `MediatorPayloads` and `QueuedPayouts`, taking the factory | |
+///   | n + 8 | `DeliveryRouter` (its constructor creates its `RouterCaller`, in the same transaction) | |
 ///
 ///   The split keeps every creation under the per-transaction gas cap of EIP-7825 (16,777,216) on Sepolia, which
 ///   charges about 1,580 gas per byte of runtime code (`LinkedCode`). The bridges and the mediators name their twins on
 ///   the other chain, so both nonces must be right before anything is sent.
-/// - `layers-and-gate` (a new deposit gate, then layers 1 to 3): on each chain, at the deployer nonce `n`, nine
-///   creations: a `BeaconForkGate` at `n`, then the eight creations of the `layers` mode at `n + 1` to `n + 8`, the new
+/// - `layers-and-gate` (a new deposit gate, then layers 1 to 3): on each chain, at the deployer nonce `n`, ten
+///   creations: a `BeaconForkGate` at `n`, then the nine creations of the `layers` mode at `n + 1` to `n + 9`, the new
 ///   bridge naming the new gate. The gate takes its mode and beacon settings from the file named by `gateConfig` in the
 ///   configuration (the `gate` section of the same chain key in the bridge configuration, for example
 ///   `script/testnet/bridge.config.testnet.json`); in a mode with a registry it takes the fork registry of the old gate,
@@ -95,6 +96,7 @@ contract RedeployLayers is LinkedCode {
     /// @notice The predicted addresses of the `mediator` mode on one chain: the bridge is kept, so it has none.
     struct PlannedMediator {
         address mediatorPayloadsLib;
+        address queuedPayoutsLib;
         address factory;
         address mediator;
         address router;
@@ -107,6 +109,7 @@ contract RedeployLayers is LinkedCode {
         address beaconLayoutLib;
         address bridge;
         address mediatorPayloadsLib;
+        address queuedPayoutsLib;
         address factory;
         address mediator;
         address router;
@@ -124,11 +127,11 @@ contract RedeployLayers is LinkedCode {
     }
 
     /// @notice The number of creations of the `layers` mode on each chain.
-    uint256 public constant LAYER_CREATIONS = 8;
+    uint256 public constant LAYER_CREATIONS = 9;
     /// @notice The number of creations of the `mediator` mode on each chain: the mediator layer, with the bridge kept.
-    uint256 public constant MEDIATOR_CREATIONS = 4;
-    /// @notice The number of creations of the `layers-and-gate` mode on each chain: the gate and the eight of `layers`.
-    uint256 public constant GATE_AND_LAYER_CREATIONS = 9;
+    uint256 public constant MEDIATOR_CREATIONS = 5;
+    /// @notice The number of creations of the `layers-and-gate` mode on each chain: the gate and the nine of `layers`.
+    uint256 public constant GATE_AND_LAYER_CREATIONS = 10;
     /// @notice The beacon roots contract of EIP-4788. Every gate takes it, as `DeployBridge` does.
     address public constant BEACON_ROOTS = 0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02;
 
@@ -210,8 +213,9 @@ contract RedeployLayers is LinkedCode {
     /// @notice Replaces the mediator layer of both chains and keeps the message bridge that runs there. The bridge names
     /// no mediator (the mediator names the bridge), so a new mediator works over the running bridge: its messages come
     /// from the same bridge and carry the new mediator as sender and executor. The bridge libraries stay as they are.
-    /// @dev Four creations per chain at the deployer nonce `n` of the chain: `MediatorPayloads` (n), `TokenFactory`
-    /// (n + 1, naming the mediator), `TokenMediator` (n + 2, over the running bridge), `DeliveryRouter` (n + 3).
+    /// @dev Five creations per chain at the deployer nonce `n` of the chain: `MediatorPayloads` (n), `QueuedPayouts`
+    /// (n + 1), `TokenFactory` (n + 2, naming the mediator), `TokenMediator` (n + 3, over the running bridge),
+    /// `DeliveryRouter` (n + 4).
     function _redeployMediatorLayers(string memory json, address deployer) private {
         ChainConfig memory chainA = readChain(json, ".chainA");
         ChainConfig memory chainB = readChain(json, ".chainB");
@@ -235,9 +239,10 @@ contract RedeployLayers is LinkedCode {
     /// @notice The predicted addresses of the creations of the `mediator` mode on one chain.
     function planMediator(address deployer, uint256 nonce) public pure returns (PlannedMediator memory planned) {
         planned.mediatorPayloadsLib = vm.computeCreateAddress(deployer, nonce);
-        planned.factory = vm.computeCreateAddress(deployer, nonce + 1);
-        planned.mediator = vm.computeCreateAddress(deployer, nonce + 2);
-        planned.router = vm.computeCreateAddress(deployer, nonce + 3);
+        planned.queuedPayoutsLib = vm.computeCreateAddress(deployer, nonce + 1);
+        planned.factory = vm.computeCreateAddress(deployer, nonce + 2);
+        planned.mediator = vm.computeCreateAddress(deployer, nonce + 3);
+        planned.router = vm.computeCreateAddress(deployer, nonce + 4);
     }
 
     /// @notice Deploys the mediator layer of one chain over the bridge that runs there, then reads every value back.
@@ -254,13 +259,14 @@ contract RedeployLayers is LinkedCode {
             receiptProof: address(0),
             openingProof: address(0),
             beaconLayout: address(0),
-            mediatorPayloads: planned.mediatorPayloadsLib
+            mediatorPayloads: planned.mediatorPayloadsLib,
+            queuedPayouts: planned.queuedPayoutsLib
         });
         vm.startBroadcast(deployer);
         _requireAsPredicted("mediatorPayloadsLib", planned.mediatorPayloadsLib, deployLibrary("MediatorPayloads"));
-        TokenFactory factory = TokenFactory(
-            deployBuilt("TokenFactory", libraries, abi.encode(planned.mediator, kept.remoteChainName))
-        );
+        _requireAsPredicted("queuedPayoutsLib", planned.queuedPayoutsLib, deployLibrary("QueuedPayouts"));
+        TokenFactory factory =
+            TokenFactory(deployBuilt("TokenFactory", libraries, abi.encode(planned.mediator, kept.remoteChainName)));
         _requireAsPredicted("factory", planned.factory, address(factory));
         address mediator = deployLinkedMediator(
             libraries,
@@ -291,6 +297,7 @@ contract RedeployLayers is LinkedCode {
         }
         verifyRouter(router, mediator, kept);
         requireLibraryCode("MediatorPayloads", planned.mediatorPayloadsLib);
+        requireLibraryCode("QueuedPayouts", planned.queuedPayoutsLib);
         requireLinked("TokenMediator", mediator, libraries);
         requireBuiltCode("TokenMediator", mediator, libraries);
         requireBuiltCode("TokenFactory", address(factory), libraries);
@@ -329,7 +336,7 @@ contract RedeployLayers is LinkedCode {
     }
 
     /// @dev Connects to one chain, reads what it keeps, reads its gate settings and the kept registry, checks the gate
-    /// against its own chain, and plans the nine addresses: the gate at the deployer nonce, the layers after it.
+    /// against its own chain, and plans the ten addresses: the gate at the deployer nonce, the layers after it.
     function _prepareGateSide(string memory json, string memory gateJson, string memory prefix, address deployer)
         private
         returns (GateSide memory side)
@@ -421,7 +428,7 @@ contract RedeployLayers is LinkedCode {
         }
     }
 
-    /// @notice Creates the new gate of one chain at the planned address, reads it back, then deploys the eight layer
+    /// @notice Creates the new gate of one chain at the planned address, reads it back, then deploys the nine layer
     /// creations naming it (`deployLayers`, whose bridge read-back requires `depositGate()` to be the new gate).
     function deployGateAndLayers(
         address deployer,
@@ -520,15 +527,15 @@ contract RedeployLayers is LinkedCode {
         // The forgery bound. A running mediator with a bound keeps it: the configuration may omit it or repeat it exactly,
         // and a different value is refused. A mediator built before the bound has none, and then the configuration must
         // give one: choosing a bound for a new route is the owner's decision, not a default of this script.
-        (bool hasBound, bytes memory share) =
-            address(mediator).staticcall(abi.encodeWithSignature("boundShareBps()"));
+        (bool hasBound, bytes memory share) = address(mediator).staticcall(abi.encodeWithSignature("boundShareBps()"));
         bool configured = chain.boundShareBps != 0 || chain.boundWindowSeconds != 0;
         if (hasBound && share.length == 32) {
             kept.boundShareBps = abi.decode(share, (uint256));
             kept.boundWindowSeconds = mediator.boundWindowSeconds();
             if (
                 configured
-                    && (chain.boundShareBps != kept.boundShareBps || chain.boundWindowSeconds != kept.boundWindowSeconds)
+                    && (chain.boundShareBps != kept.boundShareBps
+                        || chain.boundWindowSeconds != kept.boundWindowSeconds)
             ) {
                 revert BoundDiffersFromRunning(
                     chain.chainId,
@@ -549,7 +556,9 @@ contract RedeployLayers is LinkedCode {
         kept.remoteChainName = mediator.tokenFactory().homeChainName();
         DeliveryRouter router = DeliveryRouter(payable(chain.previousRouter));
         // The kept router values are read from the router of the running mediator, never from a router of an older pair.
-        if (address(router.bridge()) != chain.previousMediator) revert PreviousRouterOfAnotherMediator(chain.previousRouter);
+        if (address(router.bridge()) != chain.previousMediator) {
+            revert PreviousRouterOfAnotherMediator(chain.previousRouter);
+        }
         kept.wrappedNative = address(router.wNative());
         kept.rewardAddress = router.rewardAddress();
         kept.failedDeliveryAddress = router.failedDeliveryAddress();
@@ -570,9 +579,10 @@ contract RedeployLayers is LinkedCode {
         planned.beaconLayoutLib = vm.computeCreateAddress(deployer, nonce + 2);
         planned.bridge = vm.computeCreateAddress(deployer, nonce + 3);
         planned.mediatorPayloadsLib = vm.computeCreateAddress(deployer, nonce + 4);
-        planned.factory = vm.computeCreateAddress(deployer, nonce + 5);
-        planned.mediator = vm.computeCreateAddress(deployer, nonce + 6);
-        planned.router = vm.computeCreateAddress(deployer, nonce + 7);
+        planned.queuedPayoutsLib = vm.computeCreateAddress(deployer, nonce + 5);
+        planned.factory = vm.computeCreateAddress(deployer, nonce + 6);
+        planned.mediator = vm.computeCreateAddress(deployer, nonce + 7);
+        planned.router = vm.computeCreateAddress(deployer, nonce + 8);
     }
 
     /// @notice The library addresses of a plan.
@@ -581,7 +591,8 @@ contract RedeployLayers is LinkedCode {
             receiptProof: planned.receiptProofLib,
             openingProof: planned.openingProofLib,
             beaconLayout: planned.beaconLayoutLib,
-            mediatorPayloads: planned.mediatorPayloadsLib
+            mediatorPayloads: planned.mediatorPayloadsLib,
+            queuedPayouts: planned.queuedPayoutsLib
         });
     }
 
@@ -613,6 +624,7 @@ contract RedeployLayers is LinkedCode {
         );
         _requireAsPredicted("bridge", planned.bridge, bridge);
         _requireAsPredicted("mediatorPayloadsLib", planned.mediatorPayloadsLib, deployLibrary("MediatorPayloads"));
+        _requireAsPredicted("queuedPayoutsLib", planned.queuedPayoutsLib, deployLibrary("QueuedPayouts"));
         TokenFactory factory =
             TokenFactory(deployBuilt("TokenFactory", libraries, abi.encode(planned.mediator, kept.remoteChainName)));
         _requireAsPredicted("factory", planned.factory, address(factory));
@@ -671,6 +683,7 @@ contract RedeployLayers is LinkedCode {
         requireLibraryCode("OpeningProofLib", planned.openingProofLib);
         requireLibraryCode("BeaconLayoutLib", planned.beaconLayoutLib);
         requireLibraryCode("MediatorPayloads", planned.mediatorPayloadsLib);
+        requireLibraryCode("QueuedPayouts", planned.queuedPayoutsLib);
     }
 
     /// @notice Deploys one router for the mediator that runs now (layer 3 alone).
@@ -821,17 +834,19 @@ contract RedeployLayers is LinkedCode {
         console2.log("  n + 3 BeaconLayoutLib", planned.beaconLayoutLib);
         console2.log("  n + 4 message bridge", planned.bridge);
         console2.log("  n + 5 MediatorPayloads", planned.mediatorPayloadsLib);
-        console2.log("  n + 6 token factory", planned.factory);
-        console2.log("  n + 7 token mediator", planned.mediator);
-        console2.log("  n + 8 delivery router", planned.router);
+        console2.log("  n + 6 QueuedPayouts", planned.queuedPayoutsLib);
+        console2.log("  n + 7 token factory", planned.factory);
+        console2.log("  n + 8 token mediator", planned.mediator);
+        console2.log("  n + 9 delivery router", planned.router);
     }
 
     function _logMediator(string memory label, ChainConfig memory chain, PlannedMediator memory planned) private pure {
         console2.log(label, chain.chainId, chain.rpcAlias);
         console2.log("  n     MediatorPayloads", planned.mediatorPayloadsLib);
-        console2.log("  n + 1 token factory", planned.factory);
-        console2.log("  n + 2 token mediator", planned.mediator);
-        console2.log("  n + 3 delivery router", planned.router);
+        console2.log("  n + 1 QueuedPayouts", planned.queuedPayoutsLib);
+        console2.log("  n + 2 token factory", planned.factory);
+        console2.log("  n + 3 token mediator", planned.mediator);
+        console2.log("  n + 4 delivery router", planned.router);
         console2.log("  kept message bridge", chain.previousBridge);
     }
 
@@ -842,8 +857,9 @@ contract RedeployLayers is LinkedCode {
         console2.log("  n + 2 BeaconLayoutLib", planned.beaconLayoutLib);
         console2.log("  n + 3 message bridge", planned.bridge);
         console2.log("  n + 4 MediatorPayloads", planned.mediatorPayloadsLib);
-        console2.log("  n + 5 token factory", planned.factory);
-        console2.log("  n + 6 token mediator", planned.mediator);
-        console2.log("  n + 7 delivery router", planned.router);
+        console2.log("  n + 5 QueuedPayouts", planned.queuedPayoutsLib);
+        console2.log("  n + 6 token factory", planned.factory);
+        console2.log("  n + 7 token mediator", planned.mediator);
+        console2.log("  n + 8 delivery router", planned.router);
     }
 }

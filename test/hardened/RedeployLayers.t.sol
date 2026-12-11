@@ -81,7 +81,7 @@ contract RedeployLayersTest is WorldSupport {
         vm.chainId(CHAIN_A);
         vm.setNonce(deployer, uint64(NONCE_A));
         script.deployLayers(deployer, chainA, keptA, planA, uint64(CHAIN_B), planB);
-        assertEq(vm.getNonce(deployer), NONCE_A + script.LAYER_CREATIONS(), "eight creations on chain A");
+        assertEq(vm.getNonce(deployer), NONCE_A + script.LAYER_CREATIONS(), "nine creations on chain A");
         vm.chainId(CHAIN_B);
         vm.setNonce(deployer, uint64(NONCE_B));
         script.deployLayers(deployer, chainB, keptB, planB, uint64(CHAIN_A), planA);
@@ -116,17 +116,18 @@ contract RedeployLayersTest is WorldSupport {
         assertEq(BridgedToken(mediatorB.bridgedTokenAddress(address(token))).balanceOf(bob), 10 ether);
     }
 
-    /// Claim: the plan puts the eight creations of a chain at eight consecutive deployer nonces, in the order of the
+    /// Claim: the plan puts the nine creations of a chain at nine consecutive deployer nonces, in the order of the
     /// table of the script. Shows: each planned address is `computeCreateAddress(deployer, n + i)`. Matters: the bridges
     /// and the mediators name their twins by these addresses before anything is sent.
-    function test_thePlanPutsEightCreationsAtConsecutiveNonces() public view {
+    function test_thePlanPutsNineCreationsAtConsecutiveNonces() public view {
         RedeployLayers.Planned memory planned = script.plan(deployer, NONCE_A);
-        address[8] memory order = [
+        address[9] memory order = [
             planned.receiptProofLib,
             planned.openingProofLib,
             planned.beaconLayoutLib,
             planned.bridge,
             planned.mediatorPayloadsLib,
+            planned.queuedPayoutsLib,
             planned.factory,
             planned.mediator,
             planned.router
@@ -198,16 +199,16 @@ contract RedeployLayersTest is WorldSupport {
         RedeployLayers.Kept memory keptB = script.readKept(chainB);
         RedeployLayers.PlannedMediator memory planA = script.planMediator(deployer, NONCE_A);
         RedeployLayers.PlannedMediator memory planB = script.planMediator(deployer, NONCE_B);
-        assertEq(planA.router, vm.computeCreateAddress(deployer, NONCE_A + 3), "the router is the fourth creation");
+        assertEq(planA.router, vm.computeCreateAddress(deployer, NONCE_A + 4), "the router is the fifth creation");
 
         vm.chainId(CHAIN_A);
         vm.setNonce(deployer, uint64(NONCE_A));
         script.deployMediatorLayers(deployer, chainA, keptA, planA, uint64(CHAIN_B), planB.mediator);
-        assertEq(vm.getNonce(deployer), NONCE_A + script.MEDIATOR_CREATIONS(), "four creations on chain A");
+        assertEq(vm.getNonce(deployer), NONCE_A + script.MEDIATOR_CREATIONS(), "five creations on chain A");
         vm.chainId(CHAIN_B);
         vm.setNonce(deployer, uint64(NONCE_B));
         script.deployMediatorLayers(deployer, chainB, keptB, planB, uint64(CHAIN_A), planA.mediator);
-        assertEq(vm.getNonce(deployer), NONCE_B + script.MEDIATOR_CREATIONS(), "four creations on chain B");
+        assertEq(vm.getNonce(deployer), NONCE_B + script.MEDIATOR_CREATIONS(), "five creations on chain B");
 
         assertEq(address(TokenMediator(planA.mediator).bridgeContract()), address(bridgeA), "the kept bridge of A");
         assertEq(address(TokenMediator(planB.mediator).bridgeContract()), address(bridgeB), "the kept bridge of B");
@@ -254,8 +255,8 @@ contract RedeployLayersTest is WorldSupport {
 
         RedeployLayers.PlannedMediator memory planned = script.planMediator(vm.parseJsonAddress(json, ".deployer"), 62);
         assertEq(planned.mediatorPayloadsLib, vm.computeCreateAddress(vm.parseJsonAddress(json, ".deployer"), 62));
-        assertEq(planned.router, vm.computeCreateAddress(vm.parseJsonAddress(json, ".deployer"), 65));
-        assertEq(script.MEDIATOR_CREATIONS(), 4);
+        assertEq(planned.router, vm.computeCreateAddress(vm.parseJsonAddress(json, ".deployer"), 66));
+        assertEq(script.MEDIATOR_CREATIONS(), 5);
     }
 
     function test_aRouterIsReplacedAlone() public {
@@ -299,9 +300,12 @@ contract RedeployLayersTest is WorldSupport {
         assertEq(chainA.deployerNonce, 36);
         assertEq(chainB.chainId, 943);
         assertEq(chainB.deployerNonce, 36);
-        _assertNamesTheRecord(chainA, chainB, "deploy/deployments/archive/sepolia-pls943.2026-11-08.json", ".delivery_router");
+        _assertNamesTheRecord(
+            chainA, chainB, "deploy/deployments/archive/sepolia-pls943.2026-11-08.json", ".delivery_router"
+        );
 
-        string memory placeholder = vm.replace(json, '"deployerNonce": "36"', '"deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE"');
+        string memory placeholder =
+            vm.replace(json, '"deployerNonce": "36"', '"deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE"');
         vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainA.deployerNonce"));
         script.readChain(placeholder, ".chainA");
         vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainB.deployerNonce"));
@@ -332,13 +336,19 @@ contract RedeployLayersTest is WorldSupport {
         string memory record = "deploy/deployments/archive/sepolia-pls943.2026-11-08.json";
         _assertNamesTheRecord(chainA, chainB, record, ".delivery_routers[0]");
         string memory deployment = vm.readFile(record);
-        assertEq(vm.parseJsonAddress(deployment, ".chain_a.delivery_router"), 0x1c4627D76e6b423e06C61f055C2ce0d3E944Ce8a);
-        assertEq(vm.parseJsonAddress(deployment, ".chain_b.delivery_router"), 0x6e0178049277442d5BF58963f9a1E0469B46Fce3);
+        assertEq(
+            vm.parseJsonAddress(deployment, ".chain_a.delivery_router"), 0x1c4627D76e6b423e06C61f055C2ce0d3E944Ce8a
+        );
+        assertEq(
+            vm.parseJsonAddress(deployment, ".chain_b.delivery_router"), 0x6e0178049277442d5BF58963f9a1E0469B46Fce3
+        );
 
-        string memory placeholderA = vm.replace(json, '"deployerNonce": "22"', '"deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE_ON_SEPOLIA"');
+        string memory placeholderA =
+            vm.replace(json, '"deployerNonce": "22"', '"deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE_ON_SEPOLIA"');
         vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainA.deployerNonce"));
         script.readChain(placeholderA, ".chainA");
-        string memory placeholderB = vm.replace(json, '"deployerNonce": "26"', '"deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE_ON_943"');
+        string memory placeholderB =
+            vm.replace(json, '"deployerNonce": "26"', '"deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE_ON_943"');
         vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainB.deployerNonce"));
         script.readChain(placeholderB, ".chainB");
     }
@@ -359,7 +369,9 @@ contract RedeployLayersTest is WorldSupport {
         assertEq(chainA.deployerNonce, 45);
         assertEq(chainB.chainId, 943);
         assertEq(chainB.deployerNonce, 45);
-        _assertNamesTheRecord(chainA, chainB, "deploy/deployments/archive/sepolia-pls943.2026-11-11.json", ".delivery_router");
+        _assertNamesTheRecord(
+            chainA, chainB, "deploy/deployments/archive/sepolia-pls943.2026-11-11.json", ".delivery_router"
+        );
         assertEq(chainA.previousBridge, 0x5897D3DE91d59FB691E3887D6Ffbba072384293A);
         assertEq(chainA.previousRouter, 0xa125684B9479FbAB64218581763788bafb520A57);
 
@@ -367,7 +379,8 @@ contract RedeployLayersTest is WorldSupport {
         RedeployLayers.Planned memory planB = script.plan(configDeployer, chainB.deployerNonce);
         assertEq(keccak256(abi.encode(planA)), keccak256(abi.encode(planB)));
 
-        string memory placeholder = vm.replace(json, '"deployerNonce": "45"', '"deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE"');
+        string memory placeholder =
+            vm.replace(json, '"deployerNonce": "45"', '"deployerNonce": "REPLACE_WITH_DEPLOYER_NONCE"');
         vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainA.deployerNonce"));
         script.readChain(placeholder, ".chainA");
     }
@@ -416,7 +429,9 @@ contract RedeployLayersTest is WorldSupport {
         assertEq(chainB.chainId, 943);
         assertEq(chainA.deployerNonce, 54);
         assertEq(chainB.deployerNonce, 54);
-        _assertNamesTheRecord(chainA, chainB, "deploy/deployments/archive/sepolia-pls943.2026-11-21.json", ".delivery_router");
+        _assertNamesTheRecord(
+            chainA, chainB, "deploy/deployments/archive/sepolia-pls943.2026-11-21.json", ".delivery_router"
+        );
         assertEq(chainA.previousBridge, 0x071da4D1B038787C16DAe145A8B8C1eDB2470F51);
         assertEq(chainA.previousMediator, 0x1D04a3B144fB7C0392F1d5459134AF87063513EA);
         assertEq(chainA.previousRouter, 0xDd78014C06b49D3056FFD5F15B41F8bAd8BF047c);
@@ -429,7 +444,8 @@ contract RedeployLayersTest is WorldSupport {
             keccak256(abi.encode(script.plan(configDeployer, chainB.deployerNonce)))
         );
 
-        string memory placeholder = vm.replace(json, '"boundShareBps": "1000"', '"boundShareBps": "OWNER_DECISION_BOUND_SHARE"');
+        string memory placeholder =
+            vm.replace(json, '"boundShareBps": "1000"', '"boundShareBps": "OWNER_DECISION_BOUND_SHARE"');
         vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainA.boundShareBps"));
         script.readChain(placeholder, ".chainA");
     }
@@ -510,7 +526,8 @@ contract RedeployLayersTest is WorldSupport {
         assertEq(chain.boundShareBps, 0);
         assertEq(chain.boundWindowSeconds, 0);
 
-        chain = script.readChain(string.concat(base, ',"boundShareBps":"1000","boundWindowSeconds":"86400"}}'), ".chainA");
+        chain =
+            script.readChain(string.concat(base, ',"boundShareBps":"1000","boundWindowSeconds":"86400"}}'), ".chainA");
         assertEq(chain.boundShareBps, 1000);
         assertEq(chain.boundWindowSeconds, 86_400);
 
@@ -522,7 +539,9 @@ contract RedeployLayersTest is WorldSupport {
         ];
         for (uint256 i = 0; i < bad.length; ++i) {
             string memory json = string.concat(base, bad[i]);
-            vm.expectRevert(abi.encodeWithSelector(RedeployLayers.InvalidBound.selector, uint64(1), _share(i), _window(i)));
+            vm.expectRevert(
+                abi.encodeWithSelector(RedeployLayers.InvalidBound.selector, uint64(1), _share(i), _window(i))
+            );
             script.readChain(json, ".chainA");
         }
         vm.expectRevert(abi.encodeWithSelector(RedeployLayers.PlaceholderValue.selector, ".chainA.boundShareBps"));
@@ -682,11 +701,11 @@ contract RedeployLayersAndGateTest is WorldSupport {
         vm.chainId(CHAIN_A);
         vm.setNonce(deployer, uint64(NONCE_A));
         script.deployGateAndLayers(deployer, chainA, keptA, gateConfigA, plannedGateA, planA, uint64(CHAIN_B), planB);
-        assertEq(vm.getNonce(deployer), NONCE_A + script.GATE_AND_LAYER_CREATIONS(), "nine creations on chain A");
+        assertEq(vm.getNonce(deployer), NONCE_A + script.GATE_AND_LAYER_CREATIONS(), "ten creations on chain A");
         vm.chainId(CHAIN_B);
         vm.setNonce(deployer, uint64(NONCE_B));
         script.deployGateAndLayers(deployer, chainB, keptB, gateConfigB, plannedGateB, planB, uint64(CHAIN_A), planA);
-        assertEq(vm.getNonce(deployer), NONCE_B + script.GATE_AND_LAYER_CREATIONS(), "nine creations on chain B");
+        assertEq(vm.getNonce(deployer), NONCE_B + script.GATE_AND_LAYER_CREATIONS(), "ten creations on chain B");
         assertEq(script.GATE_AND_LAYER_CREATIONS(), script.LAYER_CREATIONS() + 1);
 
         BeaconForkGate newGateA = BeaconForkGate(plannedGateA);
@@ -701,7 +720,7 @@ contract RedeployLayersAndGateTest is WorldSupport {
         assertEq(address(MessageBridge(planA.bridge).depositGate()), plannedGateA, "the new bridge of A names it");
         assertEq(address(MessageBridge(planB.bridge).depositGate()), plannedGateB, "the new bridge of B names it");
         assertEq(planA.receiptProofLib, vm.computeCreateAddress(deployer, NONCE_A + 1), "the layers follow the gate");
-        assertEq(planA.router, vm.computeCreateAddress(deployer, NONCE_A + 8));
+        assertEq(planA.router, vm.computeCreateAddress(deployer, NONCE_A + 9));
         assertEq(MessageBridge(planA.bridge).remoteBridge(), planB.bridge, "the new bridges name each other");
 
         bridgeA = MessageBridge(planA.bridge);
@@ -757,7 +776,9 @@ contract RedeployLayersAndGateTest is WorldSupport {
     function test_aGateOfAnotherBeaconChainIsRefusedBeforeTheRun() public {
         RedeployLayers.GateConfig memory gate = _gate(BeaconForkGate.GateMode.SealOnly, GENESIS_ROOT_B);
         vm.expectRevert(
-            abi.encodeWithSelector(RedeployLayers.GateMismatch.selector, "genesisValidatorsRoot differs from the old gate")
+            abi.encodeWithSelector(
+                RedeployLayers.GateMismatch.selector, "genesisValidatorsRoot differs from the old gate"
+            )
         );
         script.checkGateOnItsChain(gate, address(gateA), uint64(CHAIN_A));
 

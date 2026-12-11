@@ -25,7 +25,7 @@ const contractNames = [
  */
 const linkedLibraries = {
   MessageBridge: ["ReceiptProofLib", "OpeningProofLib", "BeaconLayoutLib"],
-  TokenMediator: ["MediatorPayloads"],
+  TokenMediator: ["MediatorPayloads", "QueuedPayouts"],
 };
 
 const here = dirname(fileURLToPath(import.meta.url));

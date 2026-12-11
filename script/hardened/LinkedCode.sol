@@ -10,7 +10,7 @@ import {RouterCaller} from "../../src/hardened/mediator/RouterCaller.sol";
 /// mediator with their library addresses linked in, from the deployer's own nonces.
 /// @dev Why the split: the per-transaction gas cap of EIP-7825 (16,777,216). Sepolia charged about 1,580 gas per byte
 /// of runtime code for a creation on 2026-10-26, so one creation fits only up to about 10,000 bytes. The bridge uses
-/// `ReceiptProofLib`, `OpeningProofLib` and `BeaconLayoutLib`; the mediator uses `MediatorPayloads`. Each is deployed by
+/// `ReceiptProofLib`, `OpeningProofLib` and `BeaconLayoutLib`; the mediator uses `MediatorPayloads` and `QueuedPayouts`. Each is deployed by
 /// a transaction of its own.
 ///
 /// Why by hand: a script that names `new MessageBridge(...)` makes Foundry link the libraries itself, which deploys them
@@ -26,6 +26,7 @@ abstract contract LinkedCode is Script {
         address openingProof;
         address beaconLayout;
         address mediatorPayloads;
+        address queuedPayouts;
     }
 
     /// @notice The fully qualified names of the libraries, as the compiler hashes them into the placeholders.
@@ -33,6 +34,7 @@ abstract contract LinkedCode is Script {
     string internal constant OPENING_PROOF_LIB = "src/hardened/OpeningProofLib.sol:OpeningProofLib";
     string internal constant BEACON_LAYOUT_LIB = "src/hardened/BeaconLayoutLib.sol:BeaconLayoutLib";
     string internal constant MEDIATOR_PAYLOADS_LIB = "src/hardened/mediator/MediatorPayloads.sol:MediatorPayloads";
+    string internal constant QUEUED_PAYOUTS_LIB = "src/hardened/mediator/QueuedPayouts.sol:QueuedPayouts";
 
     /// @notice A creation returned the zero address.
     error CreationFailed(string name);
@@ -64,7 +66,7 @@ abstract contract LinkedCode is Script {
         );
     }
 
-    /// @notice Deploys the token mediator, linked to `MediatorPayloads`, with `constructorArguments` appended.
+    /// @notice Deploys the token mediator, linked to `MediatorPayloads` and `QueuedPayouts`, with `constructorArguments` appended.
     function deployLinkedMediator(Libraries memory libraries, bytes memory constructorArguments)
         internal
         returns (address)
@@ -91,6 +93,7 @@ abstract contract LinkedCode is Script {
         code = _link(code, OPENING_PROOF_LIB, libraries.openingProof);
         code = _link(code, BEACON_LAYOUT_LIB, libraries.beaconLayout);
         code = _link(code, MEDIATOR_PAYLOADS_LIB, libraries.mediatorPayloads);
+        code = _link(code, QUEUED_PAYOUTS_LIB, libraries.queuedPayouts);
         if (vm.indexOf(code, "__$") != type(uint256).max) revert UnlinkedLibrary(name);
         return vm.parseBytes(code);
     }
@@ -104,6 +107,7 @@ abstract contract LinkedCode is Script {
         _requireLinkSites(json, code, name, OPENING_PROOF_LIB, libraries.openingProof);
         _requireLinkSites(json, code, name, BEACON_LAYOUT_LIB, libraries.beaconLayout);
         _requireLinkSites(json, code, name, MEDIATOR_PAYLOADS_LIB, libraries.mediatorPayloads);
+        _requireLinkSites(json, code, name, QUEUED_PAYOUTS_LIB, libraries.queuedPayouts);
     }
 
     /// @notice Requires that the runtime code at `account` is the runtime code of `name` in the build output, linked to
@@ -117,6 +121,7 @@ abstract contract LinkedCode is Script {
         code = _link(code, OPENING_PROOF_LIB, libraries.openingProof);
         code = _link(code, BEACON_LAYOUT_LIB, libraries.beaconLayout);
         code = _link(code, MEDIATOR_PAYLOADS_LIB, libraries.mediatorPayloads);
+        code = _link(code, QUEUED_PAYOUTS_LIB, libraries.queuedPayouts);
         if (vm.indexOf(code, "__$") != type(uint256).max) revert UnlinkedLibrary(name);
         bytes memory expected = vm.parseBytes(code);
         bytes memory actual = account.code;

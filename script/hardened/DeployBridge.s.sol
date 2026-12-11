@@ -40,11 +40,12 @@ import {IWETH} from "../../src/hardened/mediator/IWETH.sol";
 /// | `BeaconLayoutLib`       | n + 4               | n + 6                 | always                             |
 /// | message bridge          | n + 5               | n + 7                 | always                             |
 /// | `MediatorPayloads`      | n + 6               | n + 8                 | always                             |
-/// | token factory           | n + 7               | n + 9                 | always                             |
-/// | token mediator          | n + 8               | n + 10                | always                             |
-/// | [delivery router]       | n + 9               | n + 11                | `deployDeliveryRouter` is `true`   |
+/// | `QueuedPayouts`         | n + 7               | n + 9                 | always                             |
+/// | token factory           | n + 8               | n + 10                | always                             |
+/// | token mediator          | n + 9               | n + 11                | always                             |
+/// | [delivery router]       | n + 10              | n + 12                | `deployDeliveryRouter` is `true`   |
 ///
-/// The four libraries are external libraries linked into the bridge and the mediator (see `LinkedCode`): each is a
+/// The five libraries are external libraries linked into the bridge and the mediator (see `LinkedCode`): each is a
 /// transaction of its own, so that every creation stays under the per-transaction gas cap of EIP-7825. The token factory
 /// is deployed before the mediator and names the predicted mediator; the mediator takes it as a term and refuses a
 /// factory that names another mediator. The delivery router is the one router
@@ -150,6 +151,7 @@ contract DeployBridge is LinkedCode {
         address beaconLayoutLib;
         address bridge;
         address mediatorPayloadsLib;
+        address queuedPayoutsLib;
         address factory;
         address mediator;
         address deliveryRouter;
@@ -389,6 +391,7 @@ contract DeployBridge is LinkedCode {
         deployed.beaconLayoutLib = deployLibrary("BeaconLayoutLib");
         deployed.bridge = _deployBridge(deployment, deployed, deployed.lightClient, deployed.gate);
         deployed.mediatorPayloadsLib = deployLibrary("MediatorPayloads");
+        deployed.queuedPayoutsLib = deployLibrary("QueuedPayouts");
         deployed.factory = deployBuilt(
             "TokenFactory", _librariesOf(deployed), abi.encode(deployment.plan.mediator, chain.remoteChainName)
         );
@@ -419,6 +422,7 @@ contract DeployBridge is LinkedCode {
         _requireAsPredicted("beaconLayoutLib", plan.beaconLayoutLib, deployed.beaconLayoutLib);
         _requireAsPredicted("bridge", plan.bridge, deployed.bridge);
         _requireAsPredicted("mediatorPayloadsLib", plan.mediatorPayloadsLib, deployed.mediatorPayloadsLib);
+        _requireAsPredicted("queuedPayoutsLib", plan.queuedPayoutsLib, deployed.queuedPayoutsLib);
         _requireAsPredicted("factory", plan.factory, deployed.factory);
         _requireAsPredicted("mediator", plan.mediator, deployed.mediator);
         _requireAsPredicted("deliveryRouter", plan.deliveryRouter, deployed.deliveryRouter);
@@ -433,6 +437,7 @@ contract DeployBridge is LinkedCode {
         requireLibraryCode("OpeningProofLib", deployed.openingProofLib);
         requireLibraryCode("BeaconLayoutLib", deployed.beaconLayoutLib);
         requireLibraryCode("MediatorPayloads", deployed.mediatorPayloadsLib);
+        requireLibraryCode("QueuedPayouts", deployed.queuedPayoutsLib);
         requireLinked("MessageBridge", deployed.bridge, _librariesOf(deployed));
         requireLinked("TokenMediator", deployed.mediator, _librariesOf(deployed));
         requireBuiltCode("MessageBridge", deployed.bridge, _librariesOf(deployed));
@@ -512,6 +517,7 @@ contract DeployBridge is LinkedCode {
         plan.beaconLayoutLib = vm.computeCreateAddress(deployer, nonce++);
         plan.bridge = vm.computeCreateAddress(deployer, nonce++);
         plan.mediatorPayloadsLib = vm.computeCreateAddress(deployer, nonce++);
+        plan.queuedPayoutsLib = vm.computeCreateAddress(deployer, nonce++);
         plan.factory = vm.computeCreateAddress(deployer, nonce++);
         plan.mediator = vm.computeCreateAddress(deployer, nonce++);
         if (chain.deliveryRouter == RouterChoice.Deploy) {
@@ -554,6 +560,7 @@ contract DeployBridge is LinkedCode {
         console2.log("  BeaconLayoutLib", plan.beaconLayoutLib);
         console2.log("  message bridge", plan.bridge);
         console2.log("  MediatorPayloads", plan.mediatorPayloadsLib);
+        console2.log("  QueuedPayouts", plan.queuedPayoutsLib);
         console2.log("  token factory", plan.factory);
         console2.log("  token mediator", plan.mediator);
         console2.log("  delivery router", plan.deliveryRouter);
@@ -642,8 +649,7 @@ contract DeployBridge is LinkedCode {
                 deployment.remoteChainId,
                 deployment.remoteBridge,
                 MessageBridge.BridgeTerms({
-                    cutoffTimestamp: chain.depositCutoffTimestamp,
-                    remoteLightClient: deployment.remoteLightClient
+                    cutoffTimestamp: chain.depositCutoffTimestamp, remoteLightClient: deployment.remoteLightClient
                 }),
                 chain.lightClient.capellaEra,
                 gate
@@ -660,7 +666,8 @@ contract DeployBridge is LinkedCode {
             receiptProof: deployed.receiptProofLib,
             openingProof: deployed.openingProofLib,
             beaconLayout: deployed.beaconLayoutLib,
-            mediatorPayloads: deployed.mediatorPayloadsLib
+            mediatorPayloads: deployed.mediatorPayloadsLib,
+            queuedPayouts: deployed.queuedPayoutsLib
         });
     }
 

@@ -159,7 +159,7 @@ BRIDGE_CONFIG="$config" forge script script/hardened/DeployBridge.s.sol --tc Dep
 
 # Both chains have no fork registry (chain A enforces, chain B only detects), so the script deploys in this order: the
 # light client at the nonce, then the gate, the three libraries of the bridge (ReceiptProofLib, OpeningProofLib,
-# BeaconLayoutLib), the message bridge, the library of the mediator (MediatorPayloads), the token factory and the token
+# BeaconLayoutLib), the message bridge, the libraries of the mediator (MediatorPayloads and QueuedPayouts), the token factory and the token
 # mediator. The local configuration deploys no delivery router. The table is in script/hardened/DeployBridge.s.sol.
 LIGHT_CLIENT_A="$(compute_address "$DEPLOYER" "$NONCE_A")"
 GATE_A="$(compute_address "$DEPLOYER" $((NONCE_A + 1)))"

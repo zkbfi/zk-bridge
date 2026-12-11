@@ -298,7 +298,9 @@ contract DeployBridgeTest is Test {
     function test_parseConfig_refusesTheRetiredGloasForkEpoch() public {
         string memory json =
             vm.replace(_validJson(), '"capellaEra":"758",', '"capellaEra":"758","gloasForkEpoch":"353024",');
-        vm.expectRevert(abi.encodeWithSelector(DeployBridge.RetiredConfigKey.selector, ".chainB.lightClient.gloasForkEpoch"));
+        vm.expectRevert(
+            abi.encodeWithSelector(DeployBridge.RetiredConfigKey.selector, ".chainB.lightClient.gloasForkEpoch")
+        );
         script.parseConfig(json);
     }
 
@@ -827,9 +829,10 @@ contract DeployBridgeTest is Test {
         assertEq(plan.chainA.beaconLayoutLib, vm.computeCreateAddress(deployer, NONCE_A + 4));
         assertEq(plan.chainA.bridge, vm.computeCreateAddress(deployer, NONCE_A + 5));
         assertEq(plan.chainA.mediatorPayloadsLib, vm.computeCreateAddress(deployer, NONCE_A + 6));
-        assertEq(plan.chainA.factory, vm.computeCreateAddress(deployer, NONCE_A + 7));
-        assertEq(plan.chainA.mediator, vm.computeCreateAddress(deployer, NONCE_A + 8));
-        assertEq(plan.chainA.deliveryRouter, vm.computeCreateAddress(deployer, NONCE_A + 9));
+        assertEq(plan.chainA.queuedPayoutsLib, vm.computeCreateAddress(deployer, NONCE_A + 7));
+        assertEq(plan.chainA.factory, vm.computeCreateAddress(deployer, NONCE_A + 8));
+        assertEq(plan.chainA.mediator, vm.computeCreateAddress(deployer, NONCE_A + 9));
+        assertEq(plan.chainA.deliveryRouter, vm.computeCreateAddress(deployer, NONCE_A + 10));
         assertEq(plan.chainB.lightClient, vm.computeCreateAddress(deployer, NONCE_B));
         assertEq(plan.chainB.observedLightClient, vm.computeCreateAddress(deployer, NONCE_B + 1));
         assertEq(plan.chainB.registry, vm.computeCreateAddress(deployer, NONCE_B + 2));
@@ -839,8 +842,9 @@ contract DeployBridgeTest is Test {
         assertEq(plan.chainB.beaconLayoutLib, vm.computeCreateAddress(deployer, NONCE_B + 6));
         assertEq(plan.chainB.bridge, vm.computeCreateAddress(deployer, NONCE_B + 7));
         assertEq(plan.chainB.mediatorPayloadsLib, vm.computeCreateAddress(deployer, NONCE_B + 8));
-        assertEq(plan.chainB.factory, vm.computeCreateAddress(deployer, NONCE_B + 9));
-        assertEq(plan.chainB.mediator, vm.computeCreateAddress(deployer, NONCE_B + 10));
+        assertEq(plan.chainB.queuedPayoutsLib, vm.computeCreateAddress(deployer, NONCE_B + 9));
+        assertEq(plan.chainB.factory, vm.computeCreateAddress(deployer, NONCE_B + 10));
+        assertEq(plan.chainB.mediator, vm.computeCreateAddress(deployer, NONCE_B + 11));
         assertEq(plan.chainB.deliveryRouter, address(0), "chain B deploys no delivery router");
 
         (DeployBridge.ChainDeployment memory deploymentA, DeployBridge.ChainDeployment memory deploymentB) =
@@ -851,13 +855,13 @@ contract DeployBridgeTest is Test {
         uint256 gasBefore = gasleft();
         DeployBridge.ChainAddresses memory actualA = script.deployChain(deploymentA);
         console2.log("gas of deployChain for chain A (all contracts and the read-back)", gasBefore - gasleft());
-        assertEq(vm.getNonce(deployer), NONCE_A + 10, "ten contracts left the deployer on chain A");
+        assertEq(vm.getNonce(deployer), NONCE_A + 11, "eleven contracts left the deployer on chain A");
         vm.chainId(369);
         vm.setNonce(deployer, uint64(NONCE_B));
         gasBefore = gasleft();
         DeployBridge.ChainAddresses memory actualB = script.deployChain(deploymentB);
         console2.log("gas of deployChain for chain B (all contracts and the read-back)", gasBefore - gasleft());
-        assertEq(vm.getNonce(deployer), NONCE_B + 11, "eleven contracts left the deployer on chain B");
+        assertEq(vm.getNonce(deployer), NONCE_B + 12, "twelve contracts left the deployer on chain B");
 
         _assertSameAddresses(plan.chainA, actualA);
         _assertSameAddresses(plan.chainB, actualB);
@@ -1007,8 +1011,8 @@ contract DeployBridgeTest is Test {
     /// predicted address, so a wrong rule would make the mediator refuse the factory on every honest deployment.
     function test_factoryOfEachMediatorIsThePredictedAddress() public {
         _deployBoth();
-        assertEq(planned.chainA.factory, vm.computeCreateAddress(deployer, NONCE_A + 7));
-        assertEq(planned.chainB.factory, vm.computeCreateAddress(deployer, NONCE_B + 9));
+        assertEq(planned.chainA.factory, vm.computeCreateAddress(deployer, NONCE_A + 8));
+        assertEq(planned.chainB.factory, vm.computeCreateAddress(deployer, NONCE_B + 10));
         assertEq(address(TokenMediator(deployedA.mediator).tokenFactory()), planned.chainA.factory);
         assertEq(address(TokenMediator(deployedB.mediator).tokenFactory()), planned.chainB.factory);
         assertGt(planned.chainA.factory.code.length, 0);
@@ -1052,7 +1056,7 @@ contract DeployBridgeTest is Test {
         assertEq(plan.chainB.deliveryRouter, address(0));
         assertEq(
             plan.chainB.mediator,
-            vm.computeCreateAddress(deployer, NONCE_B + 10),
+            vm.computeCreateAddress(deployer, NONCE_B + 11),
             "the offsets before the router do not move"
         );
 
@@ -1062,7 +1066,7 @@ contract DeployBridgeTest is Test {
         vm.setNonce(deployer, uint64(NONCE_B));
         DeployBridge.ChainAddresses memory deployed = script.deployChain(deploymentB);
         assertEq(deployed.deliveryRouter, address(0));
-        assertEq(vm.getNonce(deployer), NONCE_B + 11, "the mediator is the last contract of the deployer");
+        assertEq(vm.getNonce(deployer), NONCE_B + 12, "the router-less chain ends with the mediator");
         _assertSameAddresses(plan.chainB, deployed);
 
         // The key may also be absent.
@@ -1171,7 +1175,9 @@ contract DeployBridgeTest is Test {
         for (uint256 i = 0; i < 2; i++) {
             TokenMediator mediator = TokenMediator(mediators[i]);
             MessageBridge bridge = MessageBridge(bridges[i]);
-            assertEq(mediator.remoteChainId(), bridge.remoteChainId(), "the mediator takes the remote chain of the bridge");
+            assertEq(
+                mediator.remoteChainId(), bridge.remoteChainId(), "the mediator takes the remote chain of the bridge"
+            );
             assertEq(bridge.destinationChainId(), bridge.remoteChainId(), "the interface view agrees");
             assertEq(address(mediator.bridgeContract()), bridges[i], "control: the mediator reads this bridge");
         }
@@ -1481,7 +1487,7 @@ contract DeployBridgeTest is Test {
 
         // The prediction itself is checked first, for each contract.
         (d, deployed) = _honestChainA();
-        string[10] memory names = [
+        string[11] memory names = [
             "lightClient",
             "gate",
             "receiptProofLib",
@@ -1489,6 +1495,7 @@ contract DeployBridgeTest is Test {
             "beaconLayoutLib",
             "bridge",
             "mediatorPayloadsLib",
+            "queuedPayoutsLib",
             "factory",
             "mediator",
             "deliveryRouter"
@@ -1515,15 +1522,16 @@ contract DeployBridgeTest is Test {
             a.beaconLayoutLib,
             a.bridge,
             a.mediatorPayloadsLib,
+            a.queuedPayoutsLib,
             a.factory,
             a.mediator,
             a.deliveryRouter
         );
     }
 
-    /// @dev Reads one of the ten predicted contracts by its position in `verifyDeployment`.
+    /// @dev Reads one of the eleven predicted contracts by its position in `verifyDeployment`.
     function _slot(DeployBridge.ChainAddresses memory a, uint256 index) internal pure returns (address) {
-        address[10] memory all = [
+        address[11] memory all = [
             a.lightClient,
             a.gate,
             a.receiptProofLib,
@@ -1531,6 +1539,7 @@ contract DeployBridgeTest is Test {
             a.beaconLayoutLib,
             a.bridge,
             a.mediatorPayloadsLib,
+            a.queuedPayoutsLib,
             a.factory,
             a.mediator,
             a.deliveryRouter
@@ -1546,9 +1555,10 @@ contract DeployBridgeTest is Test {
         if (index == 4) a.beaconLayoutLib = value;
         if (index == 5) a.bridge = value;
         if (index == 6) a.mediatorPayloadsLib = value;
-        if (index == 7) a.factory = value;
-        if (index == 8) a.mediator = value;
-        if (index == 9) a.deliveryRouter = value;
+        if (index == 7) a.queuedPayoutsLib = value;
+        if (index == 8) a.factory = value;
+        if (index == 9) a.mediator = value;
+        if (index == 10) a.deliveryRouter = value;
     }
 
     /// Claim: the post-deploy check catches a mediator that names the wrong remote mediator. Shows: a mediator built
@@ -1569,7 +1579,9 @@ contract DeployBridgeTest is Test {
         // A second bridge with the same settings is a different contract, so the mediator names the wrong bridge.
         (d, deployed) = _honestChainA();
         MessageBridge otherBridge = _newBridgeA(deployed, d.remoteBridge, d.remoteLightClient, 0, 0);
-        _swapMediator(d, deployed, MediatorBuild.deploy(_mediatorTerms(d, address(otherBridge)), d.chain.remoteChainName));
+        _swapMediator(
+            d, deployed, MediatorBuild.deploy(_mediatorTerms(d, address(otherBridge)), d.chain.remoteChainName)
+        );
         vm.expectRevert(abi.encodeWithSelector(DeployBridge.DeploymentMismatch.selector, "mediator.bridgeContract"));
         script.verifyDeployment(d, deployed);
 
