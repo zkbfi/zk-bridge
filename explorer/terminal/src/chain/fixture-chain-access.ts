@@ -75,6 +75,10 @@ export function createFixtureChainAccess(
     async nativeBalances(addresses) {
       return addresses.map((_, index) => ({ first: BigInt(index + 1) * 10n ** 18n, second: BigInt(index) * 10n ** 21n }))
     },
+    async readBound() {
+      // The fixture chains have no mediator to read, so the planner says that the views cannot be read.
+      return null
+    },
     async readRouterAddresses() {
       return settings.routerAddresses
     },

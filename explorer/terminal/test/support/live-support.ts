@@ -110,6 +110,9 @@ export function fakeChainAccesses() {
       flowClient: () => {
         throw new Error(`build ${build}`)
       },
+      readBound: async () => {
+        throw new Error(`build ${build}`)
+      },
     }
   }
   return { environments, createChainAccess }

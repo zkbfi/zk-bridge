@@ -175,6 +175,7 @@ export function createConnectionRuntime(input: ConnectionRuntimeInput): Connecti
       readSnapshots: (request) => chainAccess.readSnapshots(request),
       nativeBalances: (addresses) => chainAccess.nativeBalances(addresses),
       readRouterAddresses: (request) => chainAccess.readRouterAddresses(request),
+      readBound: (request) => chainAccess.readBound(request),
       flowClient: (chainId) => chainAccess.flowClient(chainId),
     },
     sharedPair,

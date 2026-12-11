@@ -8,6 +8,7 @@ import type { FlowChainClient } from '../flow/transaction-flow'
 import type { ChainConfig, PairConfig, TokenInfo } from '../model/types'
 import { buildRpcTransport, CLIENT_BATCH, rpcChain } from './rpc-transport'
 import { readChainSnapshot, readRouterAddresses, type ChainSnapshotResult, type ReadClient, type RouterAddressesReading } from './live-reads'
+import { readBoundReading, type BoundReading } from './bound-reading'
 
 /** The RPC URL of a chain is not set. */
 export class MissingRpcError extends Error {
@@ -44,6 +45,8 @@ export interface ChainAccess {
   readRouterAddresses(input: { chainId: number; router: Address }): Promise<RouterAddressesReading>
   /** The client for the transaction flow of a chain. It throws {@link MissingRpcError} when the URL is not set. */
   flowClient(chainId: number): FlowChainClient
+  /** The bound views of one token on the token mediator of a chain, for the transfer planner. Null when they cannot be read. It never throws. */
+  readBound(input: { chainId: number; token: Address }): Promise<BoundReading | null>
 }
 
 /**
@@ -112,6 +115,14 @@ export function createRpcChainAccess(
         return await readRouterAddresses(clientOf(chainById(chainId)), { router })
       } catch (error) {
         return { kind: 'unreadable', reason: error instanceof Error ? error.message : String(error) }
+      }
+    },
+    async readBound({ chainId, token }) {
+      try {
+        const chain = chainById(chainId)
+        return await readBoundReading(clientOf(chain), chain.contracts.tokenMediator, token)
+      } catch {
+        return null
       }
     },
     flowClient(chainId) {
