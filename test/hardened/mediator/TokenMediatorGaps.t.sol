@@ -216,7 +216,7 @@ contract TokenMediatorGapsTest is MediatorFixture {
     /// token and reverts with `ReleaseOutOfGas`. Shows: at the smallest gas that delivers, carol is paid in full (never
     /// a failed release); below it every attempt reverts and leaves the record and the balances as they were, and at
     /// least one of them reverts with `ReleaseOutOfGas` for the token. Matters: before 2026-11-01 this case ended as a
-    /// final `ReleaseFailed`, so an executor could turn a lack of gas into a lost release; now it only reverts its own
+    /// `ReleaseFailed`, so an executor could turn a lack of gas into a lost release; now it only reverts its own
     /// transaction.
     function test_aReleaseThatReachesTheTransferWithOnlyTheReserveLeftReverts() public {
         _bridgeAtoB(alice, address(tokenA), bob, 100 ether);
@@ -232,7 +232,10 @@ contract TokenMediatorGapsTest is MediatorFixture {
                 ambA.execute(message.target, message.data, message.sender, bytes32(CHAIN_B), message.id, lower);
             vm.revertToState(snapshot);
             assertFalse(failedOk, "less gas reverts");
-            if (keccak256(error) == keccak256(abi.encodeWithSelector(TokenMediator.ReleaseOutOfGas.selector, address(tokenA)))) {
+            if (
+                keccak256(error)
+                    == keccak256(abi.encodeWithSelector(TokenMediator.ReleaseOutOfGas.selector, address(tokenA)))
+            ) {
                 sawOutOfGas = true;
             }
         }

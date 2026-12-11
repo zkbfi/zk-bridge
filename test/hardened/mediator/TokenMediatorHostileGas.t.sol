@@ -10,8 +10,8 @@ import {DenyListToken} from "./utils/MediatorSupport.sol";
 import {GasBurningToken, InvalidOpcodeToken, RevertingToken} from "./utils/HostileTokens.sol";
 
 /// @notice A native token whose transfer uses much gas, or burns all the gas, or reverts. The release runs on the real
-/// `MessageBridge` and the real mediator. The rule: a token that refuses (it reverts with gas to spare) ends with a
-/// recorded `ReleaseFailed`, and the delivery completes; a token that runs out of the gas it got makes the delivery
+/// `MessageBridge` and the real mediator. The rule: a token that refuses (it reverts with gas to spare) makes the delivery
+/// revert (`ReleaseRefused`), and the release waits; a token that runs out of the gas it got also makes the delivery
 /// revert (`ReleaseOutOfGas`), and the message waits for an executor with more gas. Each test reads the status that the
 /// real bridge keeps for the message.
 contract TokenMediatorHostileGasTest is WorldSupport {
@@ -76,12 +76,11 @@ contract TokenMediatorHostileGasTest is WorldSupport {
         }
     }
 
-
     /// Claim: a token whose transfer burns 300,000 gas is paid when the executor brings the gas, and an executor that
     /// brings too little only reverts its own transaction. Shows: below the least gas that delivers, every attempt
     /// reverts and leaves the message waiting with nothing moved, and at least one of them reverts with
     /// `ReleaseOutOfGas` (the transfer ran out, not the proof); at the least gas the recipient is paid. Matters: before
-    /// this redesign such a token ended with a final `ReleaseFailed` under the default gas of the message, and the
+    /// this redesign such a token ended with a `ReleaseFailed` under the default gas of the message, and the
     /// sender had to know to ask for more.
     function test_aHeavyTokenIsPaidWhenTheExecutorBringsTheGas() public {
         GasBurningToken token = new GasBurningToken(300_000);
@@ -120,7 +119,7 @@ contract TokenMediatorHostileGasTest is WorldSupport {
     /// proof delivers. Shows: attempts with 1,000,000 and 10,000,000 gas revert with `ReleaseOutOfGas` and leave
     /// everything as it was; after the code of the token is replaced by a plain token with the same storage, the
     /// release pays the recipient. Matters: a failure that used up all its gas reads as a lack of gas, never as a
-    /// refusal, so an executor cannot turn starvation into a final `ReleaseFailed`. The price: a token that burns all
+    /// refusal, so an executor cannot turn starvation into a `ReleaseFailed`. The price: a token that burns all
     /// its gas keeps its release undelivered, instead of ending it.
     function test_aTokenThatBurnsAllItsGasKeepsItsReleaseWaiting() public {
         InvalidOpcodeToken token = new InvalidOpcodeToken();

@@ -12,8 +12,8 @@ import {WorldSupport} from "../utils/WorldSupport.sol";
 import {DenyListToken} from "./utils/MediatorSupport.sol";
 
 /// @notice A token that an issuer can freeze, and a recipient that is a contract. Both run through the real bridge and
-/// the real mediator. A release that the token refuses is final: the handler emits `ReleaseFailed`, and nobody is paid. The
-/// tests assert who is paid, who is not, and every balance.
+/// the real mediator. A release that the token refuses reverts the delivery (`ReleaseRefused`), and nobody is paid until the
+/// token allows it. The tests assert who is paid, who is not, and every balance.
 contract TokenMediatorPauseTest is WorldSupport {
     uint256 internal constant AMOUNT = 100 ether;
 
@@ -67,7 +67,9 @@ contract TokenMediatorPauseTest is WorldSupport {
 
         token.pause();
         vm.chainId(bridgeA.localChainId());
-        vm.expectRevert(abi.encodeWithSelector(TokenMediator.ReleaseRefused.selector, address(token), recipient, AMOUNT));
+        vm.expectRevert(
+            abi.encodeWithSelector(TokenMediator.ReleaseRefused.selector, address(token), recipient, AMOUNT)
+        );
         bridgeA.executeMessage(transit.proof);
         assertFalse(bridgeA.messageCallStatus(transit.messageId), "the delivery reverts, so the message waits");
         assertEq(token.balanceOf(recipient), 0, "nobody is paid");
