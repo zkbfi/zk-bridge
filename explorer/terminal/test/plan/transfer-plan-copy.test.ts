@@ -25,7 +25,7 @@ function reading(overrides: Partial<BoundReading> = {}): BoundReading {
 
 describe('planForAmount', () => {
   test('a release larger than the window allowance splits into the window now and the window after', () => {
-    const plan = planForAmount({ amount: 300n, reading: reading(), now: NOW, withCall: false })
+    const plan = planForAmount({ amount: 300n, reading: reading(), now: NOW })
     expect(plan?.arrivesNow).toBe(100n)
     expect(plan?.queuedRest).toBe(200n)
     expect(plan?.split.pace).toBe('steady')
@@ -36,12 +36,12 @@ describe('planForAmount', () => {
   })
 
   test('an amount that fits the allowance has no plan', () => {
-    expect(planForAmount({ amount: 50n, reading: reading(), now: NOW, withCall: false })).toBeNull()
+    expect(planForAmount({ amount: 50n, reading: reading(), now: NOW })).toBeNull()
   })
 
   test('a token that is uncapped (young) has no plan', () => {
     const young = reading({ shareBps: 0n, allowanceNow: UNCAPPED_WINDOW_ALLOWANCE, firstRelayAt: NOW - 5n * DAY })
-    expect(planForAmount({ amount: 100n, reading: young, now: NOW, withCall: false })).toBeNull()
+    expect(planForAmount({ amount: 100n, reading: young, now: NOW })).toBeNull()
   })
 })
 
@@ -124,7 +124,7 @@ describe('split wording', () => {
   })
 
   test('piece rows name today and later windows', () => {
-    const plan = planForAmount({ amount: 300n, reading: reading(), now: NOW, withCall: false })
+    const plan = planForAmount({ amount: 300n, reading: reading(), now: NOW })
     expect(pieceRows({ pieces: plan!.split.pieces, token: TOKEN, windowSeconds: DAY })).toEqual(['Today: 100 TST', 'In 1 day: 200 TST'])
   })
 })
