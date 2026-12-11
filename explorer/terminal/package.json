@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@zkb/data": "workspace:*",
     "@ledgerhq/hw-app-eth": "7.8.19",
     "@ledgerhq/hw-transport": "6.36.0",
     "@ledgerhq/hw-transport-node-hid": "6.33.5",
