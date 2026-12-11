@@ -72,11 +72,12 @@ export interface BootstrapResult {
 }
 
 /**
- * Builds the services from the environment.
+ * Builds the services from the environment, without opening the signer. The read-only commands use it, so they never reach
+ * the secret store or a private key.
  *
  * @throws Error when the deployment file cannot be read, or when a setting is malformed.
  */
-export async function buildServices(machine: BootstrapMachine): Promise<BootstrapResult> {
+export async function buildReadOnlyServices(machine: BootstrapMachine): Promise<Omit<BootstrapResult, 'initialSigner'>> {
   const { environment } = machine
   const signing = createDefaultSigningServices(environment)
   const useFixture = environment.EXPLORER_DATA === 'fixture'
@@ -86,7 +87,6 @@ export async function buildServices(machine: BootstrapMachine): Promise<Bootstra
   const proverSetup = machine.proverSetup ?? createDefaultProverSetupServices(environment, machine.platform === undefined ? {} : { platform: machine.platform })
   const connection = useFixture ? null : createLiveConnection({ pairId, pair, deployment, environment, user: await startupSettings(proverSetup, pair) })
   return {
-    initialSigner: await startupSigner(signing),
     services: {
       pair,
       dataSource: connection === null ? createFixtureDataSource({ now: machine.now }) : connection.dataSource,
@@ -101,6 +101,16 @@ export async function buildServices(machine: BootstrapMachine): Promise<Bootstra
       forkSchedules: createForkScheduleStore(fileForkScheduleText(forkScheduleDirectory(environment))),
     },
   }
+}
+
+/**
+ * Builds the services and opens the signer that the environment names (a private key or its file), for the dashboard.
+ *
+ * @throws Error when the deployment file cannot be read, or when a setting is malformed.
+ */
+export async function buildServices(machine: BootstrapMachine): Promise<BootstrapResult> {
+  const { services } = await buildReadOnlyServices(machine)
+  return { services, initialSigner: await startupSigner(services.signing) }
 }
 
 /** The finality variables of the environment, which `loadPair` reads. No URL goes to `loadPair`. */
