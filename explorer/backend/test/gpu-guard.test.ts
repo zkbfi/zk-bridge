@@ -658,6 +658,17 @@ describe("the abandoned-start signal", () => {
     expect(patchedIds(made.runpod)[0]).toContain(A.id);
   });
 
+  it("still counts a trip, and holds at maxTripsPerDay, when a tier stopped for an abandoned start had an hour over the limit", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B], settings: { maxTripsPerDay: 1 } });
+    setLive(made.runpod, A.id);
+    setLive(made.runpod, B.id);
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(made.stateOf("gpu-24gb")?.state).toBe("abandoned");
+    made.runpod.tiers[A.id]!.records = [{ startTime: "2026-11-17T11:00:00Z", endTime: "2026-11-17T11:00:00Z", serverlessId: A.id, totalAmount: 0.9 }];
+    await made.guard.checkSpend();
+    expect(made.stateOf("gpu-24gb")).toMatchObject({ state: "held", tripsLast24h: 1, lastTrip: { signal: "spend", evidence: "hour 2026-11-17T11:00:00Z billed $0.90" } });
+  });
+
   it("does not write to a tier that is already at max 0", async () => {
     const made = make({ endpoints: [GPU_A, GPU_B] });
     made.runpod.tiers[A.id]!.live = { min: 0, max: 0, idleTimeout: 30 };

@@ -213,6 +213,15 @@ export function createGpuGuard(input: {
   async function trip(tier: Tier, signal: Signal, evidence: string): Promise<void> {
     const before = await readWorkers(tier);
     await writeWorkers(tier, { min: 0, max: 0, idleTimeout: before.idleTimeout });
+    recordTrip(tier, { before, signal, evidence });
+  }
+
+  /**
+   * Counts a trip on a tier already at 0 workers: a trip, its cool-down, and a hold at `maxTripsPerDay`. Used by `trip`, and
+   * when a tier stopped for an abandoned start turns out to be over a limit, so the abandoned state never hides a trip.
+   */
+  function recordTrip(tier: Tier, tripped: { before: Workers; signal: Signal; evidence: string }): void {
+    const { before, signal, evidence } = tripped;
     const at = input.now();
     tier.trips = [...tier.trips.filter((time) => time > at - DAY_MILLISECONDS), at];
     tier.zeroed = { workers: before, restoreAt: at + settings.cooldownMinutes * 60_000, signal };
@@ -331,8 +340,11 @@ export function createGpuGuard(input: {
   async function spendOfTier(tier: Tier): Promise<void> {
     const over = await dearHours(tier);
     const [worst] = over;
-    // A tier that is already stopped is not stopped again; the hour is judged.
-    if (worst !== undefined && tier.zeroed === null) await trip(tier, "spend", `hour ${worst.start} billed $${worst.amountUsd.toFixed(2)}`);
+    const evidence = worst === undefined ? "" : `hour ${worst.start} billed $${worst.amountUsd.toFixed(2)}`;
+    // A tier that is already stopped is not stopped again; the hour is judged. A tier stopped only for an abandoned start
+    // still gets the trip counted, so routine stops never hide an over-limit hour from the hold.
+    if (worst !== undefined && tier.zeroed === null) await trip(tier, "spend", evidence);
+    else if (worst !== undefined && tier.zeroed?.signal === "abandoned-start") recordTrip(tier, { before: tier.zeroed.workers, signal: "spend", evidence });
     for (const hour of over) tier.judged.add(hour.start);
     // The hours judged in this check, kept across a restart.
     save(tier);
