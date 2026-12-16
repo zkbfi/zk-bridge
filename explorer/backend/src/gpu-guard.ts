@@ -10,6 +10,10 @@
  * tier is held at 0 until its live `max` is seen above 0 again (the owner ran `deploy/runpod/apply.mjs --apply`).
  * `deploy/runpod/endpoints.json` stays the owner of the worker counts; this is an emergency override.
  *
+ * A third, routine action (`abandonStarts`, 2026-12-14 "abandoned-start"): when a proof moves to another GPU tier because
+ * a tier's start wait ran out, the left tier is set to 0 workers the same way for `abandonedStart.cooldownMinutes` and put
+ * back by the same restore. It is not a trip and does not count toward `maxTripsPerDay`.
+ *
  * The state of each tier (`zeroed` with the workers to put back and when, `held`, the trips of the last 24 hours and the
  * last trip) is kept in the backend database (`gpu_guard_state`) when a `storage` is given, written after every trip,
  * restore, release and hold and read when the guard is created. A restart in a cool-down continues it, a hold stays,
@@ -23,6 +27,7 @@
  * and retried at the next check, and does not stop the other tiers. A tier is never marked tripped unless the PATCH
  * worked. The key travels in the Authorization header only, and no log line holds it.
  */
+import type { ProveTiming } from "@zk-bridge/shared/prover";
 import type { BillingEndpoint } from "./billing.ts";
 import { RUNPOD_REST_URL, RunPodRequestError, reasonOf, runPodRequest } from "./runpod-rest.ts";
 import type { Logger } from "./logger.ts";
@@ -42,6 +47,8 @@ export type GpuGuardSettings = {
   readonly maxTripsPerDay: number;
   /** How long a tier is left alone after RunPod answered it 429 (request limit), when RunPod names no `Retry-After`. */
   readonly backoffSeconds: number;
+  /** A GPU tier that a proof left, when its start wait ran out, is set to 0 workers for `cooldownMinutes`. Not a trip. */
+  readonly abandonedStart: { readonly enabled: boolean; readonly cooldownMinutes: number };
 };
 
 /** The state of one tier, for the private billing figures. */
@@ -49,8 +56,8 @@ export type GpuGuardTierState = {
   readonly tier: string;
   /** The first 6 characters of the endpoint identifier. */
   readonly endpointId: string;
-  /** `ok`; `tripped` (set to 0 workers until `until`); `held` (set to 0 workers, not restored on its own). */
-  readonly state: "ok" | "tripped" | "held";
+  /** `ok`; `tripped` (set to 0 workers until `until`); `abandoned` (set to 0 workers until `until`, not a trip); `held` (set to 0 workers, not restored on its own). */
+  readonly state: "ok" | "tripped" | "abandoned" | "held";
   /** When a tripped tier is put back (ISO time); null otherwise. */
   readonly until: string | null;
   readonly lastTrip: { readonly at: string; readonly signal: "stuck-worker" | "spend"; readonly evidence: string } | null;
@@ -62,6 +69,11 @@ export interface GpuGuard {
   checkWorkers(): Promise<void>;
   /** Checks the last completed hours of the bill of every tier once. Never throws. */
   checkSpend(): Promise<void>;
+  /**
+   * Stops the GPU tiers that a proof left: each tier with a start wait that ran out during the job (`startWaitMilliseconds`
+   * reached its `startWaitSeconds`), other than the tier that gave the proof. Queued behind a check in flight. Never throws.
+   */
+  abandonStarts(input: { readonly winnerLabel: string; readonly startWaitMilliseconds: number }): Promise<void>;
   /** Checks now, then on the intervals of the settings. `stop` ends the timers and waits for a check in flight. */
   start(): { stop(): Promise<void> };
   /** The state of each tier. */
@@ -77,8 +89,11 @@ type Tier = {
   busySince: Map<string, number>;
   /** The start times of the hours already judged. */
   judged: Set<string>;
-  /** Set when the guard changed the endpoint: what to put back, and when. */
-  zeroed: { workers: Workers; restoreAt: number } | null;
+  /**
+   * Set when the guard changed the endpoint: what to put back, when, and why. `signal` is absent in a row saved before it
+   * was kept; such a row is a trip.
+   */
+  zeroed: { workers: Workers; restoreAt: number; signal?: Signal | "abandoned-start" } | null;
   held: boolean;
   /** When a held tier's endpoint was last read for a release (0: never since the start). Not kept across restarts. */
   heldCheckedAt: number;
@@ -87,6 +102,17 @@ type Tier = {
   trips: number[];
   last: { at: number; signal: Signal; evidence: string } | null;
 };
+
+/**
+ * The input of `abandonStarts` for a proof, from its `prove_timing` fields: the label of the tier that gave the proof and
+ * the time spent pinging GPU tiers. Null when the prover reported no label or no start wait (an older prover or a local one).
+ */
+export function abandonInputOf(timing: ProveTiming | null): { winnerLabel: string; startWaitMilliseconds: number } | null {
+  const winnerLabel = timing?.endpoint;
+  const startWaitMilliseconds = timing?.start_wait_ms;
+  if (typeof winnerLabel !== "string" || typeof startWaitMilliseconds !== "number") return null;
+  return { winnerLabel, startWaitMilliseconds };
+}
 
 /** The worker states that are billed and busy. */
 const BUSY = new Set(["running", "initializing", "unhealthy"]);
@@ -189,7 +215,7 @@ export function createGpuGuard(input: {
     await writeWorkers(tier, { min: 0, max: 0, idleTimeout: before.idleTimeout });
     const at = input.now();
     tier.trips = [...tier.trips.filter((time) => time > at - DAY_MILLISECONDS), at];
-    tier.zeroed = { workers: before, restoreAt: at + settings.cooldownMinutes * 60_000 };
+    tier.zeroed = { workers: before, restoreAt: at + settings.cooldownMinutes * 60_000, signal };
     tier.last = { at, signal, evidence };
     tier.busySince.clear();
     logger.error("gpu_guard_tripped", { tier: tier.name, endpointId: tier.endpoint.id.slice(0, 6), signal, evidence, tripsLast24h: tier.trips.length });
@@ -226,15 +252,23 @@ export function createGpuGuard(input: {
     logger.info("gpu_guard_restored", { tier: tier.name, endpointId, workers: zeroed.workers });
   }
 
-  /** The workers of the tier now: the stuck one, as evidence, when there is one. @throws Error when the list cannot be read. */
-  async function stuckWorker(tier: Tier): Promise<string | null> {
+  /** The workers of the tier that have an id and a status, as RunPod lists them. @throws Error when the list cannot be read. */
+  async function listWorkers(tier: Tier): Promise<Array<{ id: string; status: string }>> {
     const body = (await call(tier, `${endpointPath(tier)}/workers`)) as { workers?: unknown } | null;
     if (!Array.isArray(body?.workers)) throw new Error("the worker list is missing");
+    return (body.workers as Array<{ id?: unknown; status?: unknown }>).flatMap((worker) =>
+      typeof worker?.id === "string" && typeof worker.status === "string" ? [{ id: worker.id, status: worker.status }] : [],
+    );
+  }
+
+  /** The workers of the tier now: the stuck one, as evidence, when there is one. @throws Error when the list cannot be read. */
+  async function stuckWorker(tier: Tier): Promise<string | null> {
+    const workers = await listWorkers(tier);
     const at = input.now();
     const busy = new Map<string, number>();
     let stuck: string | null = null;
-    for (const worker of body.workers as Array<{ id?: unknown; status?: unknown }>) {
-      if (typeof worker?.id !== "string" || typeof worker.status !== "string" || !BUSY.has(worker.status.toLowerCase())) continue;
+    for (const worker of workers) {
+      if (!BUSY.has(worker.status.toLowerCase())) continue;
       const since = tier.busySince.get(worker.id) ?? at;
       busy.set(worker.id, since);
       if (stuck === null && at - since > settings.stuckMinutes * 60_000) stuck = `worker ${worker.id} ${worker.status.toLowerCase()} for ${Math.floor((at - since) / 60_000)} minutes`;
@@ -304,6 +338,34 @@ export function createGpuGuard(input: {
     save(tier);
   }
 
+  /**
+   * Sets a tier that a proof left to 0 workers for `abandonedStart.cooldownMinutes`, so its idle workers stop billing. It is
+   * not a trip and does not count toward `maxTripsPerDay`. A tier at max 0 is not touched, and neither is a tier with a
+   * running worker (a job may be on it); the next proof decides again. @throws Error when the endpoint cannot be read or changed.
+   */
+  async function abandonTier(tier: Tier): Promise<void> {
+    const live = await readWorkers(tier);
+    if (live.max === 0) return;
+    const endpointId = tier.endpoint.id.slice(0, 6);
+    // Only a running worker may hold another job; a worker still initializing is the start the proof left, which is the waste to stop.
+    if ((await listWorkers(tier)).some((worker) => worker.status.toLowerCase() === "running")) {
+      logger.info("gpu_guard_abandon_skipped", { tier: tier.name, endpointId, detail: "a worker of the tier is running; the next proof decides again" });
+      return;
+    }
+    await writeWorkers(tier, { min: 0, max: 0, idleTimeout: live.idleTimeout });
+    tier.zeroed = { workers: live, restoreAt: input.now() + settings.abandonedStart.cooldownMinutes * 60_000, signal: "abandoned-start" };
+    save(tier);
+    logger.info("gpu_guard_abandoned_start", { tier: tier.name, endpointId, cooldownMinutes: settings.abandonedStart.cooldownMinutes });
+  }
+
+  /** Whether a tier is a GPU tier whose start wait ran out during the job, and that is not the tier that gave the proof. */
+  function isAbandoned(tier: Tier, abandon: { winnerLabel: string; startWaitMilliseconds: number }): boolean {
+    const { startWaitSeconds, label } = tier.endpoint;
+    if (startWaitSeconds === undefined || label === abandon.winnerLabel) return false;
+    if (abandon.startWaitMilliseconds < startWaitSeconds * 1000) return false;
+    return tier.zeroed === null && !tier.held;
+  }
+
   let running = Promise.resolve();
   const guard: GpuGuard = {
     async checkWorkers() {
@@ -311,6 +373,16 @@ export function createGpuGuard(input: {
     },
     async checkSpend() {
       await Promise.all(tiers.map((tier) => guarded(tier, () => spendOfTier(tier), "gpu_guard_spend_unread")));
+    },
+    abandonStarts(abandon) {
+      const work = async () => {
+        if (!settings.abandonedStart.enabled) return;
+        const abandoned = tiers.filter((tier) => isAbandoned(tier, abandon));
+        await Promise.all(abandoned.map((tier) => guarded(tier, () => abandonTier(tier), "gpu_guard_abandon_failed")));
+      };
+      const next = running.then(work);
+      running = next;
+      return next;
     },
     start() {
       const queue = (work: () => Promise<void>) => void (running = running.then(work));
@@ -331,7 +403,7 @@ export function createGpuGuard(input: {
       return tiers.map((tier) => ({
         tier: tier.name,
         endpointId: tier.endpoint.id.slice(0, 6),
-        state: tier.held ? "held" : tier.zeroed === null ? "ok" : "tripped",
+        state: tier.held ? "held" : tier.zeroed === null ? "ok" : tier.zeroed.signal === "abandoned-start" ? "abandoned" : "tripped",
         until: tier.zeroed === null || tier.held ? null : new Date(tier.zeroed.restoreAt).toISOString(),
         lastTrip: tier.last === null ? null : { at: new Date(tier.last.at).toISOString(), signal: tier.last.signal, evidence: tier.last.evidence },
         tripsLast24h: tripsInLastDay(tier),

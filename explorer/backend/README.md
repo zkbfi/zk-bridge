@@ -472,6 +472,8 @@ Settings, all optional (`watch` in the configuration file):
 | `gpuGuard.cooldownMinutes` | 10 | How long a tripped tier stays at 0 workers before its workers are put back (only if it still reads `max: 0`). |
 | `gpuGuard.maxTripsPerDay` | 3 | The trip that makes this many in 24 hours is held: the tier stays at 0 until `deploy/runpod/apply.mjs --apply` sets its workers again. A held tier is read for its release only every `spendCheckSeconds`. |
 | `gpuGuard.backoffSeconds` | 900 | How long the guard leaves a tier alone after RunPod answers it 429 (its daily request limit), when the answer has no `Retry-After` (which is used instead, at most 3600 s). One `gpu_guard_rate_limited` warning per back-off. |
+| `gpuGuard.abandonedStart.enabled` | true | Sets a GPU tier that a proof left (its start wait ran out and another tier gave the proof) to 0 workers. Not a trip (see "GPU spend guard", 2026-12-14). |
+| `gpuGuard.abandonedStart.cooldownMinutes` | 10 | How long an abandoned tier stays at 0 workers before its workers are put back, at the first worker check after this time. |
 | `warmup.dailyCapSeconds` | 3600 | The most warm-up seconds in any 24 hours, both directions together. |
 | `warmup.pingTimeoutSeconds` | 300 | How long one ping may wait for a cold worker. |
 | `warmup.leadSeconds` | none | The fixed lead time of before 2026-11-01. Still accepted; it does nothing and the start log warns (`config_ignored`). |
@@ -729,6 +731,18 @@ the signal and the evidence. After `gpuGuard.cooldownMinutes` the remembered wor
 again, which is what `deploy/runpod/apply.mjs --apply` does (`gpu_guard_released`). `deploy/runpod/endpoints.json` stays
 the owner of the worker counts; the guard is an emergency override. Its state per tier is `account.gpuGuard` of `/billing`
 and the `billing.gpuGuard` of `/warmup/summary`, for a direct local request only.
+
+**2026-12-14 abandoned-start.** A proof can move to another GPU tier while the first tier is still starting. From 2026-12-09
+to 12-11 the 24 GB tier kept booting and billing for 16 hours after its proofs had moved to the 32 GB tier ($4.43 for 9
+proofs). The owner chose this fix: "Stop the losing tier when a proof moves elsewhere. When the backend gives up on a tier,
+it sets that tier's worker limit to 0 for a short cool-down, using the guard's existing shut-down and restore." When a
+proof reports a `start_wait_ms` at least as long as a GPU tier's `startWaitSeconds`, and another tier gave the proof,
+the guard sets that tier to `{ min: 0, max: 0, idleTimeout }` (`gpu_guard_abandoned_start`). The state of the tier is
+`abandoned` until `gpuGuard.abandonedStart.cooldownMinutes` ends; the next worker check restores the remembered workers
+(`gpu_guard_restored`). The guard does not zero the tier that gave the proof, a tier at max 0, or a tier with a busy
+worker (`gpu_guard_abandon_skipped`; the next proof decides again). An abandoned start is not a trip: it does not count
+toward `gpuGuard.maxTripsPerDay`. It is kept across a restart like a trip. Set `gpuGuard.abandonedStart.enabled` to
+`false` to turn it off.
 
 ### `GET /billing?days=7`
 

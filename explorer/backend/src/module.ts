@@ -38,6 +38,8 @@ export type BackendModuleContext = {
   readonly billing?: BillingReader;
   /** The state of each RunPod tier in the GPU spend guard. Absent without a RunPod endpoint, or when `gpuGuard.enabled` is false. */
   readonly gpuGuardState?: () => GpuGuardTierState[];
+  /** Stops the GPU tiers that a proof left, from its `prove_timing` fields, in the GPU spend guard. Absent as `gpuGuardState`. */
+  readonly gpuGuardAbandonStarts?: (input: { readonly winnerLabel: string; readonly startWaitMilliseconds: number }) => Promise<void>;
   /** The idle timeout that RunPod reports for the prover endpoint, from the start-up sync; null while unknown. Absent without a RunPod endpoint. */
   readonly endpointIdleTimeoutSeconds?: () => number | null;
   /** The `handoff-update` command, for the capture of the handoff archive (`archive/handoffs.ts`). Absent: no capture. */

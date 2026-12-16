@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RUNPOD_REST_URL } from "../src/billing.ts";
+import { RUNPOD_REST_URL, type BillingEndpoint } from "../src/billing.ts";
 import { openStorage, type Storage } from "../src/storage.ts";
-import { createGpuGuard, type GpuGuardSettings } from "../src/gpu-guard.ts";
+import { abandonInputOf, createGpuGuard, type GpuGuardSettings } from "../src/gpu-guard.ts";
 
 const KEY = "fake-runpod-key-for-tests-0003";
 const A = { id: "aaa111bbb222", apiKey: KEY, label: "gpu-24gb" };
 const B = { id: "bbb222ccc333", apiKey: KEY, label: "gpu-48gb" };
 const START = Date.parse("2026-11-17T12:30:00Z");
 const MINUTE = 60_000;
-const SETTINGS: GpuGuardSettings = { enabled: true, checkSeconds: 300, stuckMinutes: 15, spendCheckSeconds: 3600, maxUsdPerHour: 0.5, cooldownMinutes: 10, maxTripsPerDay: 2, backoffSeconds: 900 };
+const SETTINGS: GpuGuardSettings = { enabled: true, checkSeconds: 300, stuckMinutes: 15, spendCheckSeconds: 3600, maxUsdPerHour: 0.5, cooldownMinutes: 10, maxTripsPerDay: 2, backoffSeconds: 900, abandonedStart: { enabled: true, cooldownMinutes: 10 } };
 
 type Call = { url: string; method: string; authorization: string | null; body: unknown };
 type Tier = { workers: Array<{ id: string; status: string }> | "broken"; live: { min: number; max: number; idleTimeout: number }; records: unknown; patchStatus: number; down: boolean; getStatus: number; retryAfter?: string };
@@ -39,13 +39,13 @@ function fakeRunpod() {
   return { tiers, calls, fetchFunction: () => fetchFunction };
 }
 
-function make(options: { settings?: Partial<GpuGuardSettings>; runpod?: ReturnType<typeof fakeRunpod>; storage?: Storage; clock?: { at: number } } = {}) {
+function make(options: { settings?: Partial<GpuGuardSettings>; runpod?: ReturnType<typeof fakeRunpod>; storage?: Storage; clock?: { at: number }; endpoints?: BillingEndpoint[] } = {}) {
   const runpod = options.runpod ?? fakeRunpod();
   const lines: string[] = [];
   const record = (level: string) => (event: string, fields?: unknown) => void lines.push(`${level} ${event} ${JSON.stringify(fields)}`);
   const clock = options.clock ?? { at: START };
   const guard = createGpuGuard({
-    endpoints: [A, B],
+    endpoints: options.endpoints ?? [A, B],
     settings: { ...SETTINGS, ...options.settings },
     now: () => clock.at,
     logger: { debug: record("debug"), info: record("info"), warn: record("warn"), error: record("error") },
@@ -599,6 +599,152 @@ describe("a 429 from RunPod", () => {
     const before = callsOf(runpod, A.id);
     await guard.checkSpend();
     expect(callsOf(runpod, A.id)).toBe(before);
+  });
+});
+
+describe("the abandoned-start signal", () => {
+  /** Tier A (gpu-24gb) and tier B (gpu-48gb) both have a start wait of 30 seconds, as the GPU tiers do. */
+  const GPU_A = { ...A, startWaitSeconds: 30 };
+  const GPU_B = { ...B, startWaitSeconds: 30 };
+  const FORTY_SECONDS = 40_000;
+  const live = { min: 1, max: 3, idleTimeout: 30 };
+  const setLive = (runpod: ReturnType<typeof fakeRunpod>, id: string, workers: Array<{ id: string; status: string }> = []) => {
+    runpod.tiers[id]!.live = { ...live };
+    runpod.tiers[id]!.workers = workers;
+  };
+  const patchedIds = (runpod: ReturnType<typeof fakeRunpod>) => runpod.calls.filter((call) => call.method === "PATCH").map((call) => call.url);
+
+  it("sets the tier that did not give the proof to 0 workers, and not the tier that gave it", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B] });
+    setLive(made.runpod, A.id);
+    setLive(made.runpod, B.id);
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(made.runpod.tiers[A.id]!.live).toEqual({ min: 0, max: 0, idleTimeout: 30 });
+    expect(made.runpod.tiers[B.id]!.live).toEqual(live);
+    expect(patchedIds(made.runpod)).toEqual([expect.stringContaining(A.id)]);
+    expect(made.stateOf("gpu-24gb")).toMatchObject({ state: "abandoned", until: new Date(START + 10 * MINUTE).toISOString(), lastTrip: null, tripsLast24h: 0 });
+    expect(made.lines.some((line) => line.startsWith("info gpu_guard_abandoned_start"))).toBe(true);
+  });
+
+  it("does not stop a tier whose start wait did not run out", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B] });
+    setLive(made.runpod, A.id);
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: 29_999 });
+    expect(patchedIds(made.runpod)).toEqual([]);
+  });
+
+  it("does not stop a tier without a start wait, such as a dedicated worker", async () => {
+    const made = make({ endpoints: [GPU_A, B] });
+    setLive(made.runpod, A.id);
+    setLive(made.runpod, B.id);
+    await made.guard.abandonStarts({ winnerLabel: "gpu-24gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(patchedIds(made.runpod)).toEqual([]);
+  });
+
+  it("does not stop a tier with a busy worker, since a job may be on it, and logs why", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B] });
+    setLive(made.runpod, A.id, running());
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(patchedIds(made.runpod)).toEqual([]);
+    expect(made.lines.some((line) => line.startsWith("info gpu_guard_abandon_skipped"))).toBe(true);
+  });
+
+  it("stops a tier whose worker is still initializing, since that is the start the proof left", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B] });
+    setLive(made.runpod, A.id, [{ id: "w-booting", status: "INITIALIZING" }]);
+    setLive(made.runpod, B.id);
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(patchedIds(made.runpod)).toHaveLength(1);
+    expect(patchedIds(made.runpod)[0]).toContain(A.id);
+  });
+
+  it("does not write to a tier that is already at max 0", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B] });
+    made.runpod.tiers[A.id]!.live = { min: 0, max: 0, idleTimeout: 30 };
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(patchedIds(made.runpod)).toEqual([]);
+  });
+
+  it("does nothing when abandonedStart.enabled is false", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B], settings: { abandonedStart: { enabled: false, cooldownMinutes: 10 } } });
+    setLive(made.runpod, A.id);
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(patchedIds(made.runpod)).toEqual([]);
+  });
+
+  it("is restored at the first check after abandonedStart.cooldownMinutes, and does not count toward maxTripsPerDay", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B], settings: { maxTripsPerDay: 1, abandonedStart: { enabled: true, cooldownMinutes: 10 } } });
+    setLive(made.runpod, A.id);
+    // Five abandonments in a row, each restored after the cool-down: a trip would have held the tier after the first.
+    for (let cycle = 0; cycle < 5; cycle += 1) {
+      await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+      expect(made.runpod.tiers[A.id]!.live.max).toBe(0);
+      made.advance(10);
+      await made.guard.checkWorkers();
+      expect(made.runpod.tiers[A.id]!.live).toEqual(live);
+    }
+    expect(made.stateOf("gpu-24gb")).toMatchObject({ state: "ok", tripsLast24h: 0, lastTrip: null });
+    expect(made.lines.some((line) => line.startsWith("error gpu_guard_held"))).toBe(false);
+    expect(made.lines.some((line) => line.startsWith("error gpu_guard_tripped"))).toBe(false);
+  });
+
+  it("does not zero a tier that is already stopped, so a second proof does not change the remembered workers", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B] });
+    setLive(made.runpod, A.id);
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(patchedIds(made.runpod)).toHaveLength(1);
+    made.advance(10);
+    await made.guard.checkWorkers();
+    expect(made.runpod.tiers[A.id]!.live).toEqual(live);
+  });
+
+  it("does not restore when someone else changed max during the cool-down", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B] });
+    setLive(made.runpod, A.id);
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    made.runpod.tiers[A.id]!.live = { min: 0, max: 2, idleTimeout: 30 };
+    made.advance(10);
+    await made.guard.checkWorkers();
+    expect(made.runpod.tiers[A.id]!.live).toEqual({ min: 0, max: 2, idleTimeout: 30 });
+    expect(made.stateOf("gpu-24gb")?.state).toBe("ok");
+  });
+
+  it("a failed PATCH is logged, the tier is not marked abandoned, and the next proof tries again", async () => {
+    const made = make({ endpoints: [GPU_A, GPU_B] });
+    setLive(made.runpod, A.id);
+    made.runpod.tiers[A.id]!.patchStatus = 500;
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(made.stateOf("gpu-24gb")?.state).toBe("ok");
+    expect(made.lines.some((line) => line.startsWith("warn gpu_guard_abandon_failed"))).toBe(true);
+    made.runpod.tiers[A.id]!.patchStatus = 200;
+    await made.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    expect(made.runpod.tiers[A.id]!.live).toMatchObject({ max: 0 });
+  });
+
+  it("a restart continues the cool-down and restores the workers after it", async () => {
+    const storage = openStorage(":memory:");
+    const runpod = fakeRunpod();
+    const clock = { at: START };
+    const first = make({ storage, runpod, clock, endpoints: [GPU_A, GPU_B] });
+    setLive(runpod, A.id);
+    await first.guard.abandonStarts({ winnerLabel: "gpu-48gb", startWaitMilliseconds: FORTY_SECONDS });
+    const again = make({ storage, runpod, clock, endpoints: [GPU_A, GPU_B] });
+    expect(again.stateOf("gpu-24gb")).toMatchObject({ state: "abandoned", tripsLast24h: 0 });
+    again.advance(5);
+    await again.guard.checkWorkers();
+    expect(runpod.tiers[A.id]!.live.max).toBe(0);
+    again.advance(6);
+    await again.guard.checkWorkers();
+    expect(runpod.tiers[A.id]!.live).toEqual(live);
+    expect(make({ storage, runpod, clock, endpoints: [GPU_A, GPU_B] }).stateOf("gpu-24gb")?.state).toBe("ok");
+  });
+
+  it("reads the prove timing of a job: the label of the tier that gave the proof and its start wait", () => {
+    expect(abandonInputOf({ endpoint: "gpu-48gb", start_wait_ms: 40_000, wait_worker_ms: 41_000 })).toEqual({ winnerLabel: "gpu-48gb", startWaitMilliseconds: 40_000 });
+    expect(abandonInputOf({ endpoint: "gpu-48gb" })).toBeNull();
+    expect(abandonInputOf({ start_wait_ms: 0 })).toBeNull();
+    expect(abandonInputOf(null)).toBeNull();
   });
 });
 

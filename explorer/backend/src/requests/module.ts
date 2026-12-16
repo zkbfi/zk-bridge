@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { PROOF_DIRECTIONS, SLOTS_PER_EPOCH, secondsPerSlot, type ProofDirection } from "@zk-bridge/shared";
 import { decisionBoardOf } from "../watch/decisions.ts";
+import { abandonInputOf } from "../gpu-guard.ts";
 import { epochsPerDay } from "./rate-limit.ts";
 import type { BackendModuleContext } from "../module.ts";
 import { UNKNOWN_CALLER, callerKey } from "./caller.ts";
@@ -70,6 +71,9 @@ function serviceFor(context: BackendModuleContext): RequestService {
     // cold worker also tells the warm-up how long a cold start takes.
     onProved: (event) => {
       recordProveTiming(context.storage, { jobId: event.jobId, direction: event.direction, startedAt: event.startedAt, provedAt: context.now(), timing: event.timing });
+      // A GPU tier that this proof left, when its start wait ran out, is stopped (gpu-guard.ts, "abandoned-start"). Never throws.
+      const abandon = abandonInputOf(event.timing);
+      if (abandon !== null) void context.gpuGuardAbandonStarts?.(abandon);
       const wait = noteJobWorkerWait(createWarmupStore(context.storage), { direction: event.direction, startedAt: event.startedAt, timing: event.timing, at: context.now() });
       if (wait.kind === "cold") context.logger.info("warmup_observed", { direction: event.direction, source: "job", jobId: event.jobId, seconds: wait.seconds });
       if (wait.kind === "missed") context.logger.warn("warmup_missed", { direction: event.direction, jobId: event.jobId, waitWorkerSeconds: wait.seconds });

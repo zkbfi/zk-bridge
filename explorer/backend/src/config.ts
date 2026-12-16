@@ -255,6 +255,15 @@ export const backendConfigSchema = z
         maxTripsPerDay: positiveInteger.default(3),
         /** How long a tier is left alone after RunPod answers it 429 (its request limit), when RunPod sends no `Retry-After`. */
         backoffSeconds: positiveInteger.default(900),
+        /**
+         * A GPU tier that a proof left (its start wait ran out and another tier gave the proof) is set to 0 workers for
+         * `cooldownMinutes`, then put back. It is not a trip and does not count toward `maxTripsPerDay`. The check runs
+         * on the `checkSeconds` interval, so the workers come back at the first check after the cool-down.
+         */
+        abandonedStart: z
+          .object({ enabled: z.boolean().default(true), cooldownMinutes: positiveInteger.default(10) })
+          .strict()
+          .prefault({}),
       })
       .strict()
       .prefault({}),

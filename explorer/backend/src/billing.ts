@@ -65,7 +65,7 @@ export interface BillingReader {
 }
 
 /** An endpoint to read the billing of: its RunPod identifier, the key for it and the name of its tier (the first 6 characters of the identifier when left out). */
-export type BillingEndpoint = { readonly id: string; readonly apiKey: string; readonly label?: string };
+export type BillingEndpoint = { readonly id: string; readonly apiKey: string; readonly label?: string; /** The start wait of a GPU tier (`startWaitSeconds`), when the tier has one. */ readonly startWaitSeconds?: number };
 
 /** The RunPod endpoint identifier in `https://<id>.api.runpod.ai` or `https://api.runpod.ai/v2/<id>`; null for another address. */
 export function runpodEndpointId(url: string): string | null {
@@ -96,7 +96,7 @@ export function billingEndpoints(config: BackendConfig, secrets: BackendSecrets)
     const key = secrets.proverKeys.find((candidate) => candidate.variable === endpoint.apiKeyVariable)?.value;
     if (id === null || key === undefined || key === "" || seen.has(id)) continue;
     seen.add(id);
-    result.push({ id, apiKey: key, label: endpoint.label });
+    result.push({ id, apiKey: key, label: endpoint.label, startWaitSeconds: endpoint.startWaitSeconds });
   }
   return result;
 }

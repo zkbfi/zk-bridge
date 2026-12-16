@@ -155,7 +155,7 @@ export async function startBackend(input: StartBackendInput): Promise<RunningBac
     ...(grindEngine === undefined ? {} : { grindEngine }),
     pingProver,
     ...(billing === undefined ? {} : { billing }),
-    ...(gpuGuard === undefined ? {} : { gpuGuardState: () => gpuGuard.state() }),
+    ...(gpuGuard === undefined ? {} : { gpuGuardState: () => gpuGuard.state(), gpuGuardAbandonStarts: (abandon) => gpuGuard.abandonStarts(abandon) }),
     ...(idleReader === undefined ? {} : { endpointIdleTimeoutSeconds: () => idleReader.endpointIdleTimeoutSeconds() }),
     ...(sealSettings === undefined ? {} : { openSealSigner: () => openSigner({ settings: sealSettings.signer, vault, logger: asBotLogger(logger) }) }),
   };
