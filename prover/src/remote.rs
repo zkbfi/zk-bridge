@@ -341,9 +341,7 @@ impl RemoteProver {
                 let index = next;
                 next += 1;
                 if self.endpoints[index].settings.start_wait.is_some() {
-                    slots[index] = Slot::Racing {
-                        joined: Instant::now(),
-                    };
+                    self.join_race(&mut slots, index);
                     continue;
                 }
                 index
@@ -426,7 +424,7 @@ impl RemoteProver {
                     .start_wait
                     .is_some_and(|wait| waited >= wait);
                 if due {
-                    self.logger.warn(
+                    self.logger.info(
                         "remote_tier_escalate",
                         &[
                             ("from_endpoint_index", (last + 1).to_string()),
@@ -445,11 +443,23 @@ impl RemoteProver {
             Slot::Waiting => false,
         };
         if join {
-            slots[*next] = Slot::Racing {
-                joined: Instant::now(),
-            };
+            self.join_race(slots, *next);
             *next += 1;
         }
+    }
+
+    /// Puts an endpoint into the race of `GET /ping` and logs it. The line is written when the endpoint is first pinged.
+    fn join_race(&self, slots: &mut [Slot], index: usize) {
+        slots[index] = Slot::Racing {
+            joined: Instant::now(),
+        };
+        self.logger.info(
+            "remote_tier_pinged",
+            &[
+                ("endpoint_index", (index + 1).to_string()),
+                ("endpoint", self.endpoints[index].settings.label.clone()),
+            ],
+        );
     }
 
     /// Pings every endpoint in the race once, in list order, and returns the first that is ready. An endpoint that is

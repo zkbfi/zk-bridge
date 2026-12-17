@@ -1595,3 +1595,79 @@ fn endpoints_without_a_start_wait_are_not_pinged() {
     assert_eq!(paths(&serverless, "/prove"), 1);
     assert!(log_line(&lines, "remote_tier_chosen").is_none());
 }
+
+/// Claim: a tier is pinged only after the tier before it has waited its start wait. The first tier answers 200 inside
+/// its wait, so the second and third tiers are never pinged and the escalation line is never written.
+/// Why it matters: a ping wakes the RunPod worker of its tier. A tier that is not reached must stay asleep.
+#[test]
+fn a_tier_is_not_pinged_before_it_is_escalated_to() {
+    let first = tier_ready_after(Some(Duration::from_millis(300)));
+    let second = tier_ready_after(None);
+    let third = tier_ready_after(None);
+    let wait = Some(Duration::from_secs(5));
+    let (prover, lines) = tiers(vec![
+        tier_settings("gpu-24gb", &first.url, wait, Duration::from_secs(10)),
+        tier_settings("gpu-32gb", &second.url, wait, Duration::from_secs(10)),
+        tier_settings("gpu-48gb", &third.url, wait, Duration::from_secs(10)),
+    ]);
+    let (_, timings) = prover
+        .request_proof_timed(BODY)
+        .expect("the first tier answers");
+    assert_eq!(timings.endpoint, "gpu-24gb");
+    assert_eq!(paths(&second, "/ping"), 0);
+    assert_eq!(paths(&third, "/ping"), 0);
+    assert!(log_line(&lines, "remote_tier_escalate").is_none());
+    let pinged = log_line(&lines, "remote_tier_pinged").expect("a line for the first ping");
+    assert!(pinged.contains("level=info"), "{pinged}");
+    assert!(pinged.contains("endpoint=gpu-24gb"), "{pinged}");
+    assert_eq!(
+        lines
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains("event=remote_tier_pinged"))
+            .count(),
+        1
+    );
+}
+
+/// Claim: once a tier is chosen, no tier is pinged while the job runs on it. The waiting tier is pinged in the round
+/// that chooses the second tier, and never again while the chosen tier proves.
+/// Why it matters: a tier that loses the race must not be woken for a job another worker proves.
+#[test]
+fn no_tier_is_pinged_while_the_chosen_tier_proves() {
+    let waiting = tier(|| false, 204, transport_answer());
+    let waiting_seen = Arc::clone(&waiting.seen);
+    let pings_when_proving: Arc<Mutex<Option<usize>>> = Arc::new(Mutex::new(None));
+    let snapshot = Arc::clone(&pings_when_proving);
+    let winner = FakeWorker::start_routed(move |_, path| {
+        if path == "/ping" {
+            return Reply::with(200, r#"{"status":"ready"}"#);
+        }
+        let pings = waiting_seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|seen| seen.path == "/ping")
+            .count();
+        *snapshot.lock().unwrap() = Some(pings);
+        transport_answer().after(Duration::from_millis(600))
+    });
+    let wait = Some(Duration::from_millis(100));
+    let (prover, lines) = tiers(vec![
+        tier_settings("gpu-24gb", &waiting.url, wait, Duration::from_secs(10)),
+        tier_settings("gpu-32gb", &winner.url, wait, Duration::from_secs(10)),
+    ]);
+    let (_, timings) = prover
+        .request_proof_timed(BODY)
+        .expect("the second tier answers");
+    assert_eq!(timings.endpoint, "gpu-32gb");
+    let at_proving = pings_when_proving
+        .lock()
+        .unwrap()
+        .expect("the chosen tier got the job");
+    assert!(at_proving >= 1, "{at_proving}");
+    assert_eq!(paths(&waiting, "/ping"), at_proving);
+    let chosen = log_line(&lines, "remote_tier_chosen").expect("a choice line");
+    assert!(chosen.contains("endpoint=gpu-32gb"), "{chosen}");
+}

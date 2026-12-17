@@ -102,6 +102,20 @@ describe("prove", () => {
     expect(await readdir(join(directory, "nested"))).toEqual([]);
   });
 
+  it("logs the GPU tier lines of the prover, also when the run fails", async () => {
+    const stderr = [
+      "ts=1 level=info event=remote_tier_pinged endpoint_index=1 endpoint=gpu-24gb",
+      "ts=2 level=info event=remote_tier_escalate from_endpoint_index=1 from_endpoint=gpu-24gb to_endpoint_index=2 to_endpoint=gpu-32gb waited_seconds=150",
+      "ts=3 level=error event=boom",
+    ].join("\n");
+    const { binary, events } = await setup({ code: 1, stderr });
+    await expect(binary.prove({ direction: "first-to-second" })).rejects.toThrow();
+    expect(events().filter((event) => String(event.event).startsWith("remote_tier_"))).toEqual([
+      { level: "info", event: "remote_tier_pinged", endpoint_index: "1", endpoint: "gpu-24gb" },
+      { level: "info", event: "remote_tier_escalate", from_endpoint_index: "1", from_endpoint: "gpu-24gb", to_endpoint_index: "2", to_endpoint: "gpu-32gb", waited_seconds: "150" },
+    ]);
+  });
+
   it("logs job_proved with the step timings that the prover wrote on standard error", async () => {
     const stderr = [
       "ts=1 level=info event=prove_started route=ethereum_to_pulsechain backend=remote",
