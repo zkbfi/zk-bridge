@@ -463,7 +463,8 @@ Settings, all optional (`watch` in the configuration file):
 | `billing.retrySeconds` | 900 | How long to wait after a failed read. After a 429 (the daily limit) the backend waits for the next refresh instead. |
 | `gpuGuard.enabled` | true | The GPU spend guard (see "GPU spend guard"). It runs when a RunPod endpoint with a key is configured. |
 | `gpuGuard.checkSeconds` | 300 | How often the guard reads the workers of each tier (`GET /v2/serverless/{id}/workers`, one request per tier). |
-| `gpuGuard.stuckMinutes` | 15 | A worker that is `RUNNING`, `INITIALIZING` or `UNHEALTHY` at every check for longer than this trips its tier. A proof takes 1 to 3 minutes. |
+| `gpuGuard.stuckMinutes` | 15 | A worker that is `RUNNING` or `UNHEALTHY` at every check for longer than this trips its tier. `UNHEALTHY` keeps this limit, since RunPod may still be recovering such a worker. The real cap is this limit plus up to one `checkSeconds` (2026-12-16 note). |
+| `gpuGuard.stuckStartingMinutes` | 5 | A worker that is `INITIALIZING` at every check for longer than this trips its tier. A normal start takes 1 to 3 minutes. The real cap is this limit plus up to one `checkSeconds` (2026-12-16 note). The evidence names the state and the limit, for example `worker w1 initializing for 6 minutes (limit 5 minutes)`. |
 | `gpuGuard.spendCheckSeconds` | 3600 | How often the guard reads the bill of the last 3 hours of each tier (`GET /v2/billing/serverless?serverlessId=...&bucketSize=hour`). |
 | `gpuGuard.maxUsdPerHour` | derived | A completed hour billed above this trips its tier. Each hour is judged once. Left out, it is `max(0.5, 2 x ceil(3600 / minIntervalSeconds) x proofCostUsd x headroom)` of the pair in `pair` (its `watch.pairs.<pair>` interval, else the `watch` one; 0 counts as 60 s; no interval anywhere derives nothing and keeps 0.5): 0.5 at 3600 s, 2.40 at 600 s. The 2 is the two directions on one tier. A value in the file wins; if it is below the derived figure the backend logs `gpu_limits_below_interval` once at start-up and runs with it. The limits in force, each derived or set, are logged as `gpu_limits`. |
 | `gpuGuard.proofCostUsd` | 0.10 | What one proof costs, for the derived limits (about 0.06 measured on 2026-11-18, cold start included). |
@@ -471,7 +472,7 @@ Settings, all optional (`watch` in the configuration file):
 | `limits.gpuBudgetUsdPerDirectionPerDay` | derived | The 24 hour GPU budget of one direction in USD. Left out: `max(5, 24 x ceil(3600 / minIntervalSeconds) x proofCostUsd x headroom)`, so 5 at 3600 s and 28.80 at 600 s. A value in the file wins. |
 | `gpuGuard.cooldownMinutes` | 10 | How long a tripped tier stays at 0 workers before its workers are put back (only if it still reads `max: 0`). |
 | `gpuGuard.maxTripsPerDay` | 3 | The trip that makes this many in 24 hours is held: the tier stays at 0 until `deploy/runpod/apply.mjs --apply` sets its workers again. A held tier is read for its release only every `spendCheckSeconds`. |
-| `gpuGuard.backoffSeconds` | 900 | How long the guard leaves a tier alone after RunPod answers it 429 (its daily request limit), when the answer has no `Retry-After` (which is used instead, at most 3600 s). One `gpu_guard_rate_limited` warning per back-off. |
+| `gpuGuard.backoffSeconds` | 900 | After RunPod answers a tier 429 (its daily request limit), the spend check and the held-tier release read pause for this long, or for the `Retry-After` RunPod sends (at most 3600 s). The worker check and the abandoned-start stop keep running at every `checkSeconds`. One `gpu_guard_rate_limited` warning per back-off (2026-12-16 note). |
 | `gpuGuard.abandonedStart.enabled` | true | Sets a GPU tier that a proof left (its start wait ran out and another tier gave the proof) to 0 workers. Not a trip (see "GPU spend guard", 2026-12-14). |
 | `gpuGuard.abandonedStart.cooldownMinutes` | 10 | How long an abandoned tier stays at 0 workers before its workers are put back, at the first worker check after this time. |
 | `warmup.dailyCapSeconds` | 3600 | The most warm-up seconds in any 24 hours, both directions together. |
@@ -721,8 +722,9 @@ it was stored.
 
 Two RunPod tiers once billed a worker for days that answered nothing (about $143 in 3 days, 2026-11-14 to 11-17). The guard
 (`src/gpu-guard.ts`, design in `archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-17-gpu-spend-guard-design.md`) stops a leaking tier without
-stopping the others. A tier is one configured RunPod endpoint. Two signals trip it: a worker that is `RUNNING`,
-`INITIALIZING` or `UNHEALTHY` at every check for longer than `gpuGuard.stuckMinutes`, and a completed hour whose bill is
+stopping the others. A tier is one configured RunPod endpoint. Two signals trip it: a worker that is `INITIALIZING` at every
+check for longer than `gpuGuard.stuckStartingMinutes`, or `RUNNING` or `UNHEALTHY` at every check for longer than
+`gpuGuard.stuckMinutes` (the cap is that limit plus up to one `checkSeconds`), and a completed hour whose bill is
 above `gpuGuard.maxUsdPerHour`. A trip reads the endpoint, remembers its `workers` and sets `{ min: 0, max: 0, idleTimeout }`
 with `PATCH /v2/serverless/{id}`, which ends the stuck worker; it logs `gpu_guard_tripped` at error level with the tier,
 the signal and the evidence. After `gpuGuard.cooldownMinutes` the remembered workers are put back
@@ -743,6 +745,28 @@ the guard sets that tier to `{ min: 0, max: 0, idleTimeout }` (`gpu_guard_abando
 worker (`gpu_guard_abandon_skipped`; the next proof decides again). An abandoned start is not a trip: it does not count
 toward `gpuGuard.maxTripsPerDay`. It is kept across a restart like a trip. Set `gpuGuard.abandonedStart.enabled` to
 `false` to turn it off.
+
+**2026-12-16 back-off and starting limit.** The owner's words, from the review of the 14 to 17 November incident ($137 lost
+to two workers stuck "running" or "initializing" for hours): "yeah, do it. do them all". Two gaps were fixed.
+
+1. *The 429 back-off no longer blinds the worker check.* Before, a 429 paused every call of a tier for 15 to 60 minutes,
+   so a stuck worker went unseen for that long. Now the worker check and the abandoned-start stop run at every
+   `checkSeconds`, even in a back-off. Only the spend check and the release read of a held tier pause. The guard's own
+   worker reads are 288 per tier per day at the default 300 s, which is most of its RunPod calls, so the daily limit is
+   still shared with the billing reader. A stuck worker is therefore seen again at the first check after a 429 ends, and a
+   request limit that stays reached still leaves the worker check failing (logged once per back-off as
+   `gpu_guard_rate_limited`).
+   - Measured on the server on 2026-12-16 (journal of `zk-bridge-backend`): the last 7 days hold 0 RunPod 429 answers.
+     The incident window 2026-11-13 to 11-18 holds 728 log lines `RunPod answered 429`. The owner's review counted 817;
+     the difference is in how the lines were counted, and the 728 is the figure this check can reproduce.
+   - RunPod's GraphQL API (`https://api.runpod.io/graphql`, the balance read in `billing.ts`) cannot give worker states.
+     Its `Endpoint` type has no `workers` field, and its `pods` list shows an `EXITED` pod with no runtime for an endpoint
+     whose REST worker was `IDLE` in the same probe. So the worker reads stay on REST, and the stop and restore writes
+     (PATCH of workers) stay on REST too.
+2. *A starting worker has its own, shorter limit.* `gpuGuard.stuckStartingMinutes` (5) applies to `INITIALIZING`. `RUNNING`
+   keeps `stuckMinutes` (15). `UNHEALTHY` keeps 15 as well: it is not a start, and RunPod may still recover the worker, so a
+   5-minute limit would trip a worker that is not stuck in a start. The worst case is a stop 5 to 10 minutes after a worker
+   starts, when the check runs every 300 s.
 
 ### `GET /billing?days=7`
 

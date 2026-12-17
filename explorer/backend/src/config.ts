@@ -240,7 +240,10 @@ export const backendConfigSchema = z
       .object({
         enabled: z.boolean().default(true),
         checkSeconds: positiveInteger.default(300),
+        /** A RUNNING or UNHEALTHY worker that stays busy at every check for longer than this trips its tier. */
         stuckMinutes: positiveInteger.default(15),
+        /** An INITIALIZING worker that stays at every check for longer than this trips its tier. A normal start takes 1 to 3 minutes. */
+        stuckStartingMinutes: positiveInteger.default(5),
         spendCheckSeconds: positiveInteger.default(3600),
         /**
          * The most that one tier may bill in a completed hour, in USD. Absent: derived from the pair's `minIntervalSeconds`,

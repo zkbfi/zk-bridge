@@ -2,7 +2,7 @@
  * The GPU spend guard. It stops a RunPod tier that leaks, without stopping the other tiers, so testnet keeps proving
  * (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-17-gpu-spend-guard-design.md). A tier is one configured RunPod endpoint. Two signals trip it:
  * a worker that stays in a billed, busy state (`RUNNING`, `INITIALIZING`, `UNHEALTHY`) at every check for longer than
- * `stuckMinutes` (read from `GET /v2/serverless/{id}/workers` every `checkSeconds`), and a completed hour whose bill is
+ * its limit (`stuckStartingMinutes` while `INITIALIZING`, else `stuckMinutes`; read from `GET /v2/serverless/{id}/workers` every `checkSeconds`), and a completed hour whose bill is
  * above `maxUsdPerHour` (read from `GET /v2/billing/serverless` every `spendCheckSeconds`). A trip reads the endpoint,
  * remembers its `workers` and sets `{ min: 0, max: 0, idleTimeout }` with `PATCH /v2/serverless/{id}`, which ends the
  * stuck worker. After `cooldownMinutes` the remembered `workers` are put back, but only when the endpoint still reads
@@ -20,10 +20,13 @@
  * and the trips keep counting. A failed write is logged and does not stop the guard.
  *
  * RunPod limits requests per day. A held tier is read for its release only every `spendCheckSeconds`. A 429 answer puts the
- * tier in back-off: no call (worker check, spend check, release) for its `Retry-After` (at most an hour) or else
- * `backoffSeconds`, with one `gpu_guard_rate_limited` warning per back-off. The back-off is kept in memory only.
+ * tier in back-off for its `Retry-After` (at most an hour) or else `backoffSeconds`, with one `gpu_guard_rate_limited` warning
+ * per back-off. During a back-off the spend check and the release of a held tier make no call; the worker check and the
+ * abandoned-start stop still run at every `checkSeconds`, so a stuck worker is seen at the same time as before. The back-off
+ * is kept in memory only. The cap on a stuck worker is its limit plus up to one `checkSeconds`.
  *
- * Every call goes to REST v2 (`runpod-rest.ts`). It never throws and never blocks start-up; a failed read or write of one tier is logged
+ * Every call goes to REST v2 (`runpod-rest.ts`). GraphQL has no worker states (its endpoint has no workers, and its pods
+ * do not match the REST workers), so the worker reads stay on REST. It never throws and never blocks start-up; a failed read or write of one tier is logged
  * and retried at the next check, and does not stop the other tiers. A tier is never marked tripped unless the PATCH
  * worked. The key travels in the Authorization header only, and no log line holds it.
  */
@@ -40,7 +43,10 @@ export const GUARD_TIMEOUT_MILLISECONDS = 10_000;
 export type GpuGuardSettings = {
   readonly enabled: boolean;
   readonly checkSeconds: number;
+  /** How long a worker may stay `RUNNING` or `UNHEALTHY` at every check. */
   readonly stuckMinutes: number;
+  /** How long a worker may stay `INITIALIZING` at every check: a normal start takes 1 to 3 minutes. */
+  readonly stuckStartingMinutes: number;
   readonly spendCheckSeconds: number;
   readonly maxUsdPerHour: number;
   readonly cooldownMinutes: number;
@@ -241,6 +247,7 @@ export function createGpuGuard(input: {
     if (!tier.held && input.now() < zeroed.restoreAt) return;
     // A held tier waits for the owner, who is slow: look at it on the spend interval, not at every worker check.
     if (tier.held) {
+      if (input.now() < tier.backoffUntil) return;
       if (input.now() < tier.heldCheckedAt + settings.spendCheckSeconds * 1000) return;
       tier.heldCheckedAt = input.now();
     }
@@ -270,6 +277,15 @@ export function createGpuGuard(input: {
     );
   }
 
+  /**
+   * How long a busy worker in `status` may stay busy at every check, in minutes. A worker that is `INITIALIZING` has the
+   * shorter `stuckStartingMinutes`, since a normal start takes 1 to 3 minutes. `UNHEALTHY` keeps `stuckMinutes`: RunPod may
+   * still be recovering it, so a short limit would trip a worker that is not stuck in a start.
+   */
+  function stuckLimitMinutes(status: string): number {
+    return status.toLowerCase() === "initializing" ? settings.stuckStartingMinutes : settings.stuckMinutes;
+  }
+
   /** The workers of the tier now: the stuck one, as evidence, when there is one. @throws Error when the list cannot be read. */
   async function stuckWorker(tier: Tier): Promise<string | null> {
     const workers = await listWorkers(tier);
@@ -280,31 +296,42 @@ export function createGpuGuard(input: {
       if (!BUSY.has(worker.status.toLowerCase())) continue;
       const since = tier.busySince.get(worker.id) ?? at;
       busy.set(worker.id, since);
-      if (stuck === null && at - since > settings.stuckMinutes * 60_000) stuck = `worker ${worker.id} ${worker.status.toLowerCase()} for ${Math.floor((at - since) / 60_000)} minutes`;
+      const limit = stuckLimitMinutes(worker.status);
+      if (stuck === null && at - since > limit * 60_000) stuck = `worker ${worker.id} ${worker.status.toLowerCase()} for ${Math.floor((at - since) / 60_000)} minutes (limit ${limit} minutes)`;
     }
     tier.busySince = busy;
     return stuck;
   }
 
   /**
-   * Runs one check of a tier and logs a failure. A tier in back-off is not called at all. A 429 starts a back-off (the
-   * `Retry-After` of RunPod, at most an hour, else `backoffSeconds`) and logs one `gpu_guard_rate_limited`, not the
-   * ordinary failure line; the calls skipped during the back-off log nothing.
+   * Starts or extends the back-off of a tier after a 429: its `Retry-After` (at most an hour), else `backoffSeconds`. The
+   * warning is logged once per back-off; a 429 inside a back-off extends it without a new warning.
    */
-  async function guarded(tier: Tier, work: () => Promise<void>, event: string): Promise<void> {
-    if (input.now() < tier.backoffUntil) return;
+  function startBackoff(tier: Tier, retryAfterSeconds: number | null): void {
+    const backoffSeconds = Math.min(retryAfterSeconds ?? settings.backoffSeconds, MAX_BACKOFF_SECONDS);
+    const alreadyBackedOff = input.now() < tier.backoffUntil;
+    tier.backoffUntil = input.now() + backoffSeconds * 1000;
+    if (alreadyBackedOff) return;
+    logger.warn("gpu_guard_rate_limited", { tier: tier.name, endpointId: tier.endpoint.id.slice(0, 6), backoffSeconds, detail: "RunPod's request limit is reached; the spend check and held-tier reads pause until the back-off ends, the worker check continues" });
+  }
+
+  /**
+   * Runs one check of a tier and logs a failure. A 429 starts a back-off (see `startBackoff`) and is not logged as an
+   * ordinary failure. The worker check and the abandoned-start stop use this, so a stuck worker is always looked for.
+   */
+  async function attempt(tier: Tier, work: () => Promise<void>, event: string): Promise<void> {
     try {
       await work();
     } catch (error) {
-      const endpointId = tier.endpoint.id.slice(0, 6);
-      if (error instanceof RunPodRequestError && error.status === 429) {
-        const backoffSeconds = Math.min(error.retryAfterSeconds ?? settings.backoffSeconds, MAX_BACKOFF_SECONDS);
-        tier.backoffUntil = input.now() + backoffSeconds * 1000;
-        logger.warn("gpu_guard_rate_limited", { tier: tier.name, endpointId, backoffSeconds, detail: "RunPod's request limit is reached; no call for this tier until the back-off ends" });
-        return;
-      }
-      logger.warn(event, { tier: tier.name, endpointId, reason: reasonOf(error) });
+      if (error instanceof RunPodRequestError && error.status === 429) return startBackoff(tier, error.retryAfterSeconds);
+      logger.warn(event, { tier: tier.name, endpointId: tier.endpoint.id.slice(0, 6), reason: reasonOf(error) });
     }
+  }
+
+  /** `attempt`, except that a tier in back-off is not called at all. Used for the spend check, which RunPod's daily limit can spare. */
+  async function attemptUnlessBackedOff(tier: Tier, work: () => Promise<void>, event: string): Promise<void> {
+    if (input.now() < tier.backoffUntil) return;
+    await attempt(tier, work, event);
   }
 
   async function checkTier(tier: Tier): Promise<void> {
@@ -381,16 +408,16 @@ export function createGpuGuard(input: {
   let running = Promise.resolve();
   const guard: GpuGuard = {
     async checkWorkers() {
-      await Promise.all(tiers.map((tier) => guarded(tier, () => checkTier(tier), "gpu_guard_check_failed")));
+      await Promise.all(tiers.map((tier) => attempt(tier, () => checkTier(tier), "gpu_guard_check_failed")));
     },
     async checkSpend() {
-      await Promise.all(tiers.map((tier) => guarded(tier, () => spendOfTier(tier), "gpu_guard_spend_unread")));
+      await Promise.all(tiers.map((tier) => attemptUnlessBackedOff(tier, () => spendOfTier(tier), "gpu_guard_spend_unread")));
     },
     abandonStarts(abandon) {
       const work = async () => {
         if (!settings.abandonedStart.enabled) return;
         const abandoned = tiers.filter((tier) => isAbandoned(tier, abandon));
-        await Promise.all(abandoned.map((tier) => guarded(tier, () => abandonTier(tier), "gpu_guard_abandon_failed")));
+        await Promise.all(abandoned.map((tier) => attempt(tier, () => abandonTier(tier), "gpu_guard_abandon_failed")));
       };
       const next = running.then(work);
       running = next;

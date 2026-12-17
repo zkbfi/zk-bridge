@@ -8,14 +8,14 @@ const A = { id: "aaa111bbb222", apiKey: KEY, label: "gpu-24gb" };
 const B = { id: "bbb222ccc333", apiKey: KEY, label: "gpu-48gb" };
 const START = Date.parse("2026-11-17T12:30:00Z");
 const MINUTE = 60_000;
-const SETTINGS: GpuGuardSettings = { enabled: true, checkSeconds: 300, stuckMinutes: 15, spendCheckSeconds: 3600, maxUsdPerHour: 0.5, cooldownMinutes: 10, maxTripsPerDay: 2, backoffSeconds: 900, abandonedStart: { enabled: true, cooldownMinutes: 10 } };
+const SETTINGS: GpuGuardSettings = { enabled: true, checkSeconds: 300, stuckMinutes: 15, stuckStartingMinutes: 5, spendCheckSeconds: 3600, maxUsdPerHour: 0.5, cooldownMinutes: 10, maxTripsPerDay: 2, backoffSeconds: 900, abandonedStart: { enabled: true, cooldownMinutes: 10 } };
 
 type Call = { url: string; method: string; authorization: string | null; body: unknown };
-type Tier = { workers: Array<{ id: string; status: string }> | "broken"; live: { min: number; max: number; idleTimeout: number }; records: unknown; patchStatus: number; down: boolean; getStatus: number; retryAfter?: string };
+type Tier = { workers: Array<{ id: string; status: string }> | "broken"; live: { min: number; max: number; idleTimeout: number }; records: unknown; patchStatus: number; down: boolean; getStatus: number; billingStatus: number; retryAfter?: string };
 
 /** A RunPod v2 double with one state per endpoint id. A PATCH changes `live`, like RunPod does. */
 function fakeRunpod() {
-  const fresh = (): Tier => ({ workers: [], live: { min: 0, max: 1, idleTimeout: 5 }, records: [], patchStatus: 200, down: false, getStatus: 200 });
+  const fresh = (): Tier => ({ workers: [], live: { min: 0, max: 1, idleTimeout: 5 }, records: [], patchStatus: 200, down: false, getStatus: 200, billingStatus: 200 });
   const tiers: Record<string, Tier> = { [A.id]: fresh(), [B.id]: fresh() };
   const calls: Call[] = [];
   const fetchFunction = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -26,7 +26,8 @@ function fakeRunpod() {
     const id = url.searchParams.get("serverlessId") ?? /\/serverless\/([a-z0-9]+)/.exec(url.pathname)?.[1] ?? "";
     const tier = tiers[id] as Tier;
     if (tier.down) throw new TypeError(`fetch failed for ${url}`);
-    if (tier.getStatus !== 200 && method === "GET") return Response.json({ title: "Unauthorized", status: tier.getStatus, detail: "bad key" }, { status: tier.getStatus, ...(tier.retryAfter === undefined ? {} : { headers: { "retry-after": tier.retryAfter } }) });
+    const status = url.pathname.endsWith("/billing/serverless") ? tier.billingStatus : tier.getStatus;
+    if (status !== 200 && method === "GET") return Response.json({ title: "Unauthorized", status, detail: "bad key" }, { status, ...(tier.retryAfter === undefined ? {} : { headers: { "retry-after": tier.retryAfter } }) });
     if (method === "PATCH") {
       if (tier.patchStatus !== 200) return Response.json({ title: "Bad Request", status: tier.patchStatus, detail: "nope" }, { status: tier.patchStatus });
       tier.live = body.workers;
@@ -117,6 +118,33 @@ describe("the stuck worker signal", () => {
       advance(16);
       await guard.checkWorkers();
       expect(patches(), status).toHaveLength(trips);
+    }
+  });
+
+  it("trips an INITIALIZING worker after stuckStartingMinutes, and names the state and the limit in the evidence", async () => {
+    const { guard, runpod, advance, patches, stateOf } = make();
+    runpod.tiers[A.id]!.workers = [{ id: "w1", status: "INITIALIZING" }];
+    await guard.checkWorkers();
+    advance(5);
+    await guard.checkWorkers();
+    expect(patches()).toHaveLength(0);
+    advance(1);
+    await guard.checkWorkers();
+    expect(patches()).toHaveLength(1);
+    expect(stateOf("gpu-24gb")).toMatchObject({ lastTrip: { signal: "stuck-worker", evidence: "worker w1 initializing for 6 minutes (limit 5 minutes)" } });
+  });
+
+  it("keeps the stuckMinutes limit for RUNNING and UNHEALTHY: not tripped at 6 minutes, tripped after 15", async () => {
+    for (const status of ["RUNNING", "Unhealthy"]) {
+      const { guard, runpod, advance, patches } = make();
+      runpod.tiers[A.id]!.workers = [{ id: "w", status }];
+      await guard.checkWorkers();
+      advance(6);
+      await guard.checkWorkers();
+      expect(patches(), status).toHaveLength(0);
+      advance(10);
+      await guard.checkWorkers();
+      expect(patches(), status).toHaveLength(1);
     }
   });
 
@@ -274,7 +302,7 @@ describe("the spend signal", () => {
     await guard.checkSpend();
     expect(patches()).toHaveLength(0);
     expect(lines.filter((line) => line.includes("gpu_guard_spend_unread") && line.includes("no list of records"))).toHaveLength(1);
-    runpod.tiers[B.id]!.getStatus = 503;
+    runpod.tiers[B.id]!.billingStatus = 503;
     await guard.checkSpend();
     expect(lines.some((line) => line.includes("gpu_guard_spend_unread") && line.includes("RunPod answered 503"))).toBe(true);
     expect(lines.join("\n")).not.toContain(KEY);
@@ -536,56 +564,80 @@ describe("answers that are not what RunPod documents", () => {
 describe("a 429 from RunPod", () => {
   const callsOf = (runpod: ReturnType<typeof fakeRunpod>, id: string) => runpod.calls.filter((call) => call.url.includes(id)).length;
 
-  it("backs the tier off for backoffSeconds, skipping every call of both checks, and logs one warn per back-off", async () => {
-    const { guard, runpod, advance, lines } = make();
-    runpod.tiers[A.id]!.getStatus = 429;
+  const billingCallsOf = (runpod: ReturnType<typeof fakeRunpod>, id: string) => runpod.calls.filter((call) => call.url.includes(id) && call.url.includes("/billing/serverless")).length;
+
+  it("a 429 on the spend read pauses the spend checks for backoffSeconds, but the worker check still runs and trips a stuck worker", async () => {
+    const { guard, runpod, advance, lines, patches } = make();
+    runpod.tiers[A.id]!.billingStatus = 429;
+    runpod.tiers[A.id]!.workers = running();
     await guard.checkWorkers();
     await guard.checkSpend();
-    expect(callsOf(runpod, A.id)).toBe(1);
+    expect(billingCallsOf(runpod, A.id)).toBe(1);
+    expect(lines.filter((line) => line.startsWith("warn gpu_guard_rate_limited"))).toHaveLength(1);
+    expect(lines.filter((line) => line.startsWith("warn gpu_guard_rate_limited"))[0]).toContain('"backoffSeconds":900');
+    // Inside the back-off (minutes 5 and 10): no spend read, but the worker list is read at every check.
     for (let check = 0; check < 2; check += 1) {
       advance(5);
-      await guard.checkWorkers();
       await guard.checkSpend();
+      await guard.checkWorkers();
     }
-    expect(callsOf(runpod, A.id)).toBe(1);
+    expect(billingCallsOf(runpod, A.id)).toBe(1);
+    expect(runpod.calls.filter((call) => call.url.includes(`${A.id}/workers`)).length).toBe(3);
+    expect(patches()).toHaveLength(0);
+    // The busy worker was first seen at minute 0; at minute 16 it is over the 15 minute limit, during no back-off.
+    advance(6);
+    await guard.checkWorkers();
+    expect(patches()).toHaveLength(1);
     expect(lines.filter((line) => line.includes("gpu_guard_rate_limited"))).toHaveLength(1);
-    expect(lines.filter((line) => line.startsWith("warn gpu_guard_rate_limited"))[0]).toContain('"backoffSeconds":900');
-    expect(lines.some((line) => line.includes("gpu_guard_check_failed") && line.includes("gpu-24gb"))).toBe(false);
+    expect(lines.some((line) => line.includes("gpu_guard_check_failed"))).toBe(false);
     // The other tier is not held back.
-    expect(callsOf(runpod, B.id)).toBeGreaterThanOrEqual(3);
-    // After the back-off the tier is read again; a second 429 starts a second back-off with its own warn.
-    advance(11);
-    await guard.checkWorkers();
-    expect(callsOf(runpod, A.id)).toBe(2);
-    expect(lines.filter((line) => line.includes("gpu_guard_rate_limited"))).toHaveLength(2);
-    runpod.tiers[A.id]!.getStatus = 200;
-    advance(16);
-    await guard.checkWorkers();
-    expect(callsOf(runpod, A.id)).toBe(3);
+    expect(callsOf(runpod, B.id)).toBeGreaterThanOrEqual(1);
     expect(lines.join("\n")).not.toContain(KEY);
   });
 
-  it("uses Retry-After when RunPod sends it, and never waits longer than an hour", async () => {
-    const { guard, runpod, advance } = make();
+  it("the worker check runs at every interval during a 429, and a new back-off after the old one ends logs its own warn", async () => {
+    const { guard, runpod, advance, lines } = make();
     runpod.tiers[A.id]!.getStatus = 429;
-    runpod.tiers[A.id]!.retryAfter = "120";
-    await guard.checkWorkers();
-    advance(1);
     await guard.checkWorkers();
     expect(callsOf(runpod, A.id)).toBe(1);
-    advance(1.5);
+    advance(5);
     await guard.checkWorkers();
     expect(callsOf(runpod, A.id)).toBe(2);
+    expect(lines.filter((line) => line.includes("gpu_guard_rate_limited"))).toHaveLength(1);
+    expect(lines.some((line) => line.includes("gpu_guard_check_failed"))).toBe(false);
+    runpod.tiers[A.id]!.getStatus = 200;
+    advance(5);
+    await guard.checkWorkers();
+    expect(callsOf(runpod, A.id)).toBe(3);
+    // A fresh 429 long after the first back-off starts a new back-off and its own warn.
+    runpod.tiers[A.id]!.getStatus = 429;
+    advance(60);
+    await guard.checkWorkers();
+    expect(lines.filter((line) => line.includes("gpu_guard_rate_limited"))).toHaveLength(2);
+    expect(lines.join("\n")).not.toContain(KEY);
+  });
+
+  it("uses Retry-After for the spend pause when RunPod sends it, and never waits longer than an hour", async () => {
+    const { guard, runpod, advance } = make();
+    runpod.tiers[A.id]!.billingStatus = 429;
+    runpod.tiers[A.id]!.retryAfter = "120";
+    await guard.checkSpend();
+    advance(1);
+    await guard.checkSpend();
+    expect(billingCallsOf(runpod, A.id)).toBe(1);
+    advance(1.5);
+    await guard.checkSpend();
+    expect(billingCallsOf(runpod, A.id)).toBe(2);
     runpod.tiers[A.id]!.retryAfter = "86400";
     advance(2);
-    await guard.checkWorkers();
-    expect(callsOf(runpod, A.id)).toBe(3);
+    await guard.checkSpend();
+    expect(billingCallsOf(runpod, A.id)).toBe(3);
     advance(59);
-    await guard.checkWorkers();
-    expect(callsOf(runpod, A.id)).toBe(3);
+    await guard.checkSpend();
+    expect(billingCallsOf(runpod, A.id)).toBe(3);
     advance(2);
-    await guard.checkWorkers();
-    expect(callsOf(runpod, A.id)).toBe(4);
+    await guard.checkSpend();
+    expect(billingCallsOf(runpod, A.id)).toBe(4);
   });
 
   it("backs off on a 429 of the spend check, and of a PATCH, too", async () => {
