@@ -16,7 +16,7 @@ import {
 } from "./packages.js";
 import { openingPackageSchema, type OpeningPackage } from "./opening-package.js";
 import { checkForkProofRecord, type ForkProofRecord } from "./fork-proof-record.js";
-import { parseProveTiming, type ProveTiming } from "./prove-timing.js";
+import { parseProveTiming, parseTierLines, type ProveTiming } from "./prove-timing.js";
 import { describeRoute, renderProverConfig, type BackendSection, type HandoffSection } from "./prover-config.js";
 
 /** The exit code of `prove` when the starting head already is the newest final header. */
@@ -257,12 +257,15 @@ export function createProverBinary(input: ProverBinaryInput): ProverBinary & Ope
 
   async function run(command: string, args: readonly string[]) {
     input.logger.debug("prover_command", { command, args });
-    return input.executor({
+    const output = await input.executor({
       command: input.binaryPath,
       args,
       environment,
       timeoutMilliseconds: input.timeoutMilliseconds,
     });
+    // The race of the GPU tiers is logged on standard error by the prover, which the backend keeps only on failure.
+    for (const line of parseTierLines(output.stderr)) input.logger.info(line.event, line.fields);
+    return output;
   }
 
   return {

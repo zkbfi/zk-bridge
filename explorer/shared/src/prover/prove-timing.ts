@@ -33,3 +33,23 @@ export function parseProveTiming(stderr: string): ProveTiming | null {
   }
   return timing;
 }
+
+/** The prefix of the events that tell which GPU tier was pinged, escalated to and chosen (`remote_tier_*`). */
+const TIER_EVENT_PREFIX = "remote_tier_";
+
+/**
+ * The GPU tier lines of the prover's standard error, as the event name and the fields of each. The prover writes them
+ * to standard error, and the backend keeps standard error only for a failed command, so the backend logs them here.
+ * Each line has the same fields as the prover wrote: labels and numbers, never a URL or a key.
+ */
+export function parseTierLines(stderr: string): Array<{ readonly event: string; readonly fields: Readonly<Record<string, string>> }> {
+  const lines: Array<{ readonly event: string; readonly fields: Readonly<Record<string, string>> }> = [];
+  for (const line of stderr.split("\n")) {
+    const fields = new Map(splitFields(line));
+    const event = fields.get("event");
+    if (event === undefined || !event.startsWith(TIER_EVENT_PREFIX)) continue;
+    const data = Object.fromEntries([...fields].filter(([key]) => !LINE_KEYS.has(key)));
+    lines.push({ event, fields: data });
+  }
+  return lines;
+}
