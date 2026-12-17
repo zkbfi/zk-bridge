@@ -374,6 +374,26 @@ contract TokenMediatorBoundTest is MediatorFixture {
         assertEq(mediatorA.queueLength(_token()), 0);
     }
 
+    /// Claim: `releaseParked` pays only a parked entry. Shows: with two plain entries queued and the window open, a retry
+    /// aimed at the second entry (queued, never refused) reverts with `NotParked`, pays nothing, and keeps both entries.
+    /// Matters: without the check, the retry pays an entry ahead of the head and moves the head past the entries still
+    /// waiting, which strands them in the queued total (mutation M-40 of docs/audit/forgery-bound-mutations.md).
+    function test_native_aRetryOfAnEntryThatIsNotParkedRevertsAndPaysNothing() public {
+        _lock(1_000 ether);
+        _release(_token(), bob, 200 ether);
+        _release(_token(), carol, 10 ether);
+        assertEq(mediatorA.queueLength(_token()), 2, "both releases wait in the queue");
+        _nextWindow();
+        assertEq(mediatorA.allowanceRemaining(_token()), 90 ether, "the window would pay carol");
+
+        vm.expectRevert(abi.encodeWithSelector(TokenMediator.NotParked.selector, _token(), 1));
+        mediatorA.releaseParked(_token(), 1);
+        assertEq(tokenA.balanceOf(carol), 0, "carol is not paid out of order");
+        assertEq(mediatorA.queueLength(_token()), 2, "the queue keeps both entries");
+        assertEq(mediatorA.allowanceRemaining(_token()), 90 ether, "the window keeps its allowance");
+        _assertBooks(_token());
+    }
+
     /// Claim: the allowance rounds up, so a record too small for the share still leaves over time. Shows: a record of 5
     /// wei at 10% allows 1 wei per window, and a release of all 5 is paid 1 wei per window.
     /// Matters: rounding at small balances (test plan); a rounded-down allowance of zero would hold them for good.
