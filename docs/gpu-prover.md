@@ -347,7 +347,7 @@ Before the prover sends a job (a light-client update or a fork observation) to a
 
 The backend's warm-up pings only the first tier, so in the usual case the cheap worker is ready when the job comes. The warm-up is off on the server (`watch.warmup.enabled: false`) since 2026-11-19: it saved no GPU time, only about 31 s of latency, and its idle waits cost about $0.60 a day (archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-19-one-gpu-session-both-directions-design.md).
 
-Log lines: `remote_tier_escalate` (`from_endpoint_index`, `from_endpoint`, `to_endpoint_index`, `to_endpoint`, `waited_seconds`) when a tier brings in the next, and `remote_tier_chosen` (`endpoint_index`, `endpoint`, `start_wait_ms`) when a tier answers 200 and gets the job. A tier that is given up while pinged writes `remote_endpoint_failover`. The pings are not counted in `not_ready_count`. The `prove_timing` line carries `start_wait_ms`: the time spent pinging before the job was sent. `failover_count` counts the tiers given up, not the tiers still pinged when another one won. No line shows a URL or a key.
+Log lines (all `info`): `remote_tier_pinged` (`endpoint_index`, `endpoint`) when a tier is pinged for the first time, `remote_tier_escalate` (`from_endpoint_index`, `from_endpoint`, `to_endpoint_index`, `to_endpoint`, `waited_seconds`) when a tier brings in the next, and `remote_tier_chosen` (`endpoint_index`, `endpoint`, `start_wait_ms`) when a tier answers 200 and gets the job. Read in order, they show which ping woke which tier. The backend writes them to its own log, also when the job fails. A tier that is given up while pinged writes `remote_endpoint_failover`. The pings are not counted in `not_ready_count`. The `prove_timing` line carries `start_wait_ms`: the time spent pinging before the job was sent. `failover_count` counts the tiers given up, not the tiers still pinged when another one won. No line shows a URL or a key.
 
 The backend and the bots write this file from their JSON configuration (`explorer/backend/README.md`, "Proving endpoints"; `explorer/bots/README.md`).
 
@@ -438,7 +438,8 @@ request to RunPod.
 
 The prover's own list of tiers is `remote.endpoints` in `backend.json` (`explorer/backend/README.md`, "Proving endpoints"),
 one entry per tier in the same order, with the endpoint ids from RunPod in the URLs
-(`deploy/app-server/config/backend/backend.json.example`). `startWaitSeconds` there sets how long the prover waits for a
+(`deploy/app-server/config/backend/backend.json.example`). A tier with `workers.max` 0 in `endpoints.json` is left out of
+that list, so the prover never pings it. `node --test deploy/runpod` fails when the example lists such a tier. `startWaitSeconds` there sets how long the prover waits for a
 tier to answer ready before it also wakes the next tier.
 
 ## Timing logs

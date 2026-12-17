@@ -12,8 +12,7 @@
   "remote": {
     "endpoints": [
       { "label": "gpu-24gb", "url": "https://43nsvfb8svkosr.api.runpod.ai", "apiKeyVariable": "RUNPOD_API_KEY", "startWaitSeconds": 150 },
-      { "label": "gpu-32gb", "url": "https://muecz9pudncily.api.runpod.ai", "apiKeyVariable": "RUNPOD_API_KEY", "startWaitSeconds": 30 },
-      { "label": "gpu-48gb", "url": "https://nuax43o5zxyv9a.api.runpod.ai", "apiKeyVariable": "RUNPOD_API_KEY" }
+      { "label": "gpu-32gb", "url": "https://muecz9pudncily.api.runpod.ai", "apiKeyVariable": "RUNPOD_API_KEY", "startWaitSeconds": 30 }
     ]
   },
   "billing": { "refreshSeconds": 3600, "retrySeconds": 900 },
