@@ -24,6 +24,15 @@ A light client checks the signatures of the sync committee of the source chain. 
 
 Sync committee signatures carry no slashing penalty. On PulseChain, a small number of staking operators hold most of the 512 committee seats, so the number of independent signers is far smaller than 512.
 
+What it would take to buy that power, measured on 17 December 2026:
+
+- A forged update needs 342 of the 512 seats. With about 60% of all PulseChain stake, an attacker would expect to get that many seats in some period within a year. One third of the stake can only stall updates, so transfers wait; it cannot forge one.
+- PulseChain had 46,839 active validators staking about 1,495 billion PLS. Reaching 60% with new validators needs about 2,240 billion PLS. That is more than all trading pools hold together (roughly 1,000 to 1,500 billion), so it would need large holders to sell outside the market.
+- New validators enter about 4 every 5 minutes, so 60% would take about 60 days to join, in plain view on the chain.
+- Even a forged update releases at most the day's limit of each token. See [The daily limit on large releases](#the-daily-limit-on-large-releases).
+
+These figures move with price and stake. They will be measured again before mainnet.
+
 ### The SP1 proof system and its verifier
 
 The SP1 proof system proves programs in zero-knowledge. The bridge uses a verifier contract for it. A soundness bug in the pinned release would let anyone prove a false update.
