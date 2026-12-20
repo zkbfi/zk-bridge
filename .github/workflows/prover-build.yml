@@ -136,7 +136,7 @@ jobs:
             echo "### Where the keys go (this workflow commits nothing)"
             echo
             echo "- \`light-client/program-keys.json\` and \`light-client/program-keys.source-hash\`: the files of the artifact \`program-keys\`."
-            echo "- \`${testnet}\` and the mainnet configuration (made from \`script/hardened/bridge.config.example.json\`):"
+            echo "- \`${testnet}\` and the mainnet configuration (made from \`script/bridge.config.example.json\`):"
             echo "  \`programVKey\` and \`lightClientProgramVKey\` = \`${light_client_key}\` (light client),"
             echo "  \`observationProgramVKey\` = \`${observation_key}\` (fork observation)."
             echo

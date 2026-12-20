@@ -39,7 +39,7 @@ PATH="$HOME/.foundry/bin:$PATH" pnpm test:fork
 - The test drives `releaseQueued` directly. It does not yet drive the runner's queued-release pass
   (`explorer/bots/src/runner/queued-release-sweep.ts`), because the bots package does not depend on `@zkb/data`.
 - The bridge's sender and source state are set in its storage (slot 0 for the sender, slot 1 for the message ID). Both
-  slots come from `forge inspect src/hardened/MessageBridge.sol:MessageBridge storage-layout`. A change to that layout
+  slots come from `forge inspect src/MessageBridge.sol:MessageBridge storage-layout`. A change to that layout
   breaks the test.
 - The test uses a new token on each run, so the live token state does not matter.
 

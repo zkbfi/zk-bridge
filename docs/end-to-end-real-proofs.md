@@ -14,8 +14,8 @@ The local network in `docs/local-network.md` uses the oracle backend: a key sign
 |---|---|---|
 | The proofs | Real | The prover (`Sp1Prover`, sp1-sdk 6.8.1) proves the light-client program in Groth16 mode on the processor of the server. It checks each proof locally before it sends it. |
 | The light-client program | Real | The reproducible Docker build, with the key from `light-client/program-keys.json`. Run 1 used the first program (key `0x00a2b556…584b`). Run 2 used the faster program of the commit "check BLS by subtracting absent keys" (key `0x00ae8429…8bbe`, built with `light-client/scripts/program-keys.sh`, which compares it with the file). The prover refuses to start when its key differs from the contract. |
-| The verifier contract | Real | `src/hardened/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol`, deployed from the vendored source. The deploy script checks its code hash (`0xe5878a94…e84b`). |
-| The bridge contracts | Real | `script/hardened/DeployBridge.s.sol` deploys the light clients, the deposit gates and the vaults. |
+| The verifier contract | Real | `src/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol`, deployed from the vendored source. The deploy script checks its code hash (`0xe5878a94…e84b`). |
+| The bridge contracts | Real | `script/DeployBridge.s.sol` deploys the light clients, the deposit gates and the vaults. |
 | The prover service | Real | The same `zk-bridge-prover run` that production uses, with `HttpBeaconSource`, the code that reads a live beacon node. |
 | The chain specifications | Real | The fork versions and the genesis validators roots of Ethereum and PulseChain, as `lc-core` holds them. The program checks signatures against them. |
 | The execution chains | Local | Two Anvil chains: chain 1 (`cancun`) and chain 369 (`shanghai`). |
@@ -119,7 +119,7 @@ The prover limit was 70 GiB and each process made one proof. 9 proofs (4 seeds a
 | Deposit to payout, as the bots saw it | 385 s, 543 s and 693 s (3 payouts seen before the bots stopped) |
 | Books | 6 deposits, 6 payouts, none twice, none missing; both vault balances equal liquidity plus deposits minus withdrawals |
 
-The gas of `update` does not change between the two programs: the verifier cost depends on the proof system, not on the program. The faster program saves proving time only. A single proof of a real Ethereum update, with the program of run 2, took 243 s (the fixture `test/hardened/fixtures/sp1-proof-ethereum-update.json` is that proof).
+The gas of `update` does not change between the two programs: the verifier cost depends on the proof system, not on the program. The faster program saves proving time only. A single proof of a real Ethereum update, with the program of run 2, took 243 s (the fixture `test/fixtures/sp1-proof-ethereum-update.json` is that proof).
 
 The time from deposit to payout is dominated by the wait for a proof. A deposit that arrives while the prover proves for the other direction waits for that proof first, because the prover serves the routes one after the other and one proof at a time. A pass with two uncovered deposits on one route needs two proofs: the first update does not cover a deposit that arrived later. Finality adds only two slots here (about 25 seconds).
 
@@ -127,7 +127,7 @@ The full tables of each run (every proof, every update, every layout row, every 
 
 ## Limits
 
-- The beacon chain, the committees and the finality rule are synthetic. A proof of a real update (the fixture `test/hardened/fixtures/sp1-proof-ethereum-update.json`) shows that the program and the verifier accept real Ethereum data, and this run shows that they accept the synthetic chain. Neither shows how a real beacon node behaves under load.
+- The beacon chain, the committees and the finality rule are synthetic. A proof of a real update (the fixture `test/fixtures/sp1-proof-ethereum-update.json`) shows that the program and the verifier accept real Ethereum data, and this run shows that they accept the synthetic chain. Neither shows how a real beacon node behaves under load.
 - Finality takes two slots here. On Ethereum it takes about 13 minutes or more, so the time from deposit to payout on a real chain is longer by that time.
 - The run stays in one sync committee period. The handoff and the fold across a border are tested on the synthetic chain, with the program running natively (`prover/src/local_network/signed_beacon/chain.rs`), but they were not proven.
 - The proofs run one at a time. Two proofs at once would need about 110 GiB.

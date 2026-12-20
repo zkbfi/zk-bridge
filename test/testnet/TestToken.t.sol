@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {TestToken} from "../../src/testnet/TestToken.sol";
-import {MediatorFixture} from "../hardened/mediator/utils/MediatorSupport.sol";
+import {MediatorFixture} from "../mediator/utils/MediatorSupport.sol";
 
 /// @notice Tests of the testnet token: who mints, its decimals, and a round trip through the mediators, whose copy
 /// carries the `z` prefix and the decimals of the token.

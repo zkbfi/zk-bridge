@@ -1,6 +1,6 @@
 # Invariants
 
-Each invariant below is a property the code must keep. For each one the table gives where the code enforces it and which tests check it. Every test name was found by search in the tree; none is a plan. Rust test names are functions in `light-client/crates/lc-testkit/tests/<file>.rs` unless a path says otherwise. Solidity test names are functions in `test/hardened/<file>.t.sol`. Line numbers are as of the commit this file was written against; search by name if they drift.
+Each invariant below is a property the code must keep. For each one the table gives where the code enforces it and which tests check it. Every test name was found by search in the tree; none is a plan. Rust test names are functions in `light-client/crates/lc-testkit/tests/<file>.rs` unless a path says otherwise. Solidity test names are functions in `test/<file>.t.sol`. Line numbers are as of the commit this file was written against; search by name if they drift.
 
 Terms (SP1, SSZ, RLP, BLS, EIP) are explained at the top of [`README.md`](README.md).
 
@@ -82,7 +82,7 @@ A fold has 1 to 64 steps. Branch counts are limited. Truncated input and trailin
 
 | Enforced | Tests |
 |---|---|
-| `light-client/scripts/program-keys.sh` (Docker build in a pinned image, compared with `light-client/program-keys.json`); `script/hardened/DeployBridge.s.sol` reads the keys from the configuration | `light-client/scripts/test-program-keys.sh` (the skip and force paths of the script). A real rebuild is `program-keys.sh --force`; it is manual, not a test |
+| `light-client/scripts/program-keys.sh` (Docker build in a pinned image, compared with `light-client/program-keys.json`); `script/DeployBridge.s.sol` reads the keys from the configuration | `light-client/scripts/test-program-keys.sh` (the skip and force paths of the script). A real rebuild is `program-keys.sh --force`; it is manual, not a test |
 
 ## B. Fork observation and the fork gate
 
@@ -296,7 +296,7 @@ Predicted addresses match, each side names the other's real contracts, the verif
 
 | Enforced | Tests |
 |---|---|
-| `script/hardened/DeployBridge.s.sol` | `DeployBridge.t.sol` `test_R2_08_predictedAddressesMatchDeployedAddresses`, `test_bridgeOnEachSideNamesTheRealRemoteBridge`, `test_mediatorOnEachSideNamesTheRealMediatorOfTheOtherChain`, `test_postDeployAssertionsCatchAVerifierWhoseCodeIsNotThePinnedCode`, `test_G04_parseConfig_checksTheLightClientClockAgainstTheOtherChain`, `test_HB02_parseConfig_gateRootMustMatchTheChainItFollows`, `test_R2_09_postDeployAssertionsCatchWrongGenesisRoot`, `test_lock_bothBridgesStartLockedWithTheConfiguredCutoff`, `test_HB01_postDeployAssertionsCatchLayoutsThatDoNotStartEmpty`, `test_R2_08_exampleConfigurationIsRefused`; `SP1VerifierGroth16.t.sol` `test_codeHashIsTheDocumentedVerifierCodeHash` |
+| `script/DeployBridge.s.sol` | `DeployBridge.t.sol` `test_R2_08_predictedAddressesMatchDeployedAddresses`, `test_bridgeOnEachSideNamesTheRealRemoteBridge`, `test_mediatorOnEachSideNamesTheRealMediatorOfTheOtherChain`, `test_postDeployAssertionsCatchAVerifierWhoseCodeIsNotThePinnedCode`, `test_G04_parseConfig_checksTheLightClientClockAgainstTheOtherChain`, `test_HB02_parseConfig_gateRootMustMatchTheChainItFollows`, `test_R2_09_postDeployAssertionsCatchWrongGenesisRoot`, `test_lock_bothBridgesStartLockedWithTheConfiguredCutoff`, `test_HB01_postDeployAssertionsCatchLayoutsThatDoNotStartEmpty`, `test_R2_08_exampleConfigurationIsRefused`; `SP1VerifierGroth16.t.sol` `test_codeHashIsTheDocumentedVerifierCodeHash` |
 
 ### F4. The verifier refuses any changed proof, public value or key
 

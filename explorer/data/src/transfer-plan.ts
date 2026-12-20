@@ -31,7 +31,7 @@ const flatWindowAllowance = (input: { readonly base: bigint; readonly shareBps: 
 
 /**
  * The amount that can arrive now as one release. While any queue of the token waits, a new release queues whole behind it
- * (src/hardened/mediator/TokenMediator.sol), so nothing arrives now, even when the window has allowance left. Otherwise the
+ * (src/mediator/TokenMediator.sol), so nothing arrives now, even when the window has allowance left. Otherwise the
  * window's remaining allowance arrives now.
  *
  * @param input The window's remaining allowance and the queue ahead.

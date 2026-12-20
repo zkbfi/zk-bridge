@@ -14,7 +14,7 @@ e2e_enter_root
 e2e_require cast forge jq
 
 STATE_DIR="$E2E_STATE_DIR"
-VERIFIER_SOURCE=src/hardened/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol:SP1Verifier
+VERIFIER_SOURCE=src/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol:SP1Verifier
 BEACON_ROOTS=0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02
 BEACON_ROOTS_CODE=0x3373fffffffffffffffffffffffffffffffffffffffe14604d57602036146024575f5ffd5b5f35801560495762001fff810690815414603c575f5ffd5b62001fff01545f5260205ff35b5f5ffd5b62001fff42064281555f359062001fff015500
 MULTICALL3=0xcA11bde05977b3631167028862bE2a173976CA11
@@ -76,7 +76,7 @@ for index in 10 11 12 13 14 15; do
 done
 
 # Step 2: EIP-4788 and Multicall3 on both chains (the gates run Enforcing, and the runner batches deliveries).
-MULTICALL3_CODE="$(forge inspect src/hardened/vendor/multicall3/Multicall3.sol:Multicall3 deployedBytecode 2> /dev/null || true)"
+MULTICALL3_CODE="$(forge inspect src/vendor/multicall3/Multicall3.sol:Multicall3 deployedBytecode 2> /dev/null || true)"
 for rpc in "$E2E_RPC_A" "$E2E_RPC_B"; do
   cast rpc anvil_setCode "$BEACON_ROOTS" "$BEACON_ROOTS_CODE" --rpc-url "$rpc" > /dev/null
   has_code "$BEACON_ROOTS" "$rpc" || e2e_fail "the EIP-4788 contract is missing on $rpc"
@@ -143,8 +143,8 @@ for side in A B; do
 done
 if grep -q '@@' "$config"; then e2e_fail "the configuration still has a placeholder: $(grep -o '@@[A-Z_]*@@' "$config" | head -n 1)"; fi
 
-e2e_log "running script/hardened/DeployBridge.s.sol"
-BRIDGE_CONFIG="$config" forge script script/hardened/DeployBridge.s.sol --tc DeployBridge \
+e2e_log "running script/DeployBridge.s.sol"
+BRIDGE_CONFIG="$config" forge script script/DeployBridge.s.sol --tc DeployBridge \
   --broadcast --slow --unlocked --sender "$DEPLOYER" > "$STATE_DIR/forge-script.log" 2>&1 \
   || { tail -n 40 "$STATE_DIR/forge-script.log" >&2; e2e_fail "the deploy script failed"; }
 FLAGS_A="$(sed -n 's/^ *prover flags, chain A: //p' "$STATE_DIR/forge-script.log")"

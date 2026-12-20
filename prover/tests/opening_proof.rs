@@ -666,7 +666,7 @@ fn hex_to_array(text: &str) -> [u8; 32] {
 #[test]
 fn the_constants_equal_the_solidity_constants() {
     // The opening proof runs in the linked library `OpeningProofLib` (the split for the gas cap).
-    let source = include_str!("../../src/hardened/OpeningProofLib.sol");
+    let source = include_str!("../../src/OpeningProofLib.sol");
     for (name, value) in [
         (
             "EXECUTION_BLOCK_HASHES_MAPPING_SLOT",

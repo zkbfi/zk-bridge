@@ -4,9 +4,9 @@ This file records a mutation run over the forgery bound (the daily outflow limit
 
 ## Scope
 
-- Source under test: `src/hardened/mediator/TokenMediator.sol`, `QueuedPayouts.sol`, `MediatorPayloads.sol`, `BoundScheduleLib.sol`.
+- Source under test: `src/mediator/TokenMediator.sol`, `QueuedPayouts.sol`, `MediatorPayloads.sol`, `BoundScheduleLib.sol`.
 - Rules checked against: `docs/hardened-build-contract.md` (the bound, and "Refusals and parked entries (decision 2026-12-11)"), `docs/decisions/2026-12-04-forgery-bound-decision.md`, `docs/decisions/2026-11-25-forgery-bound-design.md`, `docs/audit/known-issues.md` 1.3.
-- Test set for every mutant: `forge test --match-path 'test/hardened/{mediator/TokenMediator*,invariant/ForgeryBound*}.t.sol'`. That is 14 suites and 158 tests on the real code, all green before the run.
+- Test set for every mutant: `forge test --match-path 'test/{mediator/TokenMediator*,invariant/ForgeryBound*}.t.sol'`. That is 14 suites and 158 tests on the real code, all green before the run.
 
 ## Method
 

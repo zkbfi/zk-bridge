@@ -13,7 +13,7 @@ pause and no timelock.
   Nothing is deployed on Ethereum mainnet or PulseChain.
 - **Not audited.** Do not put real funds in it. The audit starts at [`docs/audit/README.md`](docs/audit/README.md).
 - **The code that is deployed:**
-  - [`src/hardened/`](src/hardened/): the contracts (light client, fork gate and registry, message bridge, token
+  - [`src/`](src/): the contracts (light client, fork gate and registry, message bridge, token
     mediator and factory, delivery router), and the vendored SP1 verifier.
   - [`light-client/`](light-client/): the light client logic and the two SP1 guest programs.
   - [`prover/`](prover/): the prover that makes the proofs and the message evidence.
@@ -26,7 +26,7 @@ pause and no timelock.
 ### Proposal v0
 
 This project started from a specification, proposal v0 (the first commit of the repository). Our red team broke it,
-and the hardened design in `src/hardened/` replaced it. Proposal v0 and its red team (attacks that pass when they drain
+and the hardened design in `src/` replaced it. Proposal v0 and its red team (attacks that pass when they drain
 proposal v0's vault) were removed from the tree on 2026-11-20; they live at
 [commit `e253373`](https://github.com/zkbfi/zk-bridge/tree/e25337322e0004fee8f033a993a3b3e052cc382c). The table of its
 holes and how the hardened design answers each one is in [`docs/audit/known-issues.md`](docs/audit/known-issues.md),
@@ -133,10 +133,10 @@ Requirements: Foundry (`forge`, `anvil`), Node.js with pnpm, and Rust with Cargo
 
 | Path | Contents |
 |---|---|
-| `src/hardened/` | The hardened contracts: light client, message bridge (`MessageBridge`, `BeaconProofVerifier`, `AmbMessageCodec`, `IAMB`), fork gate, fork registry, clock, receipt and tree libraries |
-| `src/hardened/mediator/` | The token layer: `TokenMediator`, `TokenFactory`, `BridgedToken`, `DeliveryRouter` and their interfaces |
-| `script/hardened/` | The deploy script (both chains, with predicted addresses) and an example configuration |
-| `test/hardened/` | Forge tests for the hardened contracts |
+| `src/` | The hardened contracts: light client, message bridge (`MessageBridge`, `BeaconProofVerifier`, `AmbMessageCodec`, `IAMB`), fork gate, fork registry, clock, receipt and tree libraries |
+| `src/mediator/` | The token layer: `TokenMediator`, `TokenFactory`, `BridgedToken`, `DeliveryRouter` and their interfaces |
+| `script/` | The deploy script (both chains, with predicted addresses) and an example configuration |
+| `test/` | Forge tests for the hardened contracts |
 | `test/mocks/` | Test doubles (never deployed) used by the forge tests and the local rehearsals |
 | `light-client/` | Rust reference programs and SP1 guest programs (`lc-core`, `lc-testkit`, `guests/`) |
 | `prover/` | The proof producer and the message evidence builder. A library and two commands. It keeps no state and sends no transaction. See [`prover/README.md`](prover/README.md). |

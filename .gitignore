@@ -3,7 +3,7 @@ cache/
 node_modules/
 light-client/elf/
 broadcast/
-script/hardened/e2e.config.json
+script/e2e.config.json
 .deploy/
 e2e/state/
 .superpowers/

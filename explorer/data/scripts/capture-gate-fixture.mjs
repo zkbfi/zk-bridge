@@ -5,7 +5,7 @@
 //
 // Keyless public endpoints only, and the file keeps their host names, never a full URL:
 //   pnpm --filter @zkb/data build && node scripts/capture-gate-fixture.mjs [rpcUrl] [beaconUrl]
-// Writes test/hardened/fixtures/gate_evidence_sepolia.json at the repository root.
+// Writes test/fixtures/gate_evidence_sepolia.json at the repository root.
 import { writeFileSync } from "node:fs";
 import { createPublicClient, http } from "viem";
 import { createBeaconProofSource, ensureGateConfirmed } from "../dist/index.js";
@@ -15,7 +15,7 @@ const BEACON = process.argv[3] ?? "https://lodestar-sepolia.chainsafe.io";
 const GATE = "0x1782a38a37ce9fb9f53b0585b23b833847007e20";
 // A sender with no code and no special rights: the estimate needs only some `from`.
 const ACCOUNT = "0x000000000000000000000000000000000000dEaD";
-const OUT = new URL("../../../test/hardened/fixtures/gate_evidence_sepolia.json", import.meta.url);
+const OUT = new URL("../../../test/fixtures/gate_evidence_sepolia.json", import.meta.url);
 
 const json = (value) => JSON.stringify(value, (_, inner) => (typeof inner === "bigint" ? inner.toString() : inner), 2);
 

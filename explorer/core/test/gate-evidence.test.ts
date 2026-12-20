@@ -34,9 +34,9 @@ import {
 
 /**
  * One real Sepolia epoch, recorded read-only from public endpoints by `explorer/data/scripts/capture-gate-fixture.mjs`.
- * The forge test `test/hardened/GateEvidenceSepolia.t.sol` feeds the same calldata to the real gate.
+ * The forge test `test/GateEvidenceSepolia.t.sol` feeds the same calldata to the real gate.
  */
-const fixture = JSON.parse(readFileSync(new URL("../../../test/hardened/fixtures/gate_evidence_sepolia.json", import.meta.url), "utf8")) as {
+const fixture = JSON.parse(readFileSync(new URL("../../../test/fixtures/gate_evidence_sepolia.json", import.meta.url), "utf8")) as {
   block: { timestamp: string; parentBeaconBlockRoot: Hex };
   reads: { genesisTime: string; secondsPerSlot: string; slotsPerEpoch: string; genesisValidatorsRoot: Hex };
   beaconResponses: { path: string; body: { data: { header?: { message: Record<string, string> }; leaves?: Hex[]; descriptor?: Hex } } }[];

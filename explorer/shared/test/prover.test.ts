@@ -13,7 +13,7 @@ import { fakeLightClient, memoryLogger } from "./support/prover-builders.js";
 
 const REPOSITORY = new URL("../../../", import.meta.url).pathname;
 const REAL_BINARY = join(REPOSITORY, "prover/target/release/zk-bridge-prover");
-const FIXTURE = join(REPOSITORY, "test/hardened/fixtures/sp1-proof-ethereum-update.json");
+const FIXTURE = join(REPOSITORY, "test/fixtures/sp1-proof-ethereum-update.json");
 
 function section(chainId: number, seed: number) {
   const address = (offset: number) => `0x${(seed + offset).toString(16).padStart(2, "0").repeat(20)}`;

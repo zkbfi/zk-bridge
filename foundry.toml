@@ -15,16 +15,16 @@ cbor_metadata = false
 # warmed, with no refunds, and each call of a test to itself raises the nonce of the test contract. The gas bounds of
 # this suite measure a call inside a transaction, and some tests predict CREATE addresses. A test that needs the gas of
 # a whole transaction turns isolation on for itself (`forge-config: default.isolate = true`, see
-# `test/hardened/BridgeWorld.t.sol`).
+# `test/BridgeWorld.t.sol`).
 isolate = false
 fs_permissions = [
   { access = "read", path = "./out" },
-  { access = "read", path = "./script/hardened" },
+  { access = "read", path = "./script" },
   { access = "read", path = "./script/testnet" },
   { access = "read", path = "./script/mainnet" },
   { access = "read", path = "./.deploy" },
   { access = "read", path = "./light-client/tests/fixtures" },
-  { access = "read", path = "./test/hardened/fixtures" },
+  { access = "read", path = "./test/fixtures" },
   { access = "read", path = "./deploy/gas-defaults.json" },
   # script/testnet/DeployTestTokens.s.sol writes the test token file of the testnet next to its deployment file.
   { access = "read-write", path = "./deploy/deployments" },
@@ -47,9 +47,9 @@ cbor_metadata = false
 isolate = false
 fs_permissions = [
   { access = "read", path = "./out" },
-  { access = "read", path = "./script/hardened" },
+  { access = "read", path = "./script" },
   { access = "read", path = "./light-client/tests/fixtures" },
-  { access = "read", path = "./test/hardened/fixtures" },
+  { access = "read", path = "./test/fixtures" },
   { access = "read", path = "./deploy/gas-defaults.json" },
 ]
 

@@ -421,7 +421,7 @@ mod tests {
     /// could look for a depth that the program can never prove.
     #[test]
     fn the_depth_bounds_equal_the_solidity_seal_bounds() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/hardened/ForkShape.sol");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/ForkShape.sol");
         let source = std::fs::read_to_string(path).expect("ForkShape.sol");
         let constant = |name: &str| -> u32 {
             let line = source.lines().find(|line| line.contains(&format!("{name} = "))).expect("the constant");

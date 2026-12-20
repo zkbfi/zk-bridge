@@ -61,7 +61,7 @@ This command stops every container, removes the network and removes the volume `
 
 ## Notes
 
-- The deploy job runs `script/hardened/DeployBridge.s.sol` with `docker/bridge.config.template.json`. It checks the addresses that the script predicts against the chains.
+- The deploy job runs `script/DeployBridge.s.sol` with `docker/bridge.config.template.json`. It checks the addresses that the script predicts against the chains.
 - No contract holds test tokens at the start. The mediator locks a native token when someone relays it, and it mints a bridged copy on the other chain at the first relay. The test token of each chain (`token`) is there so that you can try a relay. The wrapped native token (`wrapped_native`) belongs to the native coin router.
 - The images pin their base images by version and by digest.
 - The Dockerfile has two more targets, `prover-sp1` (the proof producer for a server, `docs/server-prover.md`) and `prover-gpu-worker` (the worker for a GPU host, `docs/gpu-prover.md`).

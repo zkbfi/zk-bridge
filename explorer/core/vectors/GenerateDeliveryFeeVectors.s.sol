@@ -3,9 +3,9 @@ pragma solidity 0.8.28;
 
 import {Script} from "forge-std/Script.sol";
 import {console2} from "forge-std/console2.sol";
-import {DeliveryRouter} from "src/hardened/mediator/DeliveryRouter.sol";
-import {ITokenMediator} from "src/hardened/mediator/ITokenMediator.sol";
-import {IWETH} from "src/hardened/mediator/IWETH.sol";
+import {DeliveryRouter} from "src/mediator/DeliveryRouter.sol";
+import {ITokenMediator} from "src/mediator/ITokenMediator.sol";
+import {IWETH} from "src/mediator/IWETH.sol";
 
 /// @dev Calls `feeInfo` through an external call, so that a revert can be caught and printed.
 contract DeliveryFeeProbe {

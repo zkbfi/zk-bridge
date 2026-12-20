@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
-import {ISP1Verifier} from "../../src/hardened/ISP1Verifier.sol";
+import {ISP1Verifier} from "../../src/ISP1Verifier.sol";
 
 /// @title OracleSP1Verifier
 /// @notice A test double, never deployed. Models a sound proof system with the real gateway shape.

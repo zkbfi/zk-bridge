@@ -3,8 +3,8 @@ pragma solidity 0.8.28;
 
 import {Script} from "forge-std/Script.sol";
 import {console2} from "forge-std/console2.sol";
-import {AmbMessageCodec} from "src/hardened/AmbMessageCodec.sol";
-import {TokenMediator} from "src/hardened/mediator/TokenMediator.sol";
+import {AmbMessageCodec} from "src/AmbMessageCodec.sol";
+import {TokenMediator} from "src/mediator/TokenMediator.sol";
 
 /// @dev Calls the library through an external function, because `encode` takes calldata.
 contract CodecHarness {

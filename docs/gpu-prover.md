@@ -106,7 +106,7 @@ Check 3 also fixes the program key. A proof of another program does not verify u
 
 The chain stays the final check. The verifier contract refuses every proof that fails. The local checks save a transaction and a retry cycle when a worker is wrong.
 
-The test file `prover/tests/remote_prover.rs` runs these checks against a fake worker with a real proof. The proof is `test/hardened/fixtures/sp1-proof-sepolia-update.json`: a proof of the current light-client program that the testnet backend made on a GPU worker for a real Sepolia update, with the program input of that statement (`prover/tests/backend_proof_fixture.rs` rebuilt the input and wrote the file). The tests cover: a good proof, wrong public values, wrong length, wrong selector, a proof for another key, a tampered proof, a worker that refuses, a timeout with a retry, and the cold start answers. Three tests drive the transport alone: a cold worker is awaited until it is ready (the RunPod 400, a 503 and a 204, then success), a cold start beyond the limit fails with a clear message, and every other 400 stops at once.
+The test file `prover/tests/remote_prover.rs` runs these checks against a fake worker with a real proof. The proof is `test/fixtures/sp1-proof-sepolia-update.json`: a proof of the current light-client program that the testnet backend made on a GPU worker for a real Sepolia update, with the program input of that statement (`prover/tests/backend_proof_fixture.rs` rebuilt the input and wrote the file). The tests cover: a good proof, wrong public values, wrong length, wrong selector, a proof for another key, a tampered proof, a worker that refuses, a timeout with a retry, and the cold start answers. Three tests drive the transport alone: a cold worker is awaited until it is ready (the RunPod 400, a 503 and a 204, then success), a cold start beyond the limit fails with a clear message, and every other 400 stops at once.
 
 ## Build and push the image
 
@@ -565,7 +565,7 @@ The proof on the processor that I made on a 32-thread box took 14 minutes 22 sec
 6. Send one `GET /ping` through the endpoint address with the `Authorization` header. Expect 204 and then 200. Write down the time between them.
 7. Run `zk-bridge-prover --config prover.toml prove` on a test route whose light client is current. Confirm that it exits with code 3 without a configuration error. The run reads the light client and compares `program_vkey` with the contract key before it asks the worker for anything.
 8. Run `prove` on a test route whose light client lags. Write down the total time, the time of the worker (the log line `proved`) and the cost shown in the RunPod console.
-9. Check that the proof bytes have 356 bytes and that the verifier contract on the test chain accepts them. This also gives the first accepting fixture for `test/hardened/SP1VerifierGroth16.t.sol` for circuit v6.1.0, if the fixture file is not yet in the repository.
+9. Check that the proof bytes have 356 bytes and that the verifier contract on the test chain accepts them. This also gives the first accepting fixture for `test/SP1VerifierGroth16.t.sol` for circuit v6.1.0, if the fixture file is not yet in the repository.
 10. Stop an endpoint worker in the middle of a proof (scale max workers to 0). Confirm that the prover retries and logs `remote_prove_retry`.
 11. Prove a fork observation and a fold of several updates. Write down the times against the 5.5 minute limit.
 12. Review the logs of the worker for the key or the request body. They must hold neither.

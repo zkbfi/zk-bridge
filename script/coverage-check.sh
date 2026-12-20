@@ -15,7 +15,7 @@
 # script/test-deep.sh.
 #
 # Coverage exclusions (the only ones allowed):
-#   vendor   - src/hardened/vendor is vendored third party code.
+#   vendor   - src/vendor is vendored third party code.
 #   test     - test files are not contract code.
 #   script   - deploy scripts are not contract code.
 #   mocks    - test/mocks is test support.

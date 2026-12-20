@@ -5,7 +5,7 @@ import { RATE_SCALE } from "./format.js";
 /**
  * The terms of a delivery: everything that the TypeScript side knows about the data of a relay to a `DeliveryRouter`.
  * This module is the one place that encodes, decodes, validates and prices those terms. It mirrors
- * `src/hardened/mediator/DeliveryRouter.sol` and, through it, the `FeeDirector` that carries the delivery terms. The terminal, the web page and the bots import from here and never read
+ * `src/mediator/DeliveryRouter.sol` and, through it, the `FeeDirector` that carries the delivery terms. The terminal, the web page and the bots import from here and never read
  * or write a settings bit, a word of the data or a fee formula themselves.
  *
  * A gas based tip is computed from the gas that the delivery used up to the router callback (`startingGas` at router

@@ -1,7 +1,7 @@
 /**
  * The default gas of one delivery transaction. Foundry measures the first delivery transaction through the delivery
  * router, with a gas based fee, through the real bridge on the recent path: 607538 gas as its receipt would show it (the
- * whole transaction, with the calldata of the proof and cold accounts, less the refund; `test/hardened/BridgeWorld.t.sol`,
+ * whole transaction, with the calldata of the proof and cold accounts, less the refund; `test/BridgeWorld.t.sol`,
  * `test_theExplorerDefaultCoversTheFirstDeliveryThroughTheRouter`, which fails if the default falls below it). That is
  * the worst case of the forgery bound: the delivery opens a window and writes a word of the copy's inflow ring for the
  * first time (2026-12-05; it was 552261 before the bound). The default rounds it up to 650000. Later deliveries through
@@ -12,7 +12,7 @@ export const DEFAULT_DELIVERY_GAS = 650_000n;
 /**
  * The gas the backend's watcher counts for one delivery until it has measured deliveries of its own, from
  * `deploy/gas-defaults.json` (`backendStartDeliveryGas`), the one source of the figure. This constant is a copy so that
- * the browser bundle needs no file; a test checks it equals the file, and `test/hardened/BridgeWorld.t.sol`
+ * the browser bundle needs no file; a test checks it equals the file, and `test/BridgeWorld.t.sol`
  * (`test_theBackendStartFigureCoversAPlainTokenDeliveryToANewRecipient`) checks the file stays above the measured gas
  * of a plain token delivery to a new recipient in the worst case of the forgery bound: it opens a window and writes
  * a word of the copy's inflow ring for the first time (523,483 when measured on 2026-12-05, with the 7-window

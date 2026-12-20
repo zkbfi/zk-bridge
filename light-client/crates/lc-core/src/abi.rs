@@ -1,7 +1,7 @@
 //! Solidity ABI types of the public values, the message proof and the message event.
 //!
 //! The struct field order is the order of the Solidity structs in `docs/hardened-build-contract.md`
-//! (`LightClientOutput`) and in `src/hardened/MessageBridge.sol` (`MessageProof`).
+//! (`LightClientOutput`) and in `src/MessageBridge.sol` (`MessageProof`).
 //! `abi.encode` of a struct with only static fields is the concatenation of its fields, each padded to 32 bytes,
 //! which `SolValue::abi_encode` produces. `MessageProof` is dynamic: its calldata is the 4-byte selector of
 //! `executeMessage(MessageProof)` followed by the encoding of the struct as the only argument.

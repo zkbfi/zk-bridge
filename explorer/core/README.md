@@ -116,8 +116,8 @@ Fork evidence of the deposit gate (`gate-evidence`; the reads are `buildGateEvid
 | `encodeForkEvidence`, `decodeForkEvidence`, `confirmCalldata`, `FORK_EVIDENCE_ABI` | `abi.encode(ForkEvidence)` and the calldata of `confirm`. |
 | `gateEpochAt`, `gateEpochEnd`, `BEACON_ROOTS_ADDRESS` | The epoch of a block time as the gate counts it, the first second of the next epoch, the EIP-4788 address. |
 
-The tests run on one real Sepolia epoch (`test/hardened/fixtures/gate_evidence_sepolia.json` at the repository root), and
-the forge test `test/hardened/GateEvidenceSepolia.t.sol` feeds the same calldata to the real gate.
+The tests run on one real Sepolia epoch (`test/fixtures/gate_evidence_sepolia.json` at the repository root), and
+the forge test `test/GateEvidenceSepolia.t.sol` feeds the same calldata to the real gate.
 
 ### Examples
 

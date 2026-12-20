@@ -1,6 +1,6 @@
 /**
  * The per-token schedule of the forgery bound, as the explorer reads it. It mirrors `BoundScheduleLib` in
- * src/hardened/mediator/BoundScheduleLib.sol (docs/decisions/2026-11-25-forgery-bound-design.md, amendment of 2026-12-07):
+ * src/mediator/BoundScheduleLib.sol (docs/decisions/2026-11-25-forgery-bound-design.md, amendment of 2026-12-07):
  * a token's age counts in whole windows from its first relay on the mediator, and the age sets its share of the base.
  * Ages below 30 windows are uncapped; 30 to 89 get 25%; from 90 the share is 24%, less 1 point for each whole 30 windows,
  * down to 10% at 510. The mediator's own `boundShareBps` is a floor under every capped phase.

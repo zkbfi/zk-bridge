@@ -239,7 +239,7 @@ mod tests {
     }
 
     /// Claim: the Rust list of allowed shapes is 5, 6, 7 and 255 in this order, the list of `ForkShape.allowedShapes`
-    /// (`test/hardened/ForkRuleFromProof.t.sol` pins the Solidity side to the same values). Why it matters: the deposit gate
+    /// (`test/ForkRuleFromProof.t.sol` pins the Solidity side to the same values). Why it matters: the deposit gate
     /// and the message verifier must follow one list.
     #[test]
     fn the_allowed_shapes_are_the_list_of_the_contracts() {

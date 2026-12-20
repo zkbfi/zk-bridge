@@ -5,7 +5,7 @@
 #   1. Refuse to run on chains that already hold a deployment from another run (or say that this run is done).
 #   2. Install the EIP-4788 contract on chain A, so the deposit gate there can run in Enforcing mode.
 #   3. Deploy a wrapped native token, a test token and the oracle verifier on each chain.
-#   4. Run script/hardened/DeployBridge.s.sol with a configuration made from docker/bridge.config.template.json.
+#   4. Run script/DeployBridge.s.sol with a configuration made from docker/bridge.config.template.json.
 #      It deploys the light client, the gate, the libraries, the message bridge, the token factory, the token mediator
 #      and the native coin router on each chain.
 #   5. Read every relationship back from the chains.
@@ -128,7 +128,7 @@ log "token A $TOKEN_A, token B $TOKEN_B, verifier A $VERIFIER_A, verifier B $VER
 # Step 4: the bridge, through the deploy script.
 NONCE_A="$(cast nonce "$DEPLOYER" --rpc-url "$RPC_A")"
 NONCE_B="$(cast nonce "$DEPLOYER" --rpc-url "$RPC_B")"
-config="$REPO/script/hardened/local.config.json"
+config="$REPO/script/local.config.json"
 cp "$REPO/docker/bridge.config.template.json" "$config"
 fill() { sed "s|@@$1@@|$2|g" "$config" > "$config.next" && mv "$config.next" "$config"; }
 fill DEPLOYER "$DEPLOYER"
@@ -152,15 +152,15 @@ fill COMMITTEE_HASH "$(cast keccak committee)"
 fill NEXT_COMMITTEE_HASH "$(cast keccak next-committee)"
 if grep -q '@@' "$config"; then fail "the configuration still has a placeholder: $(grep -o '@@[A-Z_]*@@' "$config" | head -n 1)"; fi
 
-log "running script/hardened/DeployBridge.s.sol"
-BRIDGE_CONFIG="$config" forge script script/hardened/DeployBridge.s.sol --tc DeployBridge \
+log "running script/DeployBridge.s.sol"
+BRIDGE_CONFIG="$config" forge script script/DeployBridge.s.sol --tc DeployBridge \
   --broadcast --slow --unlocked --sender "$DEPLOYER" > "$STATE_DIR/forge-script.log" 2>&1 \
   || { cat "$STATE_DIR/forge-script.log" >&2; fail "the deploy script failed"; }
 
 # Both chains have no fork registry (chain A enforces, chain B only detects), so the script deploys in this order: the
 # light client at the nonce, then the gate, the three libraries of the bridge (ReceiptProofLib, OpeningProofLib,
 # BeaconLayoutLib), the message bridge, the libraries of the mediator (MediatorPayloads and QueuedPayouts), the token factory and the token
-# mediator. The local configuration deploys no delivery router. The table is in script/hardened/DeployBridge.s.sol.
+# mediator. The local configuration deploys no delivery router. The table is in script/DeployBridge.s.sol.
 LIGHT_CLIENT_A="$(compute_address "$DEPLOYER" "$NONCE_A")"
 GATE_A="$(compute_address "$DEPLOYER" $((NONCE_A + 1)))"
 BRIDGE_A="$(compute_address "$DEPLOYER" $((NONCE_A + 5)))"

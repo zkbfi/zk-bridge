@@ -234,9 +234,9 @@ export PROVER=$PWD/prover/target/release/zk-bridge-prover
 The deploy script needs a verifier address on each chain. Deploy the vendored verifier. Its runtime code hash must equal `0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b` (see `docs/sp1-version-policy.md`).
 
 ```sh
-forge create src/hardened/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol:SP1Verifier \
+forge create src/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol:SP1Verifier \
   --rpc-url sepolia --account "$KEYSTORE_NAME" --broadcast --json 2>&1 | redact
-forge create src/hardened/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol:SP1Verifier \
+forge create src/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol:SP1Verifier \
   --rpc-url pulsechain_testnet_v4 --account "$KEYSTORE_NAME" --broadcast --json 2>&1 | redact
 ```
 
@@ -294,7 +294,7 @@ The command also prints the genesis validators root, genesis time, seconds per s
 Then run the deploy script without `--broadcast`. It checks every value and sends nothing.
 
 ```sh
-BRIDGE_CONFIG=.deploy/bridge.config.json forge script script/hardened/DeployBridge.s.sol \
+BRIDGE_CONFIG=.deploy/bridge.config.json forge script script/DeployBridge.s.sol \
   --tc DeployBridge --account "$KEYSTORE_NAME" --sender "$DEPLOYER" 2>&1 | redact
 ```
 
@@ -305,7 +305,7 @@ A placeholder or a wrong value stops the script before any transaction.
 Run this step only when the dry run passes. A bridge starts locked.
 
 ```sh
-BRIDGE_CONFIG=.deploy/bridge.config.json forge script script/hardened/DeployBridge.s.sol \
+BRIDGE_CONFIG=.deploy/bridge.config.json forge script script/DeployBridge.s.sol \
   --tc DeployBridge --account "$KEYSTORE_NAME" --sender "$DEPLOYER" --broadcast --slow --skip-simulation 2>&1 | redact | tee "$RUN_DIR/deploy.log"
 ```
 
@@ -470,7 +470,7 @@ To look at one confirmation without sending it, record a fixture from public end
 
 ```sh
 (cd explorer && pnpm --filter @zkb/data build && node data/scripts/capture-gate-fixture.mjs)
-# writes test/hardened/fixtures/gate_evidence_sepolia.json: the reads, the header, the proof, the calldata and the gas estimate
+# writes test/fixtures/gate_evidence_sepolia.json: the reads, the header, the proof, the calldata and the gas estimate
 ```
 
 ## Step 10: start the bots

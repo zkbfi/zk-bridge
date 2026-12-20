@@ -1,13 +1,13 @@
 # Mainnet bridge configuration: Ethereum (1) and PulseChain (369)
 
-`bridge.config.eth-pls.json` is the configuration of `script/hardened/DeployBridge.s.sol` for the pair `eth-pls`
+`bridge.config.eth-pls.json` is the configuration of `script/DeployBridge.s.sol` for the pair `eth-pls`
 (`explorer/data/src/pairs.ts`). Chain A is Ethereum mainnet, chain B is PulseChain mainnet. This page says where each
 value comes from. The dry run of 2026-11-25 is in [`archive/dev-history-2026-12-07:docs/mainnet-dry-run-2026-11.md`](https://github.com/zkbfi/zk-bridge/blob/archive/dev-history-2026-12-07/docs/mainnet-dry-run-2026-11.md).
 
 The script refuses the file as it is: `deployer` is `OWNER_DECISION_E1` and the router addresses are
 `OWNER_DECISION_D12`, which the script treats as placeholders (`PlaceholderValue`, like `REPLACE...`). The tests
 `test_mainnetConfigurationIsRefusedUntilTheOwnerDecides` and `test_mainnetConfigurationFixedValuesPassEveryConfigurationCheck`
-(`test/hardened/DeployBridge.t.sol`) read this file: the first shows it is refused, the second fills only the deploy-time
+(`test/DeployBridge.t.sol`) read this file: the first shows it is refused, the second fills only the deploy-time
 values and shows that every fixed value passes the script's checks (clocks, roots, Capella eras, program keys).
 
 ## Values that wait for the owner
@@ -33,7 +33,7 @@ checkpoint fields (initialSlot, initialHeaderRoot, initialSyncCommitteeHash, ini
   chainB.observation  (PulseChain, tracked on PulseChain by the fork registry's light client)
 ```
 
-The verifier: `forge create src/hardened/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol:SP1Verifier` from the
+The verifier: `forge create src/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol:SP1Verifier` from the
 deployer, then `cast codehash <address>` must print the pinned `verifierCodeHash` (known issue 1.21: we deploy the
 vendored source; Succinct's deployed copy has another code hash).
 
@@ -63,7 +63,7 @@ All reads on 2026-11-25 unless a date says otherwise.
 key                                    value                                                               source
 chainA.chainId                         1                                                                   eth_chainId of ethereum-rpc.publicnode.com; DEPOSIT_CHAIN_ID of /eth/v1/config/spec
 chainB.chainId                         369                                                                 eth_chainId of rpc.pulsechain.com; DEPOSIT_CHAIN_ID of the PulseChain spec
-chainA.remoteChainName                 PulseChain                                                          script/hardened/bridge.config.example.json (the example name)
+chainA.remoteChainName                 PulseChain                                                          script/bridge.config.example.json (the example name)
 chainB.remoteChainName                 Ethereum                                                            same
 rpcAlias                               ethereum, pulsechain                                                names for FOUNDRY_RPC_ENDPOINTS; never a URL with a key in the file
 verifierCodeHash (both)                0xe5878a94678c40ab6b1bebc391f4d4c12f44bedb8291921b5c0f5a251ec6e84b  docs/sp1-version-policy.md "Code hash for verifierCodeHash"; cast codehash of the verifier the dry run created on both forks

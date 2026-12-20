@@ -52,7 +52,7 @@ sync aggregate). `gloas_head_state.ssz` is the SSZ `BeaconState` whose root is t
 layout). `gloas_head_execution_header.json` holds `debug_getRawHeader` and the block of the execution block that `state.latest_block_hash`
 of that state names (23 items, Amsterdam), and the raw header of its parent as a header of another block. `gloas_fork_version.json` is
 derived: the branch of `fork.current_version` (7 entries, index 169) over the same state. The tests are `gloas_real.rs` (lc-core and
-the prover `checkpoint` and plan tests) and `test/hardened/GloasGate.t.sol`. Regenerate by fetching the same four objects again.
+the prover `checkpoint` and plan tests) and `test/GloasGate.t.sol`. Regenerate by fetching the same four objects again.
 
 ## `gindices.json`
 

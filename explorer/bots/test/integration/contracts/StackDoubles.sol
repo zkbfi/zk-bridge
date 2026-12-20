@@ -7,11 +7,11 @@ pragma solidity 0.8.28;
 // parts that need a beacon chain: the proof verifier (no Groth16 proof exists for a made-up update) and the mediator with
 // its message bridge (no receipt proof exists for a made-up message).
 
-import {BeaconLightClient} from "../../../../../src/hardened/BeaconLightClient.sol";
-import {DeliveryRouter} from "../../../../../src/hardened/mediator/DeliveryRouter.sol";
-import {MessageBridge} from "../../../../../src/hardened/MessageBridge.sol";
-import {Multicall3} from "../../../../../src/hardened/vendor/multicall3/Multicall3.sol";
-import {ISP1Verifier} from "../../../../../src/hardened/ISP1Verifier.sol";
+import {BeaconLightClient} from "../../../../../src/BeaconLightClient.sol";
+import {DeliveryRouter} from "../../../../../src/mediator/DeliveryRouter.sol";
+import {MessageBridge} from "../../../../../src/MessageBridge.sol";
+import {Multicall3} from "../../../../../src/vendor/multicall3/Multicall3.sol";
+import {ISP1Verifier} from "../../../../../src/ISP1Verifier.sol";
 import {MockERC20} from "../../../../../test/mocks/MockERC20.sol";
 import {MockWrappedNative} from "../../../../../test/mocks/MockWrappedNative.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";

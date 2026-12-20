@@ -22,7 +22,7 @@ import {
 } from "../src/index.js";
 
 /** One real Sepolia epoch, recorded read-only by `scripts/capture-gate-fixture.mjs`. */
-const fixture = JSON.parse(readFileSync(new URL("../../../test/hardened/fixtures/gate_evidence_sepolia.json", import.meta.url), "utf8")) as {
+const fixture = JSON.parse(readFileSync(new URL("../../../test/fixtures/gate_evidence_sepolia.json", import.meta.url), "utf8")) as {
   gate: Hex;
   account: Hex;
   block: { number: string; timestamp: string; parentBeaconBlockRoot: Hex };

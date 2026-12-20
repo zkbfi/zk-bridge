@@ -1,4 +1,4 @@
-//! Writes `test/hardened/fixtures/sp1-proof-sepolia-update.json`: a real Groth16 proof that the testnet backend made of
+//! Writes `test/fixtures/sp1-proof-sepolia-update.json`: a real Groth16 proof that the testnet backend made of
 //! the current light-client program, and the statement it proves.
 //!
 //! The backend proves Sepolia updates for the light client on PulseChain testnet v4 every hour, on a GPU worker. It stores
@@ -136,7 +136,7 @@ fn write_the_backend_proof_fixture() {
         "guestInput": hex::encode_prefixed(guest_input_bytes(&plan.input)),
     });
     let path = format!(
-        "{}/../test/hardened/fixtures/sp1-proof-sepolia-update.json",
+        "{}/../test/fixtures/sp1-proof-sepolia-update.json",
         env!("CARGO_MANIFEST_DIR")
     );
     std::fs::write(

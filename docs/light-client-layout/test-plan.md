@@ -331,7 +331,7 @@ The exact rule reads length 11 as the state anchor 2947 and refuses it. The scra
 
 ### T20. A false gate confirmation or a false seal (malicious user, item 4)
 
-**Background.** The gate proves `state.fork.current_version` through the beacon roots contract. A send needs a confirmation in the current epoch. A seal stops sends for good. Anyone may confirm and anyone may seal (`src/hardened/BeaconForkGate.sol:323-349`).
+**Background.** The gate proves `state.fork.current_version` through the beacon roots contract. A send needs a confirmation in the current epoch. A seal stops sends for good. Anyone may confirm and anyone may seal (`src/BeaconForkGate.sol:323-349`).
 
 Today confirmation keys on the version name. The depth comes from the configured list, never from the caller (`BeaconForkGate.sol:560-574`). A seal needs an unlisted name at an allowed seal depth.
 
@@ -346,7 +346,7 @@ Today confirmation keys on the version name. The depth comes from the configured
 - An exact branch at a fixed position for each shape.
 - The beacon roots root and the epoch rule.
 - `SealEvidenceTooOld` (`BeaconForkGate.sol:335-336`).
-- The previous-version test (`test/hardened/BeaconForkGate.t.sol:456`).
+- The previous-version test (`test/BeaconForkGate.t.sol:456`).
 
 **Residual.**
 - *The seven-entry ambiguity.* Plain depth 5 and the Gloas form both have 7 entries. The gate must try each allowed shape at its own position. Both cross landings are safe.
@@ -564,21 +564,21 @@ These are Foundry tests. "Name" marks a test that keys on a version name today.
 
 | ID | Status | File:line and name | Exact assertion under D4 | Why | Mutation |
 |---|---|---|---|---|---|
-| G-1 | Change | `test/hardened/BeaconForkGate.t.sol:413` `revert_unsupportedVersionCannotConfirm` becomes `unlistedVersionAtAnAllowedShapeConfirms` | `ForkConfirmed(E, UNKNOWN_FORK)` with a valid depth 6 proof. | The core of D4. | **M-39** |
+| G-1 | Change | `test/BeaconForkGate.t.sol:413` `revert_unsupportedVersionCannotConfirm` becomes `unlistedVersionAtAnAllowedShapeConfirms` | `ForkConfirmed(E, UNKNOWN_FORK)` with a valid depth 6 proof. | The core of D4. | **M-39** |
 | G-2 | Change | `:1113` `forkTable_excludedVersionsCannotConfirm` | Excluded names at an allowed shape confirm. The same names at depth 8 give the proposed `ShapeNotAllowed(8)`. | The flip, plus its boundary. | M-39 |
 | G-3 | Change | `:567` `seal_supportedVersionRefused` becomes `sealRefusesEveryAllowedShape` | For shapes 5, 6, (7 under D1) and Gloas, `seal` with any version gives the proposed `ShapeIsAllowed(shape)`. `isSealed` stays false. | A seal needs a disallowed shape, not an unknown name. | **M-40** |
 | G-4 | New | `sealAcceptsAValidProofOfADisallowedShape` | A valid depth 8 proof (and depth 7 without D1) gives `GateSealedByFork(version, slot)`. Then `admit`, `confirm` and `seal` give `GateSealed`. | The new seal trigger. | M-40 |
 | G-5 | Change | `:541` `depth_sealLengthsOutsideTheSetRefused` | Depths 0 to 4 and 32 and up give `SealDepthNotAllowed`. Depths 1 to 4 are refused even with a valid-looking branch. | The landing table shows a forgery there is infeasible. The bound keeps the rule simple. | **M-41** |
 | G-6 | Change | `:480` `depth_confirmRefusesEveryWrongPair` and `:510` `depth_sealRefusesEveryWrongPair` | For every (claimed, true) pair in {5, 6, 7, 8, Gloas}², claimed ≠ true: `ForkProofInvalid` on both calls, and `isSealed` false. Compare the landing comments with `layout/analysis/landing.py`. | It is the gate's own soundness table. | M-42 |
-| G-7 | Change | `test/hardened/GloasGate.t.sol:86` `realGloasEvidenceConfirms` and `:111` | Real Sepolia evidence (`light-client/tests/fixtures/sepolia/gloas_fork_version.json`, 7 entries at 169) confirms with no Gloas name in the configuration. The same branch tried at 141 gives `ForkProofInvalid`. | It covers the seven-entry ambiguity on real data. | **M-42** |
+| G-7 | Change | `test/GloasGate.t.sol:86` `realGloasEvidenceConfirms` and `:111` | Real Sepolia evidence (`light-client/tests/fixtures/sepolia/gloas_fork_version.json`, 7 entries at 169) confirms with no Gloas name in the configuration. The same branch tried at 141 gives `ForkProofInvalid`. | It covers the seven-entry ambiguity on real data. | **M-42** |
 | G-8 | Change | `GloasGate.t.sol:139` `progressiveSeal` and `:170` | The Gloas shape is allowed, so a Gloas proof gives `ShapeIsAllowed`. A forged plain 5 branch at 169 gives `ForkProofInvalid`. | Same. | M-40 |
 | G-9 | Exists, keep | `:456` `previousVersionProofNeitherConfirmsNorSeals` | `ForkProofInvalid` on both calls. Change the trailing seal to a depth 8 proof. | The `previous_version` leaf sits next to `current_version`. | M-43 |
 | G-10 | Exists, keep | `:649`, `:666`, `:693` seal age rules | The same `SealEvidenceTooOld` assertions, with depth 8 evidence instead of `UNKNOWN_FORK`. | Old evidence must not seal. | M-44 |
 | G-11 | Change | `:969` `forkTable_gateDepthsEqualTheLightClientProgramAllowedSet` | The gate's allowed shapes equal the program's set from `gindices.json` key `program`: {5, 6, Gloas}, plus 7 under D1. The seal shapes are exactly the depths above that set, up to 31. | It covers T21. | **M-45** |
 | G-12 | New (recommended) | `confirmRequiresTheGenesisValidatorsRootAtTheClaimedShape` | Only if the gate adopts the genesis validators root branch. A 7-entry proof at 169 on a synthetic true depth 7 tree whose field 41 holds a version-like leaf gives the proposed `GenesisValidatorsRootBranchInvalid`. The control is a real Gloas proof plus genesis validators root 40. | It closes the field 41 residual of T20. | M-46 |
-| G-13 | Decide | `test/hardened/ForkRegistry.t.sol:415`, `:442`, `:459` registry gate | Assert whichever registry rule the D4 decision picks. | The registry has no shape (T20). | — |
-| G-14 | Change | `BeaconForkGate.t.sol:161`, `:107`, `test/hardened/DeployBridge.t.sol:213-228` | The configuration holds shapes, not names. The duplicate-name test becomes a duplicate-shape test. | The constructor follows the new model. | M-45 |
-| G-15 | Exists, rerun | `test/hardened/Immutability.t.sol:172` | Still only `admit`, `confirm` and `seal`, with no owner. | D4 must not add an admin. | M-47 |
+| G-13 | Decide | `test/ForkRegistry.t.sol:415`, `:442`, `:459` registry gate | Assert whichever registry rule the D4 decision picks. | The registry has no shape (T20). | — |
+| G-14 | Change | `BeaconForkGate.t.sol:161`, `:107`, `test/DeployBridge.t.sol:213-228` | The configuration holds shapes, not names. The duplicate-name test becomes a duplicate-shape test. | The constructor follows the new model. | M-45 |
+| G-15 | Exists, rerun | `test/Immutability.t.sol:172` | Still only `admit`, `confirm` and `seal`, with no owner. | D4 must not add an admin. | M-47 |
 | G-16 | Exists, extend | Rust `light-client/crates/lc-core/src/gate.rs:137`, `:163` and `lc-testkit/tests/gloas_real.rs:222` | Add depth 7 (525) and depth 8 (1037) builders. The real Gloas branch fails at 1037. | The Rust fixture builder for G-4 and G-6. | M-42 |
 
 ## B.11 Regression guards that must stay green
@@ -595,7 +595,7 @@ These tests do not change, but every item could break them:
 
 # Part C. The mutation list for the final reviewer
 
-Apply each mutation alone on a scratch branch. Run `cd light-client && cargo test --offline` (plus `cargo test -p prover` for prover items, and `forge test --match-path 'test/hardened/*'` for gate items). Then revert. "Expected" names the tests that must go red. A mutation that leaves every listed test green is a finding. Mutations marked (D1) or (D4) apply only if that decision is adopted.
+Apply each mutation alone on a scratch branch. Run `cd light-client && cargo test --offline` (plus `cargo test -p prover` for prover items, and `forge test --match-path 'test/*'` for gate items). Then revert. "Expected" names the tests that must go red. A mutation that leaves every listed test green is a finding. Mutations marked (D1) or (D4) apply only if that decision is adopted.
 
 | ID | Mutation (where) | Expected result |
 |---|---|---|

@@ -2,7 +2,7 @@
 pragma solidity 0.8.28;
 
 import {console2} from "forge-std/Script.sol";
-import {DeployBridge} from "../hardened/DeployBridge.s.sol";
+import {DeployBridge} from "../DeployBridge.s.sol";
 
 /// @title ReadBackBridge
 /// @notice Runs every read-back of `DeployBridge` against a deployment that is already on chain, after the broadcast.

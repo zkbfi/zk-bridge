@@ -157,7 +157,7 @@ cd prover
 cargo test --release --features sp1-native-gnark --test sp1_execute -- --ignored --test-threads=1 full_groth16
 ```
 
-The proof of this test is the fixture `test/hardened/fixtures/sp1-proof-ethereum-update.json`, and `test/hardened/SP1VerifierGroth16.t.sol` checks it against the vendored verifier. `docs/end-to-end-real-proofs.md` sends proofs to light clients on two Anvil chains and pays deposits with them.
+The proof of this test is the fixture `test/fixtures/sp1-proof-ethereum-update.json`, and `test/SP1VerifierGroth16.t.sol` checks it against the vendored verifier. `docs/end-to-end-real-proofs.md` sends proofs to light clients on two Anvil chains and pays deposits with them.
 
 ## What this setup does not give you
 

@@ -137,7 +137,7 @@ Note: `BridgeVault.sol` is retired. `MessageBridge.sol` and `BeaconProofVerifier
 
 | Defense | Where other projects stand | Our code |
 |---|---|---|
-| Only finalized headers enter the light client | SP1 Helios, Telepathy: same | Finality branch in `light-client/crates/lc-core/src/update.rs` lines 212 to 218. The contract stores only the proven finalized header (`src/hardened/BeaconLightClient.sol` lines 145 to 149) |
+| Only finalized headers enter the light client | SP1 Helios, Telepathy: same | Finality branch in `light-client/crates/lc-core/src/update.rs` lines 212 to 218. The contract stores only the proven finalized header (`src/BeaconLightClient.sol` lines 145 to 149) |
 | Two-thirds participation | Helios applies at two thirds; Telepathy uses a constructor threshold | `MIN_PARTICIPANTS` = 342 in `light-client/crates/lc-core/src/chain.rs` line 21, checked at `update.rs` line 165 |
 | Signature slot after attested slot, attested at or after finalized | Helios `valid_time` | `update.rs` lines 170 to 175 |
 | Period from the slot, at most one period per step, a next-period signature needs a crossing | Helios `valid_period` | `update.rs` lines 192 to 206; fold of up to 64 steps (`MAX_FOLD_UPDATES`, line 41) |
@@ -189,7 +189,7 @@ Severity is for our bridge, holding the PulseChain measurements above in mind. "
 
 **They have:** nothing public, but FoomCash and Veil Cash lost about 2.26 million dollars to a Groth16 verifier whose gamma equalled delta.
 
-**Fixed (`3823f57`, 2026-10-21):** `script/hardened/DeployBridge.s.sol` now pins `verifierCodeHash` per chain and reverts with `VerifierCodeHashMismatch` when the verifier code differs. The test `test_codeHashIsTheDocumentedVerifierCodeHash` in `test/hardened/SP1VerifierGroth16.t.sol` checks the documented hash, and the same file holds the accepting and tamper tests for a real proof. The text below is the gap as first found: the script refused a verifier with no code, but did not check which code. PulseChain has no SP1 verifier today, so we deploy our own from Succinct's sources (`docs/hardened-build-contract.md`, "Facts measured").
+**Fixed (`3823f57`, 2026-10-21):** `script/DeployBridge.s.sol` now pins `verifierCodeHash` per chain and reverts with `VerifierCodeHashMismatch` when the verifier code differs. The test `test_codeHashIsTheDocumentedVerifierCodeHash` in `test/SP1VerifierGroth16.t.sol` checks the documented hash, and the same file holds the accepting and tamper tests for a real proof. The text below is the gap as first found: the script refused a verifier with no code, but did not check which code. PulseChain has no SP1 verifier today, so we deploy our own from Succinct's sources (`docs/hardened-build-contract.md`, "Facts measured").
 
 **Recommendation:** in the deploy script, require the verifier's code hash to equal the hash of the audited release build, and require its `VERIFIER_HASH()` to equal the value for that release. Add a test that a real proof from the pinned SP1 version passes and a proof with one flipped bit fails. Publish the program build command with a pinned toolchain, so anyone can rebuild `programVKey` from the source and compare.
 

@@ -48,9 +48,9 @@ I read each file and ran the test named in the "Evidence" column on 2026-10-28.
 
 | Layer | Today | Rule holds? | Evidence | Fixed by |
 |---|---|---|---|---|
-| Source bridge `MessageBridge._send` | Refuses gas below `MIN_GAS_PER_CALL` (100) or above `MAX_GAS_PER_TX` (10,000,000) with `GasOutOfRange`. | Yes | `src/hardened/MessageBridge.sol` line 243 | none |
+| Source bridge `MessageBridge._send` | Refuses gas below `MIN_GAS_PER_CALL` (100) or above `MAX_GAS_PER_TX` (10,000,000) with `GasOutOfRange`. | Yes | `src/MessageBridge.sol` line 243 | none |
 | Mediator `TokenMediator._chooseGasLimit` | A request of zero gives the default of the kind. A request above zero and below the default is refused. Defaults: `RELEASE_GAS_LIMIT` 250,000; plus `CALLBACK_GAS_LIMIT` 750,000 with a call; deploy is `max(2,000,000, 1,300,000 + 1,600 x name and symbol bytes)`. Refuses above `maxGasPerTx()` with `GasLimitAboveBridgeMaximum`. | Yes since Task 11. A request above zero and below the default is refused with `GasLimitBelowMinimum`; zero gives the default. (Before Task 11 a low request was raised without a refusal.) | `TokenMediatorGasLimit.t.sol` `test_aRequestBelowTheDefaultIsRefused` | Task 11 |
-| Delivery `MessageBridge._callTarget` | Requires `gasleft() >= gasLimit + gasLimit/63 + 1 + 100,000` and calls with exactly `gasLimit`. | Yes | `src/hardened/MessageBridge.sol` lines 371 to 395 | none |
+| Delivery `MessageBridge._callTarget` | Requires `gasleft() >= gasLimit + gasLimit/63 + 1 + 100,000` and calls with exactly `gasLimit`. | Yes | `src/MessageBridge.sol` lines 371 to 395 | none |
 | Router `DeliveryRouter._callTarget` | The user call gets `gasleft() - CALL_GAS_RESERVE` (10,000), inside the mediator frame that the bridge capped at the message limit. | Yes, but only by that cap | Test 3 below passes today | Task 8 keeps the test as a guard |
 | Router tip measure | `startingGas - gasleft()` plus the call allowance. It measures the gas the deliverer made available. | Not a limit question | none | no change |
 | Bots `planBatches` and `evaluateBatch` | Assume `executionGasFallback` (900,000) for each item and never read the message limit. An item above `maximumBatchGas` gets a batch alone. The transaction limit is cut to `maximumBatchGas` (`batch.ts` line 260). | No | Test 4 below fails | Task 11 |
@@ -66,7 +66,7 @@ default, so a bot that trusts it can under-supply a first-relay message.
 Each test was written in a scratch copy, run, and removed. Nothing red is committed. Tasks 8, 11, 12 and 13 add them
 back as their first step.
 
-### 1. `test/hardened/mediator/TokenMediatorGasLimit.t.sol::test_aRequestBelowTheDefaultIsRefused`
+### 1. `test/mediator/TokenMediatorGasLimit.t.sol::test_aRequestBelowTheDefaultIsRefused`
 
 For a token whose copy exists (release kind), `relayTokens(token, receiver, 1 ether, 249_999)` must revert with
 `GasLimitBelowMinimum(249_999, 250_000)`. The scratch copy declared that error locally, because the contract did not
@@ -79,7 +79,7 @@ have it then. Task 8 added `error GasLimitBelowMinimum(uint256 requested, uint25
 Task 8 must also change `test_aRequestBelowTheDefaultGivesTheDefault`, which asserts the old behavior for requests of
 1 and of one below the default. Zero stays valid and means the default.
 
-### 2. `test/hardened/mediator/TokenMediatorGasLimit.t.sol::test_aRequestOfZeroGivesTheDefault`
+### 2. `test/mediator/TokenMediatorGasLimit.t.sol::test_aRequestOfZeroGivesTheDefault`
 
 The sent message carries `gasLimit == 250_000` for `relayTokens(token, receiver, 1 ether, 0)` on a release.
 
@@ -89,7 +89,7 @@ The sent message carries `gasLimit == 250_000` for `relayTokens(token, receiver,
 
 This test is green today. It is not a failing test. It pins the zero case, so the fix in test 1 cannot refuse zero.
 
-### 3. `test/hardened/mediator/DeliveryRouterCall.t.sol::test_theUserCallNeverGetsMoreThanTheMessageGasLimit`
+### 3. `test/mediator/DeliveryRouterCall.t.sol::test_theUserCallNeverGetsMoreThanTheMessageGasLimit`
 
 The scratch test sent a message with a limit of 1,000,000 (release with a call) and executed it through the router with
 a transaction gas of 9,000,000. The target recorded `gasleft()` at its first instruction.
@@ -149,8 +149,8 @@ exists, so they check the lowest minimum) or above the bridge maximum. The media
 
 ### Mutation results
 
-Each mutation was applied to `src/hardened/mediator/TokenMediator.sol`, the tests of
-`test/hardened/mediator/*{GasLimit,Fuzz}*` ran, and the file was restored.
+Each mutation was applied to `src/mediator/TokenMediator.sol`, the tests of
+`test/mediator/*{GasLimit,Fuzz}*` ran, and the file was restored.
 
 | Mutation | Change | Result |
 |---|---|---|
@@ -164,7 +164,7 @@ Each mutation was applied to `src/hardened/mediator/TokenMediator.sol`, the test
 Every delivery is its own transaction on one destination chain, so the number of pairs changes no on-chain figure
 (`archive/dev-history-2026-12-07:docs/superpowers/specs/2026-11-18-two-pairs-gas-and-proving-design.md`). A chain must fit one worst-case delivery under its
 per-transaction gas cap (EIP-7825, 16,777,216 where it applies). `deploy/gas-defaults.json` holds the worst case
-(`worstCaseDeliveryGas`, 11,428,828: the at-cap delivery that `test/hardened/BridgeWorld.t.sol` measures) and a
+(`worstCaseDeliveryGas`, 11,428,828: the at-cap delivery that `test/BridgeWorld.t.sol` measures) and a
 `maxTransactionGas` for each chain (1, 11155111, 369 and 943, all 16,777,216, which is safe on any chain). The preflight
 (`script/testnet/preflight.sh`, through `script/lib/gas-cap.sh`; a mainnet preflight sources the same file) fails a chain
 whose latest block gas limit or table cap is below the worst case. `script/lib/gas-cap-test.sh` tests it against a fake RPC.

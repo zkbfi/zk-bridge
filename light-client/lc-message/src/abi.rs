@@ -1,6 +1,6 @@
 //! Solidity ABI types of the message proof: calldata of `executeMessage(MessageProof)`.
 //!
-//! The struct field order is the order of the Solidity structs in `src/hardened/MessageBridge.sol` (`MessageProof`) and
+//! The struct field order is the order of the Solidity structs in `src/MessageBridge.sol` (`MessageProof`) and
 //! `BeaconProofVerifier.sol` (`ForkProof`). `MessageProof` is dynamic: its calldata is the 4-byte selector of
 //! `executeMessage(MessageProof)` followed by the encoding of the struct as the only argument.
 //!

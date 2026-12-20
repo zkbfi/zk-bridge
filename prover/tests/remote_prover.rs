@@ -2,7 +2,7 @@
 //!
 //! The good answer is a real Groth16 proof of the current light-client program: a proof that the testnet backend made on
 //! a GPU worker for the Sepolia to PulseChain testnet v4 route, and that the light client on PulseChain testnet v4
-//! accepted (`test/hardened/fixtures/sp1-proof-sepolia-update.json`, written by `tests/backend_proof_fixture.rs`). The
+//! accepted (`test/fixtures/sp1-proof-sepolia-update.json`, written by `tests/backend_proof_fixture.rs`). The
 //! fixture also holds the program input of the statement, so the backend runs its real native check and the real local
 //! verification of `sp1-verifier`, and the refusal tests change one thing in a proof that is known to verify.
 //!
@@ -34,7 +34,7 @@ struct Fixture {
 
 fn fixture() -> Fixture {
     let path = format!(
-        "{}/../test/hardened/fixtures/sp1-proof-sepolia-update.json",
+        "{}/../test/fixtures/sp1-proof-sepolia-update.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));

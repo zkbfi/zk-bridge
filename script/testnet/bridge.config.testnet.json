@@ -1,6 +1,6 @@
 {
   "_notes": [
-    "Pair: chain A is Sepolia (11155111), chain B is PulseChain testnet v4 (943). Built from script/hardened/bridge.config.example.json on 2026-10-26.",
+    "Pair: chain A is Sepolia (11155111), chain B is PulseChain testnet v4 (943). Built from script/bridge.config.example.json on 2026-10-26.",
     "Values for genesis, clock and fork data were read from the beacon endpoints of one.valve.city (genesis, config/spec, config/fork_schedule: all HTTP 200).",
     "Checkpoint fields (initialSlot, initialHeaderRoot, initialSyncCommitteeHash, initialNextSyncCommitteeHash of all three checkpoints) are still placeholders. Print them with `zk-bridge-prover checkpoint` at one finalized root of the same chain (all four from the same root). Public keyless beacon endpoints: https://lodestar-sepolia.chainsafe.io (Sepolia) and https://rpc-testnet-pulsechain.g4mm4.io/beacon-api (chain 943; it has no light_client routes, the command then uses the finalized debug state).",
     "Program keys: rebuilt on 2026-10-27 so that the programs take every layout from the evidence and read no fork table (light-client/program-keys.json, docs/sp1-version-policy.md). Two Docker builds gave identical keys. These values replace the old keys of every chain.",

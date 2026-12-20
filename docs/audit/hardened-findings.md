@@ -1,6 +1,6 @@
 # Findings in the hardened design (HB-01 to HB-08)
 
-These are findings of our red team against the hardened design, the design that zkb.fi deploys (`src/hardened/`, `light-client/`, `prover/`). They were found after the red team had finished with proposal v0, the specification this project started from, and they were held to the same standard. Each finding says what the hole was, the right question behind it, and what changed.
+These are findings of our red team against the hardened design, the design that zkb.fi deploys (`src/`, `light-client/`, `prover/`). They were found after the red team had finished with proposal v0, the specification this project started from, and they were held to the same standard. Each finding says what the hole was, the right question behind it, and what changed.
 
 The table below gives the status of each one. `known-issues.md` lists what is still open. The R2-xx and H-xx identifiers in the text are findings of the red team of proposal v0. That material was removed from the tree on 2026-11-20 and lives at commit `e25337322e0004fee8f033a993a3b3e052cc382c`: [the findings of revision 1](https://github.com/zkbfi/zk-bridge/blob/e25337322e0004fee8f033a993a3b3e052cc382c/docs/red-team.md) and [of revision 2](https://github.com/zkbfi/zk-bridge/blob/e25337322e0004fee8f033a993a3b3e052cc382c/docs/red-team-revision-2.md).
 
@@ -90,7 +90,7 @@ An attacker proposes two blocks in one voting period. The votes hold two past fi
 
 ## HB-07 — A fee-on-transfer delivery through the router was topped up from another sender's tokens
 
-Found by the router attack tests (`test/hardened/mediator/RouterAttacks.t.sol`) on 2026-11-25. Severity: low. Only a native token that takes a cut on transfers out of the mediator is affected, the gain per delivery is the cut, the total is bounded by what of that same token waits in the router, and anyone can stop it by calling `sweep` first.
+Found by the router attack tests (`test/mediator/RouterAttacks.t.sol`) on 2026-11-25. Severity: low. Only a native token that takes a cut on transfers out of the mediator is affected, the gain per delivery is the cut, the total is bounded by what of that same token waits in the router, and anyone can stop it by calling `sweep` first.
 
 **Before.** On a release with a call, `TokenMediator` transferred the native token to the recipient and then called `onTokenBridged(token, value, data)` with the value that the message names. `DeliveryRouter` pays `min(its balance of the token, value)` (`_deliverableAmount`). For a token that takes a cut, less than `value` arrives, and the router made up the difference from other tokens of the same token in it: tokens whose callback failed (callback gas too small), tokens of a plain relay that named the router, and tokens of a refused hand-off. Those tokens are meant to go to `failedDeliveryAddress` by `sweep`.
 
@@ -132,7 +132,7 @@ Found by a review of the forgery bound (branch `worktree-agent-a10c0a929d763bdf5
 
 ### Amendment 2026-12-07: the forger's take by phase
 
-The forger's take depends on the age of the token (per-token schedule, design file amendment of 2026-12-07). Each phase has tests in `test/hardened/ForgedMessageMutants.t.sol`, one set per mutant: B1 (no emitter check), B2 (no trie hash link), and B3 (no block hash position rule).
+The forger's take depends on the age of the token (per-token schedule, design file amendment of 2026-12-07). Each phase has tests in `test/ForgedMessageMutants.t.sol`, one set per mutant: B1 (no emitter check), B2 (no trie hash link), and B3 (no block hash position rule).
 
 - **Before day 30 (uncapped).** The forger takes the whole record. This is an accepted residual: `test_B1_phaseBeforeDay30_theForgeryTakesTheWholeRecordAsAcceptedResidual`, and the B2 and B3 counterparts.
 - **Day 30 to 89 (25%).** The forger takes one quarter: `test_B1_phase25Percent_theForgeryTakesAQuarter`, and the B2 and B3 counterparts.

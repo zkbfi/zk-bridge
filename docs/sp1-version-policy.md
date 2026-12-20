@@ -10,7 +10,7 @@ This policy answers gap G-02 in `docs/zk-bridge-comparison.md`. The light client
 | Precompile patches | tags `patch-*-sp1-6.0.0` | the same files |
 | Prover library `sp1-sdk` | `=6.8.1` (crates.io, published 2026-09-24), local processor only, feature `network` off | `prover/Cargo.toml`, feature `sp1` |
 | GPU worker | `sp1-sdk` feature `cuda` (crate `sp1-cuda` `=6.8.1`, published 2026-09-24), GPU server release v6.8.1 pinned by SHA-256 hash in `docker/Dockerfile`, `sp1-verifier` `=6.8.1` for local checks of remote proofs | `prover/Cargo.toml`, `docs/gpu-prover.md` |
-| On-chain verifier | SP1 contracts release `v6.1.1`, verifier of circuit `v6.1.0`, vendored in `src/hardened/vendor/sp1-contracts/`. The code hash goes in `verifierCodeHash` for each chain. | `script/hardened/bridge.config.example.json`, checked by `script/hardened/DeployBridge.s.sol` |
+| On-chain verifier | SP1 contracts release `v6.1.1`, verifier of circuit `v6.1.0`, vendored in `src/vendor/sp1-contracts/`. The code hash goes in `verifierCodeHash` for each chain. | `script/bridge.config.example.json`, checked by `script/DeployBridge.s.sol` |
 | Program keys | `programVKey` and the observation key | the deploy config |
 
 The repository never installs the SP1 toolchain with `sp1up` or a `curl | bash` installer. The Rust crate `sp1-sdk` is a dependency of the prover, pinned to one exact version (the npm package of the same name does not exist and must never be installed). The production prover backend is `Sp1Prover`; `docs/server-prover.md` explains how to run it.
@@ -40,7 +40,7 @@ These keys are the values for `programVKey` (light client) and `observationProgr
 | Item | Value |
 |---|---|
 | Source | https://github.com/succinctlabs/sp1-contracts, release `v6.1.1` (2026-04-28), commit `d3629729c3216eb51bd4859d027a8eb729399fa4` |
-| Contract | `SP1Verifier` in `src/hardened/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol` (circuit version `v6.1.0`), vendored without change |
+| Contract | `SP1Verifier` in `src/vendor/sp1-contracts/v6.1.0/SP1VerifierGroth16.sol` (circuit version `v6.1.0`), vendored without change |
 | `VERIFIER_HASH()` | `0x4388a21c687fdd5f218d7e3d13190cac4c5355818d3605fd5fb811df468ee696` (selector `0x4388a21c`) |
 | `VK_ROOT()` | `0x002f850ee998974d6cc00e50cd0814b098c05bfade466d28573240d057f25352` |
 
@@ -51,7 +51,7 @@ How I confirmed that this release matches `sp1-sdk` 6.8.1:
 3. The constant `VK_ROOT_BYTES` in the same crate equals `VK_ROOT()`.
 4. Release v6.1.1 changed only the compiler pragma of the circuit v6.1.0 verifier, as its notes say. Release v6.0.0 has another circuit (selector `0x0e78f4db`) and refuses every proof of this SDK.
 
-The release ships no proof for circuit v6.1.0. Its one real proof is for circuit v6.0.0. Our own prover made a real proof for circuit v6.1.0: `test/hardened/fixtures/sp1-proof-ethereum-update.json` holds the light-client program on a real Ethereum update. `test/hardened/SP1VerifierGroth16.t.sol` runs it against the vendored v6.1.0 verifier. The verifier accepts it (about 226,000 gas for the call), and it refuses a proof with one changed bit in any public value word, in the nonce or in any proof word, a proof under another program key, and a proof with a changed selector, exit code or key root. The same file checks the constants and the refusals that need no valid proof: wrong selector, proof of another circuit, non-zero exit code, proof of zeros and a short proof. The release proof for circuit v6.0.0 still runs against the v6.0.0 verifier (test use only). `docs/end-to-end-real-proofs.md` shows the same verifier on two Anvil chains, with proofs that the prover made during the run.
+The release ships no proof for circuit v6.1.0. Its one real proof is for circuit v6.0.0. Our own prover made a real proof for circuit v6.1.0: `test/fixtures/sp1-proof-ethereum-update.json` holds the light-client program on a real Ethereum update. `test/SP1VerifierGroth16.t.sol` runs it against the vendored v6.1.0 verifier. The verifier accepts it (about 226,000 gas for the call), and it refuses a proof with one changed bit in any public value word, in the nonce or in any proof word, a proof under another program key, and a proof with a changed selector, exit code or key root. The same file checks the constants and the refusals that need no valid proof: wrong selector, proof of another circuit, non-zero exit code, proof of zeros and a short proof. The release proof for circuit v6.0.0 still runs against the v6.0.0 verifier (test use only). `docs/end-to-end-real-proofs.md` shows the same verifier on two Anvil chains, with proofs that the prover made during the run.
 
 ### Code hash for `verifierCodeHash`
 

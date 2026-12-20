@@ -13,7 +13,7 @@
 //! The program cannot know what the contract stores. Its output binds the private start (`previous*`,
 //! `startNextSyncCommitteeHash`) and `BeaconLightClient.update` compares those words with storage (rule 1). Where an attack
 //! passes the program because of that split, the test says so and runs [`contract_rules`], a line-by-line model of the
-//! checks of `src/hardened/BeaconLightClient.sol` before the proof check, to name the Solidity error that refuses it.
+//! checks of `src/BeaconLightClient.sol` before the proof check, to name the Solidity error that refuses it.
 //!
 //! Groups: A participation, B committees, C signing domain, D finality, E fold, F public values, G keys and signatures,
 //! O fork observation, M test-only mutants (a copy of `verify_step` with one check removed, in this file only).
