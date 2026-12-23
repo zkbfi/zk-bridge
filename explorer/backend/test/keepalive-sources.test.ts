@@ -154,7 +154,7 @@ describe("the handoff sources of a missed period (2026-11-07)", () => {
     return { asked, get };
   }
 
-  const endpoints = { chainId: 943, beaconUrl: "https://main.example/key/943", stateUrls: ["https://states.example"], handoffUrls: ["https://more.example"], archiveUrls: ["https://archive.example/api/proofs/handoffs"] };
+  const endpoints = { chainId: 943, beaconUrls: ["https://main.example/key/943"], stateUrls: ["https://states.example"], handoffUrls: ["https://more.example"], archiveUrls: ["https://archive.example/api/proofs/handoffs"] };
 
   it("names hosts only", () => {
     expect(hostOf("https://user:secret@main.example:8443/key/943?x=1")).toBe("main.example:8443");
@@ -237,10 +237,10 @@ describe("the handoff sources of a missed period (2026-11-07)", () => {
     expect((await otherChain.ask([3], SLOTS)).served).toEqual([]);
     const nullBody = archiveSource(web({ "a.example": { "/1/3.json": { status: 200, body: null } } }).get, "https://a.example", 1);
     expect((await nullBody.ask([3], SLOTS)).answer).toBe("period 3: not a handoff record of the period");
-    const states = handoffSources(web({ "m.example": { [statePath(3)]: { status: 200, body: {} } } }).get, { chainId: 1, beaconUrl: "https://m.example", stateUrls: [], handoffUrls: [], archiveUrls: [] });
+    const states = handoffSources(web({ "m.example": { [statePath(3)]: { status: 200, body: {} } } }).get, { chainId: 1, beaconUrls: ["https://m.example"], stateUrls: [], handoffUrls: [], archiveUrls: [] });
     await states[0]?.ask([3], SLOTS);
     expect(await states[1]?.ask([3], SLOTS)).toEqual({ served: [3], answer: "holds the states of period 3" });
-    const updates = handoffSources(web({ "m.example": { [updatesPath(3, 1)]: { status: 200, body: [update(3 * SLOTS)] } } }).get, { chainId: 1, beaconUrl: "https://m.example", stateUrls: [], handoffUrls: [], archiveUrls: [] });
+    const updates = handoffSources(web({ "m.example": { [updatesPath(3, 1)]: { status: 200, body: [update(3 * SLOTS)] } } }).get, { chainId: 1, beaconUrls: ["https://m.example"], stateUrls: [], handoffUrls: [], archiveUrls: [] });
     expect(await updates[0]?.ask([3], SLOTS)).toEqual({ served: [3], answer: "has period 3" });
     expect(await updates[1]?.ask([3], SLOTS)).toEqual({ served: [], answer: "not asked: the beacon node serves light_client/updates, so updates are not built from states" });
   });
@@ -258,7 +258,7 @@ describe("the handoff sources of a missed period (2026-11-07)", () => {
     const failing: JsonGet = async () => {
       throw "plain";
     };
-    await expect(readHistoryFrom(handoffSources(failing, { chainId: 1, beaconUrl: "https://m.example", stateUrls: [], handoffUrls: [], archiveUrls: ["https://a.example"] }), [1], SLOTS)).rejects.toThrow(/m.example \(light_client\/updates\): plain; a.example \(handoff archive\): plain/);
+    await expect(readHistoryFrom(handoffSources(failing, { chainId: 1, beaconUrls: ["https://m.example"], stateUrls: [], handoffUrls: [], archiveUrls: ["https://a.example"] }), [1], SLOTS)).rejects.toThrow(/m.example \(light_client\/updates\): plain; a.example \(handoff archive\): plain/);
     expect(throwsText.asked).toEqual([]);
   });
 });

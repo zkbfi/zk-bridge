@@ -14,7 +14,7 @@
  * A record is public chain data and is not trusted by anyone who reads it: the proof checks the committee signature.
  */
 import { createHash } from "node:crypto";
-import type { PairSide } from "@zk-bridge/shared";
+import { beaconUrlsOf, type PairSide } from "@zk-bridge/shared";
 import type { HandoffProver, HandoffRecord } from "@zk-bridge/shared/prover";
 import { handoffArchiveBases } from "../config.ts";
 import type { LightClientFacts } from "../keepalive/plan.ts";
@@ -78,7 +78,7 @@ export function recentHandoffs(storage: Storage, since: number): Array<{ chainId
 export function handoffEndpointsOf(context: Pick<BackendModuleContext, "config" | "storage">, source: PairSide): HandoffEndpoints {
   return {
     chainId: source.chainId,
-    beaconUrl: source.beaconUrl as string,
+    beaconUrls: beaconUrlsOf(source),
     stateUrls: source.stateUrls ?? [],
     handoffUrls: source.handoffUrls ?? [],
     // The first base is this backend's own route: read the table instead.

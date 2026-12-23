@@ -13,7 +13,7 @@ function startFeed(beacon: ReturnType<typeof fakeBeacon>, options: { sse?: boole
   const log = memoryLogger();
   const feed = createFinalityFeed({
     chainId: 11155111,
-    beaconUrl: `${beacon.base}/`,
+    beaconUrls: [`${beacon.base}/`],
     minParticipants: MIN_PARTICIPANTS,
     sse: options.sse ?? true,
     pollMilliseconds: SLOT_MS,

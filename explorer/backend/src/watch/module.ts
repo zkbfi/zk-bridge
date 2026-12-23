@@ -5,7 +5,7 @@
  */
 import { createPublicClient, http, type Hex } from "viem";
 import { z } from "zod";
-import { BACKEND_START_DELIVERY_GAS, PROOF_DIRECTIONS, epochSeconds, messageBridgeAbi, secondsPerSlot, type ContractCaller, type Pair, type PairSide, type ProofDirection } from "@zk-bridge/shared";
+import { BACKEND_START_DELIVERY_GAS, PROOF_DIRECTIONS, beaconUrlsOf, epochSeconds, messageBridgeAbi, secondsPerSlot, type ContractCaller, type Pair, type PairSide, type ProofDirection } from "@zk-bridge/shared";
 import { BackendConfigError, type BackendConfig } from "../config.ts";
 import { DEFAULT_POLICY, type LightClientFacts } from "../keepalive/plan.ts";
 import { fetchJsonGet, handoffSources, readHistoryFrom, readLightClient, type JsonGet } from "../keepalive/sources.ts";
@@ -172,7 +172,6 @@ export async function startWatch(input: { context: BackendModuleContext; service
   const watchers = new Map<ProofDirection, DirectionWatcher>();
   for (const direction of directions) {
     const { source, destination } = sidesOf(pair, direction);
-    const beaconUrl = source.beaconUrl as string;
     const batchRule = batchRuleFor(config.watch, config.pair, direction, epochSeconds(source.chainId));
     const destinationClient = chainClient(destination);
     // The deposit rule of this direction S to D reads the bridge on D (its opening needs an update of the light client
@@ -228,7 +227,7 @@ export async function startWatch(input: { context: BackendModuleContext; service
     const slotMilliseconds = secondsPerSlot(source.chainId) * 1000;
     const feed = createFinalityFeed({
       chainId: source.chainId,
-      beaconUrl,
+      beaconUrls: beaconUrlsOf(source),
       minParticipants: MIN_PARTICIPANTS,
       sse: config.watch.sse,
       pollMilliseconds: (config.watch.pollSeconds ?? secondsPerSlot(source.chainId)) * 1000,

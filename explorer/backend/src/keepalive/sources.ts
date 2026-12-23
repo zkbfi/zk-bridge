@@ -204,7 +204,8 @@ export function localArchiveSource(has: (period: number) => boolean): HandoffSou
 /** Every endpoint of one source chain that can give a handoff update, for {@link handoffSources}. */
 export type HandoffEndpoints = {
   readonly chainId: number;
-  readonly beaconUrl: string;
+  /** The beacon APIs of the chain, in the order they are asked (`beaconUrls`). Their updates come first, then their states. */
+  readonly beaconUrls: readonly string[];
   /** More beacon APIs for states (`stateUrls`). */
   readonly stateUrls: readonly string[];
   /** More beacon APIs for handoff updates (`handoffUrls`). */
@@ -221,8 +222,13 @@ export type HandoffEndpoints = {
  * the backend's own archive, then each archive URL.
  */
 export function handoffSources(get: JsonGet, endpoints: HandoffEndpoints): HandoffSource[] {
-  const main = { served: true };
-  const sources: HandoffSource[] = [updatesSource(get, endpoints.beaconUrl, main), ...[endpoints.beaconUrl, ...endpoints.stateUrls].map((url) => statesSource(get, url, main))];
+  // Each beacon API has its own route flag. The states of the explicit state URLs follow the first beacon API's flag.
+  const first = { served: true };
+  const sources: HandoffSource[] = endpoints.beaconUrls.flatMap((url, index) => {
+    const route = index === 0 ? first : { served: true };
+    return [updatesSource(get, url, route), statesSource(get, url, route)];
+  });
+  sources.push(...endpoints.stateUrls.map((url) => statesSource(get, url, first)));
   for (const url of endpoints.handoffUrls) {
     const route = { served: true };
     sources.push(updatesSource(get, url, route), statesSource(get, url, route));

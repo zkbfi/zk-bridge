@@ -145,6 +145,23 @@ describe("endpoints in the configuration", () => {
     expect(() => makeConfig({ headerRpcUrls: { "1": ["not a url"] } })).toThrow(BackendConfigError);
   });
 
+  it("reads one beacon URL or a list per chain, and the pair gets the first URL and the whole list", () => {
+    const list = ["http://beacon-1.invalid", "https://fallback-1.invalid/KEYBEACON999"];
+    const config = makeConfig({ ...endpoints, beaconUrls: { "1": list } });
+    expect(config.beaconUrls).toEqual({ "1": list });
+    expect(makeConfig(endpoints).beaconUrls).toEqual({ "1": ["http://beacon-1.invalid"] });
+    const pair = loadBackendPair(config, DEPLOYMENT);
+    expect(pair.sides[0]).toMatchObject({ beaconUrl: "http://beacon-1.invalid", beaconUrls: list });
+    expect(pair.sides[1].beaconUrls).toBeUndefined();
+    expect(endpointValues(config, pair)).toContain("https://fallback-1.invalid/KEYBEACON999");
+  });
+
+  it("refuses a beacon list that is empty, repeats a URL, or holds a value that is not a URL", () => {
+    expect(() => makeConfig({ beaconUrls: { "1": [] } })).toThrow(BackendConfigError);
+    expect(() => makeConfig({ beaconUrls: { "1": ["http://beacon-1.invalid", "http://beacon-1.invalid"] } })).toThrow(BackendConfigError);
+    expect(() => makeConfig({ beaconUrls: { "1": ["not a url"] } })).toThrow(BackendConfigError);
+  });
+
   it("passes the handoff URLs of a chain to the pair, and lists them and the archive URLs as addresses that can carry a key", () => {
     const keyed = "https://handoff-1.invalid/v1/KEYHANDOFF777";
     const archive = "https://archive.invalid/KEYARCHIVE888/handoff-updates";

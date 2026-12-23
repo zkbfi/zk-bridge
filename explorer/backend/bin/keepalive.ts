@@ -4,7 +4,7 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createPublicClient, http } from "viem";
-import { beaconVariableName, handoffUrlsVariableName, loadPair, redactSecrets, rpcVariableName, stateUrlsVariableName, type Pair, type ProofDirection } from "@zk-bridge/shared";
+import { beaconUrlsOf, beaconUrlsVariableName, beaconVariableName, handoffUrlsVariableName, loadPair, redactSecrets, rpcVariableName, stateUrlsVariableName, type Pair, type ProofDirection } from "@zk-bridge/shared";
 import { createBackendClient } from "@zk-bridge/shared/backend-client";
 import { fetchJsonResponse } from "@zk-bridge/shared";
 import { postJsonResponse } from "@zk-bridge/shared/msgboard-http";
@@ -18,7 +18,7 @@ type BackendFile = {
   pair?: string;
   deploymentFile?: string;
   rpcUrls?: Record<string, string>;
-  beaconUrls?: Record<string, string>;
+  beaconUrls?: Record<string, string | string[]>;
   stateUrls?: Record<string, string[]>;
   handoffUrls?: Record<string, string[]>;
   handoffArchiveUrls?: string[];
@@ -68,14 +68,19 @@ export async function main(argv: readonly string[], environment: NodeJS.ProcessE
   // Endpoints: the environment wins over the backend file.
   const endpoints: Record<string, string | undefined> = { ...environment };
   for (const [chainId, url] of Object.entries(file.rpcUrls ?? {})) endpoints[rpcVariableName(Number(chainId))] ??= url;
-  for (const [chainId, url] of Object.entries(file.beaconUrls ?? {})) endpoints[beaconVariableName(Number(chainId))] ??= url;
+  for (const [chainId, urls] of Object.entries(file.beaconUrls ?? {})) {
+    const list = [urls].flat();
+    if (endpoints[beaconVariableName(Number(chainId))] !== undefined || endpoints[beaconUrlsVariableName(Number(chainId))] !== undefined) continue;
+    endpoints[beaconVariableName(Number(chainId))] = list[0];
+    if (list.length > 1) endpoints[beaconUrlsVariableName(Number(chainId))] = list.join(",");
+  }
   for (const [chainId, urls] of Object.entries(file.stateUrls ?? {})) endpoints[stateUrlsVariableName(Number(chainId))] ??= urls.join(",");
   for (const [chainId, urls] of Object.entries(file.handoffUrls ?? {})) endpoints[handoffUrlsVariableName(Number(chainId))] ??= urls.join(",");
   const archiveUrls = archiveBasesOf(file);
   const pair: Pair = loadPair({ pairName: options.pair ?? file.pair ?? "sepolia-pls943", environment: endpoints, deployment: JSON.parse(readFileSync(deploymentPath, "utf8")) });
   for (const side of pair.sides) {
     secrets.push(side.rpcUrl);
-    if (side.beaconUrl !== null) secrets.push(side.beaconUrl);
+    secrets.push(...beaconUrlsOf(side));
     secrets.push(...(side.stateUrls ?? []), ...(side.handoffUrls ?? []));
   }
   secrets.push(...archiveUrls);
@@ -104,7 +109,7 @@ export async function main(argv: readonly string[], environment: NodeJS.ProcessE
     // Every source the prover would ask, in its order; stranded only when none has the period (src/keepalive/sources.ts).
     history: (target, periods, slotsPerPeriod) => {
       const source = sideOfTarget(target)[0];
-      const sources = handoffSources(get, { chainId: source.chainId, beaconUrl: beaconOf(target), stateUrls: source.stateUrls ?? [], handoffUrls: source.handoffUrls ?? [], archiveUrls });
+      const sources = handoffSources(get, { chainId: source.chainId, beaconUrls: beaconUrlsOf(sideOfTarget(target)[0]), stateUrls: source.stateUrls ?? [], handoffUrls: source.handoffUrls ?? [], archiveUrls });
       return readHistoryFrom(sources, periods, slotsPerPeriod);
     },
   };

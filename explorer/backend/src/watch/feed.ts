@@ -16,7 +16,7 @@
  *   after the one that showed it exists, with that block's participation; a block with too few signers is followed by
  *   the next one.
  */
-import type { JsonGet } from "../keepalive/sources.ts";
+import { hostOf, type JsonGet } from "../keepalive/sources.ts";
 import type { Logger } from "../logger.ts";
 import { participantsOfBlock, readingFromFinalityUpdate, slotOfHeadEvent, slotOfHeader, type FinalityReading } from "./beacon.ts";
 import { readEventStream, EventStreamError, type ServerSentEvent } from "./sse.ts";
@@ -32,6 +32,12 @@ export type FinalityObservation = FinalityReading & { readonly source: Transport
 
 const LIGHT_CLIENT_TOPIC = "light_client_finality_update";
 
+/** A node that answers 404 or 501 for the finality update serves no light client (the PulseChain nodes). */
+class NoLightClientError extends Error {}
+
+/** A beacon API that failed one read, with its position in the list. */
+type SourceFailure = { readonly position: number; readonly error: unknown };
+
 /** The answers of a node that does not serve the event stream at all, as opposed to one that fails for a while. */
 const UNSUPPORTED_STREAM_STATUSES: ReadonlySet<number> = new Set([404, 405, 501]);
 
@@ -41,7 +47,11 @@ export const UNSUPPORTED_STREAM_RETRY_MILLISECONDS = 3_600_000;
 /** Input of {@link createFinalityFeed}. */
 export type FinalityFeedInput = {
   readonly chainId: number;
-  readonly beaconUrl: string;
+  /**
+   * The beacon APIs of the chain in the order they are asked. Each read tries them in turn and takes the first that
+   * answers with usable data; the event stream follows the one that answered last.
+   */
+  readonly beaconUrls: readonly string[];
   /** In blocks mode, a block with fewer signers than this is followed by the next one. */
   readonly minParticipants: number;
   /** Try the event stream. With false the feed only polls. */
@@ -82,7 +92,13 @@ function sleep(milliseconds: number, signal: AbortSignal): Promise<void> {
 /** Builds the feed. Nothing runs before {@link FinalityFeed.start}. */
 export function createFinalityFeed(input: FinalityFeedInput): FinalityFeed {
   const { chainId, logger } = input;
-  const base = input.beaconUrl.replace(/\/+$/, "");
+  const bases = input.beaconUrls.map((url) => url.replace(/\/+$/, ""));
+  const hosts = input.beaconUrls.map((url) => hostOf(url));
+  // The position of the beacon API that answered the last read. Reads start again from the first each time.
+  let answeringPosition = 0;
+  // The positions of the beacon APIs that failed a read which another one then answered, until they answer again.
+  const failingSources = new Set<number>();
+  const streamBase = (): string => bases[answeringPosition] as string;
   const stopping = new AbortController();
   let mode: FeedMode | null = null;
   let transport: Transport | null = null;
@@ -116,16 +132,16 @@ export function createFinalityFeed(input: FinalityFeedInput): FinalityFeed {
     input.onObservation({ ...reading, source: trigger.source, receivedAt: trigger.receivedAt });
   };
 
-  async function readSlot(id: "finalized" | "head"): Promise<number> {
+  async function readSlot(id: "finalized" | "head", base: string): Promise<number> {
     const answer = await input.get(`${base}/eth/v1/beacon/headers/${id}`);
     const slot = answer.status === 200 ? slotOfHeader(answer.body) : null;
     if (slot === null) throw new Error(`the beacon node answered ${answer.status} for the ${id} header`);
     return slot;
   }
 
-  async function checkBlocks(trigger: Trigger): Promise<void> {
-    const finalized = await readSlot("finalized");
-    const head = trigger.headSlot ?? (await readSlot("head"));
+  async function checkBlocks(trigger: Trigger, base: string): Promise<void> {
+    const finalized = await readSlot("finalized", base);
+    const head = trigger.headSlot ?? (await readSlot("head", base));
     if ((last === null || finalized > last.finalizedSlot) && (pending === null || finalized > pending.finalizedSlot)) pending = { finalizedSlot: finalized, headAbove: head };
     if (pending === null || head <= pending.headAbove) return;
     const block = await input.get(`${base}/eth/v2/beacon/blocks/${head}`);
@@ -136,15 +152,13 @@ export function createFinalityFeed(input: FinalityFeedInput): FinalityFeed {
     emit(reading, trigger);
   }
 
-  async function check(trigger: Trigger): Promise<void> {
+  /** One read against one beacon API. A 404 or 501 for the finality update throws {@link NoLightClientError}. */
+  async function check(trigger: Trigger, base: string): Promise<void> {
     if (mode !== "blocks") {
       let body = trigger.update;
       if (body === undefined) {
         const answer = await input.get(`${base}/eth/v1/beacon/light_client/finality_update`);
-        if (answer.status === 404 || answer.status === 501) {
-          setMode("blocks");
-          return checkBlocks(trigger);
-        }
+        if (answer.status === 404 || answer.status === 501) throw new NoLightClientError(`the beacon node answered ${answer.status} for the finality update`);
         if (answer.status !== 200) throw new Error(`the beacon node answered ${answer.status} for the finality update`);
         setMode("light-client");
         body = answer.body;
@@ -156,7 +170,45 @@ export function createFinalityFeed(input: FinalityFeedInput): FinalityFeed {
       if (better) emit(reading, trigger);
       return;
     }
-    await checkBlocks(trigger);
+    await checkBlocks(trigger, base);
+  }
+
+  /** Records which beacon API answered, and logs the failures that the answer made it skip. */
+  function answered(position: number, failures: readonly SourceFailure[]): void {
+    for (const failure of failures) {
+      if (failingSources.has(failure.position)) continue;
+      failingSources.add(failure.position);
+      logger.warn("watch_beacon_source_failed", { chainId, host: hosts[failure.position], error: failure.error, answeredBy: hosts[position] });
+    }
+    if (failingSources.delete(position)) logger.info("watch_beacon_source_recovered", { chainId, host: hosts[position] });
+    if (position === answeringPosition) return;
+    answeringPosition = position;
+    if (position > 0) logger.info("watch_beacon_source_answered", { chainId, host: hosts[position], position: position + 1 });
+    // The stream subscribes again to the beacon API that answers now.
+    connection?.abort();
+  }
+
+  /**
+   * One read, tried against each beacon API in order until one answers. A failure, a timeout or an answer without
+   * usable data moves on to the next. When every beacon API gave a 404 or 501 for the finality update, no node serves
+   * light clients: the feed reads blocks from then on.
+   */
+  async function checkAcrossSources(trigger: Trigger): Promise<void> {
+    const failures: SourceFailure[] = [];
+    for (const [position, base] of bases.entries()) {
+      try {
+        await check(trigger, base);
+        answered(position, failures);
+        return;
+      } catch (error) {
+        failures.push({ position, error });
+      }
+    }
+    if (mode !== "blocks" && failures.every((failure) => failure.error instanceof NoLightClientError)) {
+      setMode("blocks");
+      return checkAcrossSources(trigger);
+    }
+    throw (failures[failures.length - 1] as SourceFailure).error;
   }
 
   /** Runs one check at a time. A trigger that arrives meanwhile replaces any queued one and runs next. */
@@ -170,7 +222,7 @@ export function createFinalityFeed(input: FinalityFeedInput): FinalityFeed {
       while (current !== null && !stopping.signal.aborted) {
         queued = null;
         try {
-          await check(current);
+          await checkAcrossSources(current);
           if (failing) logger.info("watch_beacon_recovered", { chainId });
           failing = false;
         } catch (error) {
@@ -209,7 +261,7 @@ export function createFinalityFeed(input: FinalityFeedInput): FinalityFeed {
       let failure: unknown;
       try {
         await readEventStream({
-          url: `${base}/eth/v1/events?topics=${topics.join(",")}`,
+          url: `${streamBase()}/eth/v1/events?topics=${topics.join(",")}`,
           fetchFunction: input.fetchFunction(),
           openTimeoutMilliseconds: input.sseOpenTimeoutMilliseconds,
           idleMilliseconds: input.sseIdleMilliseconds,

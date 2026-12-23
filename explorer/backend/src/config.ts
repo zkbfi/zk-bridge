@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PAIR_DEFINITIONS, PROOF_DIRECTIONS, beaconVariableName, headerRpcVariableName, handoffUrlsVariableName, loadPair, rpcVariableName, stateUrlsVariableName, urlSecrets, type Pair } from "@zk-bridge/shared";
+import { PAIR_DEFINITIONS, PROOF_DIRECTIONS, beaconUrlsOf, beaconUrlsVariableName, beaconVariableName, headerRpcVariableName, handoffUrlsVariableName, loadPair, rpcVariableName, stateUrlsVariableName, urlSecrets, type Pair } from "@zk-bridge/shared";
 import { SINGLE_ENDPOINT_LABEL, endpointKeyVariables, remoteEndpointListSchema, type ProverSecret, type RemoteEndpoint } from "@zk-bridge/shared/prover";
 import { DEFAULT_RATE_LIMITS } from "./requests/rate-limit.ts";
 import { DEFAULT_WARMUP } from "./watch/warmup.ts";
@@ -59,6 +59,10 @@ const pairBatchSchema = z
 
 /** The names of the pairs, for the keys of `watch.pairs`. */
 const PAIR_NAMES = PAIR_DEFINITIONS.map((definition) => definition.name) as [string, ...string[]];
+/** One beacon URL, or a non-empty list of them with no repeats. The parsed value is always the list. */
+const beaconUrlsSchema = z
+  .union([z.url().transform((url) => [url]), z.array(z.url()).nonempty()])
+  .refine((urls) => new Set(urls).size === urls.length, "must not list the same beacon URL twice");
 const variableName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be the name of an environment variable");
 
 /**
@@ -130,8 +134,11 @@ export const backendConfigSchema = z
      * file private (mode 0600); the logger removes these values from every line.
      */
     rpcUrls: z.record(z.string().regex(/^\d+$/), z.url()).default({}),
-    /** The beacon endpoint of each chain of the pair, by chain identifier. The prover reads the source chain from it. */
-    beaconUrls: z.record(z.string().regex(/^\d+$/), z.url()).default({}),
+    /**
+     * The beacon endpoints of each chain of the pair, by chain identifier. One URL, or a non-empty list tried in order:
+     * the first is the one the prover reads first, and the others answer when it fails. Always read as a list.
+     */
+    beaconUrls: z.record(z.string().regex(/^\d+$/), beaconUrlsSchema).default({}),
     /**
      * More beacon APIs of each chain, asked in order only for states, when the beacon endpoint does not serve an old
      * state. Optional. They can carry a key; the logger removes them like the other endpoints.
@@ -503,8 +510,9 @@ export function loadBackendPair(config: BackendConfig, deployment: unknown): Pai
     const rpcUrl = config.rpcUrls[String(chainId)];
     if (rpcUrl === undefined) throw new BackendConfigError(`rpcUrls needs an entry for chain ${chainId}`);
     environment[rpcVariableName(chainId)] = rpcUrl;
-    const beaconUrl = config.beaconUrls[String(chainId)];
-    if (beaconUrl !== undefined) environment[beaconVariableName(chainId)] = beaconUrl;
+    const beaconUrls = config.beaconUrls[String(chainId)];
+    if (beaconUrls !== undefined) environment[beaconVariableName(chainId)] = beaconUrls[0] as string;
+    if (beaconUrls !== undefined && beaconUrls.length > 1) environment[beaconUrlsVariableName(chainId)] = beaconUrls.join(",");
     const stateUrls = config.stateUrls[String(chainId)];
     if (stateUrls !== undefined) environment[stateUrlsVariableName(chainId)] = stateUrls.join(",");
     const headerRpcUrls = config.headerRpcUrls[String(chainId)];
@@ -520,8 +528,8 @@ export function loadBackendPair(config: BackendConfig, deployment: unknown): Pai
  * The logger removes these, and the secret parts of each, from every line.
  */
 export function endpointValues(config: BackendConfig, pair: Pair | null): string[] {
-  const fromPair = (pair?.sides ?? []).flatMap((side) => [side.rpcUrl, side.beaconUrl ?? "", ...(side.stateUrls ?? []), ...(side.headerRpcUrls ?? []), ...(side.handoffUrls ?? [])]);
-  return [...Object.values(config.rpcUrls), ...Object.values(config.beaconUrls), ...Object.values(config.stateUrls).flat(), ...Object.values(config.headerRpcUrls).flat(), ...Object.values(config.handoffUrls).flat(), ...config.handoffArchiveUrls, ...config.forkProofArchiveUrls, config.msgboardUrl ?? "", ...remoteEndpoints(config).map((endpoint) => endpoint.url), config.indexerUrl ?? "", ...fromPair].filter((value) => value !== "");
+  const fromPair = (pair?.sides ?? []).flatMap((side) => [side.rpcUrl, ...beaconUrlsOf(side), ...(side.stateUrls ?? []), ...(side.headerRpcUrls ?? []), ...(side.handoffUrls ?? [])]);
+  return [...Object.values(config.rpcUrls), ...Object.values(config.beaconUrls).flat(), ...Object.values(config.stateUrls).flat(), ...Object.values(config.headerRpcUrls).flat(), ...Object.values(config.handoffUrls).flat(), ...config.handoffArchiveUrls, ...config.forkProofArchiveUrls, config.msgboardUrl ?? "", ...remoteEndpoints(config).map((endpoint) => endpoint.url), config.indexerUrl ?? "", ...fromPair].filter((value) => value !== "");
 }
 
 /** The shortest path segment that counts as a key. Shorter segments, such as `rpc` or `evm`, are plain words. */

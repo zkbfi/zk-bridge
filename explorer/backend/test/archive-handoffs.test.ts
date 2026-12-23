@@ -46,7 +46,7 @@ describe("the handoff table (2026-11-07)", () => {
     const backend = makeBackend({ config: makeConfig({ indexerUrl: "http://indexer.test/", handoffArchiveUrls: ["https://gateway.example/ipfs/cid/handoff-updates"] }) });
     const side = { ...PAIR.sides[1], stateUrls: ["https://states.example"], handoffUrls: ["https://more.example"] };
     const endpoints = handoffEndpointsOf(backend.context, side);
-    expect(endpoints).toMatchObject({ chainId: 369, beaconUrl: side.beaconUrl, stateUrls: ["https://states.example"], handoffUrls: ["https://more.example"], archiveUrls: ["http://indexer.test/api/proofs/handoffs", "https://gateway.example/ipfs/cid/handoff-updates"] });
+    expect(endpoints).toMatchObject({ chainId: 369, beaconUrls: [side.beaconUrl], stateUrls: ["https://states.example"], handoffUrls: ["https://more.example"], archiveUrls: ["http://indexer.test/api/proofs/handoffs", "https://gateway.example/ipfs/cid/handoff-updates"] });
     expect(endpoints.local?.(4)).toBe(false);
     storeHandoff(backend.storage, record(369, 4), 1);
     expect(endpoints.local?.(4)).toBe(true);
