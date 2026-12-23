@@ -50,6 +50,12 @@ export interface RouteOptions {
   /** A directory where the prover keeps the beacon states it fetched and verified (`source.state_cache_dir`). */
   readonly stateCacheDirectory?: string;
   /**
+   * A directory where the `prove` command keeps the `genesis_validators_root` branch of each attested state
+   * (`source.branch_store_dir`), so a catch-up after the node pruned those states still proves. Without it the branches
+   * live for one run.
+   */
+  readonly branchStoreDirectory?: string;
+  /**
    * A directory of `eth_getProof` answers that the runner fetched near the tip of the destination chain
    * (`destination.proof_cache_dir`). The `opening-proof` command reads it before it asks the node, and verifies what it
    * reads. See `proof-cache.ts`.
@@ -153,6 +159,11 @@ function stateLines(stateUrls: readonly string[], cacheDirectory: string | undef
   return lines;
 }
 
+/** `branch_store_dir` of the source: where the prover keeps the branches it computed, across runs. */
+function branchStoreLines(directory: string | undefined): readonly string[] {
+  return directory === undefined ? [] : [`branch_store_dir = ${quoted(directory, "branch store directory")}`];
+}
+
 /** `handoff_urls` and `handoff_archive_urls` of the source. */
 function handoffSourceLines(handoffUrls: readonly string[], archiveUrls: readonly string[]): readonly string[] {
   const lines: string[] = [];
@@ -233,6 +244,7 @@ export function renderProverConfig(
     `rpc_url = ${quoted(source.rpcUrl, "source rpc endpoint")}`,
     `bridge = ${quoted(source.contracts.bridge, "source bridge")}`,
     ...stateLines(source.stateUrls ?? [], options.stateCacheDirectory),
+    ...branchStoreLines(options.branchStoreDirectory),
     ...headerLines(source.headerRpcUrls ?? [], "source"),
     ...handoffSourceLines(source.handoffUrls ?? [], options.handoffArchiveUrls ?? []),
     ...forkProofArchiveLines(options.forkProofArchiveUrls ?? []),

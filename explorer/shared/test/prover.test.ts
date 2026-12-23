@@ -100,6 +100,9 @@ describe("the prover configuration file", () => {
     const bare: Pair = { ...pair, sides: [pair.sides[0], bareSide] };
     expect(renderProverConfig(describeRoute(bare, "second-to-first"), null)).not.toContain("state_urls");
     expect(() => renderProverConfig(describeRoute(pair, "first-to-second"), null, undefined, { stateCacheDirectory: '/tmp/"x' })).toThrow(/cannot carry/);
+    expect(renderProverConfig(describeRoute(pair, "first-to-second"), null, undefined, { branchStoreDirectory: "/var/lib/bot/branch-store" })).toContain('branch_store_dir = "/var/lib/bot/branch-store"');
+    expect(renderProverConfig(describeRoute(pair, "first-to-second"), null)).not.toContain("branch_store_dir");
+    expect(() => renderProverConfig(describeRoute(pair, "first-to-second"), null, undefined, { branchStoreDirectory: '/tmp/"x' })).toThrow(/cannot carry/);
   });
 
   it("names the handoff URLs of the source and the handoff archive when they are set, and nothing otherwise", () => {

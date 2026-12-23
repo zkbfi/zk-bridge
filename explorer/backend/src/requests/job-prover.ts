@@ -43,6 +43,7 @@ export function createProverFactories(input: ProverFactoryInput): ProverFactorie
     timeoutMilliseconds: config.prover.timeoutSeconds * 1000,
     temporaryDirectory: join(dirname(config.databasePath), "tmp"),
     stateCacheDirectory: join(dirname(config.databasePath), "beacon-states"),
+    branchStoreDirectory: join(dirname(config.databasePath), "branch-store"),
     handoffArchiveUrls: handoffArchiveBases(config),
     forkProofArchiveUrls: forkProofArchiveBases(config),
     logger: input.logger,

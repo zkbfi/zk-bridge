@@ -198,6 +198,8 @@ export interface ProverBinaryInput {
   readonly temporaryDirectory?: string;
   /** A directory where the prover keeps the beacon states it verified, so a later run never needs an old state from a node. */
   readonly stateCacheDirectory?: string;
+  /** A directory where the prover keeps the `genesis_validators_root` branches it computed, across runs (`source.branch_store_dir`). */
+  readonly branchStoreDirectory?: string;
   /** The proof cache of the runner (`proof-cache.ts`), which the `opening-proof` command reads before it asks a node. */
   readonly proofCacheDirectory?: string;
   /** The handoff archive the prover asks last for a missed period (`source.handoff_archive_urls`). */
@@ -244,6 +246,7 @@ export function createProverBinary(input: ProverBinaryInput): ProverBinary & Ope
       const path = join(directory, "prover.toml");
       const options = {
         ...(input.stateCacheDirectory === undefined ? {} : { stateCacheDirectory: input.stateCacheDirectory }),
+        ...(input.branchStoreDirectory === undefined ? {} : { branchStoreDirectory: input.branchStoreDirectory }),
         ...(input.proofCacheDirectory === undefined ? {} : { proofCacheDirectory: input.proofCacheDirectory }),
         ...(input.handoffArchiveUrls === undefined ? {} : { handoffArchiveUrls: input.handoffArchiveUrls }),
         ...(input.forkProofArchiveUrls === undefined ? {} : { forkProofArchiveUrls: input.forkProofArchiveUrls }),

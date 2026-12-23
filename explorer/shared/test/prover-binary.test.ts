@@ -51,7 +51,7 @@ interface Seen {
   readonly configPath: string | null;
 }
 
-async function setup(answer: { code: number; stdout?: string; stderr?: string }, extra: { backend?: typeof remote | null; secret?: boolean; defaultDirectory?: boolean; handoff?: { webhookUrl: string; bearerVariable: string }; stateCacheDirectory?: string; proofCacheDirectory?: string; handoffArchiveUrls?: readonly string[]; forkProofArchiveUrls?: readonly string[] } = {}) {
+async function setup(answer: { code: number; stdout?: string; stderr?: string }, extra: { backend?: typeof remote | null; secret?: boolean; defaultDirectory?: boolean; handoff?: { webhookUrl: string; bearerVariable: string }; stateCacheDirectory?: string; branchStoreDirectory?: string; proofCacheDirectory?: string; handoffArchiveUrls?: readonly string[]; forkProofArchiveUrls?: readonly string[] } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "prover-binary-"));
   scratch.push(directory);
   const seen: Seen[] = [];
@@ -77,6 +77,7 @@ async function setup(answer: { code: number; stdout?: string; stderr?: string },
     ...(extra.handoff === undefined ? {} : { handoff: extra.handoff }),
     ...(extra.defaultDirectory === true ? {} : { temporaryDirectory: join(directory, "nested") }),
     ...(extra.stateCacheDirectory === undefined ? {} : { stateCacheDirectory: extra.stateCacheDirectory }),
+    ...(extra.branchStoreDirectory === undefined ? {} : { branchStoreDirectory: extra.branchStoreDirectory }),
     ...(extra.proofCacheDirectory === undefined ? {} : { proofCacheDirectory: extra.proofCacheDirectory }),
     ...(extra.handoffArchiveUrls === undefined ? {} : { handoffArchiveUrls: extra.handoffArchiveUrls }),
     ...(extra.forkProofArchiveUrls === undefined ? {} : { forkProofArchiveUrls: extra.forkProofArchiveUrls }),
@@ -176,6 +177,12 @@ describe("prove", () => {
     const { binary, seen } = await setup({ code: 0, stdout: JSON.stringify(proofPackage) }, { stateCacheDirectory: "/var/lib/bot/beacon-states" });
     await binary.prove({ direction: "first-to-second" });
     expect(seen[0]!.configText).toContain('state_cache_dir = "/var/lib/bot/beacon-states"');
+  });
+
+  it("names the branch store directory in the file when the caller keeps one", async () => {
+    const { binary, seen } = await setup({ code: 0, stdout: JSON.stringify(proofPackage) }, { branchStoreDirectory: "/var/lib/bot/branch-store" });
+    await binary.prove({ direction: "first-to-second" });
+    expect(seen[0]!.configText).toContain('branch_store_dir = "/var/lib/bot/branch-store"');
   });
 
   it("names the proof cache directory in the file of opening-proof when the caller keeps one", async () => {

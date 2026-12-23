@@ -223,6 +223,7 @@ describe("startPublisher runs one step for each direction", () => {
     };
     await start(created, { executor, publicClient: () => lightClientClient });
     expect(files[0]).toContain(`state_cache_dir = "${join(created.directory, "state", "beacon-states")}"`);
+    expect(files[0]).toContain(`branch_store_dir = "${join(created.directory, "state", "branch-store")}"`);
   });
 
   it("falls back to a default PATH when the environment has none", async () => {

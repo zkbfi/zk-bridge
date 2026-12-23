@@ -139,6 +139,7 @@ export async function startPublisher(input: StartPublisherInput): Promise<void> 
     baseEnvironment: { PATH: context.environment.PATH ?? "/usr/bin:/bin" },
     temporaryDirectory: join(context.config.stateDirectory, "tmp"),
     stateCacheDirectory: join(context.config.stateDirectory, "beacon-states"),
+    branchStoreDirectory: join(context.config.stateDirectory, "branch-store"),
     logger,
   });
   const indexer = publisher.indexerUrl === undefined ? null : createIndexerClient({ baseUrl: publisher.indexerUrl });
