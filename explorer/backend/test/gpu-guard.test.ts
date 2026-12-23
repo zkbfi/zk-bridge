@@ -380,6 +380,32 @@ describe("restore, hold and release", () => {
     expect(stateOf("gpu-24gb")?.state).toBe("held");
   });
 
+  it("a held tier waits out a back-off from a 429 on its own read, even once its spend interval has passed", async () => {
+    const made = make({ settings: { maxTripsPerDay: 1, spendCheckSeconds: 1800, backoffSeconds: 3600 } });
+    const tier = made.runpod.tiers[A.id]!;
+    const reads = () => made.runpod.calls.filter((call) => call.method === "GET" && call.url.endsWith(`/serverless/${A.id}`)).length;
+    tier.live = { min: 1, max: 3, idleTimeout: 30 };
+    tier.workers = running();
+    await made.guard.checkWorkers();
+    made.advance(16);
+    await made.guard.checkWorkers();
+    expect(tier.live.max).toBe(0);
+    // Minute 46: the held tier's 30 minute spend interval has passed, and RunPod answers 429. The back-off lasts an hour (backoffSeconds): minute 106.
+    tier.getStatus = 429;
+    made.advance(30);
+    await made.guard.checkWorkers();
+    const afterRateLimit = reads();
+    tier.getStatus = 200;
+    // Minute 76: the interval has passed again, but the back-off has not ended, so the endpoint is not read.
+    made.advance(30);
+    await made.guard.checkWorkers();
+    expect(reads()).toBe(afterRateLimit);
+    // Minute 106: the back-off has ended, so the held tier is read again.
+    made.advance(30);
+    await made.guard.checkWorkers();
+    expect(reads()).toBe(afterRateLimit + 1);
+  });
+
   it("releases a held tier when its live max is above 0 again", async () => {
     const { guard, advance, tier, stateOf, lines } = await tripped({ maxTripsPerDay: 1 });
     expect(stateOf("gpu-24gb")?.state).toBe("held");

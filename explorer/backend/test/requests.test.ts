@@ -184,6 +184,16 @@ describe("job life", () => {
     expect(store.lead(LEGACY_WARMUP)).toMatchObject({ basis: "default" });
   });
 
+  it("a proof that a GPU tier left with an abandoned start hands that tier to the GPU guard", async () => {
+    const backend = makeBackend();
+    const handed: unknown[] = [];
+    Object.assign(backend.context, { gpuGuardAbandonStarts: async (abandon: unknown) => void handed.push(abandon) });
+    await post(backend, "10.0.0.1");
+    backend.prover.settleAll({ kind: "proof", proofPackage: makeProofPackage(10, 42), timing: { endpoint: "gpu-48gb", start_wait_ms: 30_000 } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(handed).toEqual([{ winnerLabel: "gpu-48gb", startWaitMilliseconds: 30_000 }]);
+  });
+
   it("a failure to note the proof never fails the job", async () => {
     const storage = openStorage(":memory:");
     const log = memoryLogger();
