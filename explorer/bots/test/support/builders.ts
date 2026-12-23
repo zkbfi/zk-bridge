@@ -158,6 +158,8 @@ export const SKIPPED_ALREADY_DELIVERED: ItemResultInput = { success: false, retu
 export const SKIPPED_ANCHOR_NOT_STORED: ItemResultInput = { success: false, returnData: encodeErrorResult({ abi: messageBridgeAbi, errorName: "AnchorNotStored", args: [100n, word(2)] }) };
 /** The delivery reverts because the gas left is too little for the exact gas of a call. */
 export const SKIPPED_INSUFFICIENT_GAS: ItemResultInput = { success: false, returnData: encodeErrorResult({ abi: deliveryRouterAbi, errorName: "InsufficientGas", args: [1n, 2n] }) };
+/** A release the token refused: the delivery waits, it is not a fault (release-refused). */
+export const SKIPPED_RELEASE_REFUSED: ItemResultInput = { success: false, returnData: encodeErrorResult({ abi: tokenMediatorAbi, errorName: "ReleaseRefused", args: ["0x00000000000000000000000000000000000000aa", "0x00000000000000000000000000000000000000cc", 5n] }) };
 /** The delivery reverts because a call ran out of its gas (`ExactGasCall.CallOutOfGas`; only the mediator ABI carries it). */
 export const SKIPPED_CALL_OUT_OF_GAS: ItemResultInput = { success: false, returnData: encodeErrorResult({ abi: tokenMediatorAbi, errorName: "CallOutOfGas", args: [1n] }) };
 /** The delivery reverts because the release of the tokens ran out of gas. */

@@ -16,6 +16,7 @@ import {
   MULTICALL,
   REWARD_ADDRESS,
   SKIPPED_INSUFFICIENT_GAS,
+  SKIPPED_RELEASE_REFUSED,
   UPDATE_FAILED,
   WRAPPED_NATIVE,
   address,
@@ -278,6 +279,14 @@ describe("the read under the gas limit of the send", () => {
     const decoded = decodeFunctionData({ abi: multicall3Abi, data: sent[0]?.request.data as Hex });
     expect(decoded.functionName === "aggregate3" ? decoded.args[0].map((call) => call.target) : []).toEqual([DELIVERY_ROUTER]);
     expect(events().filter((event) => event.event === "delivery_batch_mined")).toHaveLength(1);
+  });
+
+  it("skips an item the token refuses to release as release-refused, with the refusal as its detail", async () => {
+    const { chain, dependencies, ledger } = setup();
+    chain.batchResult = () => SKIPPED_RELEASE_REFUSED;
+    const report = await sendBatch(dependencies, ledger, { readies: [readyItem(1)], update: null });
+    expect(report.outcomes[0]).toMatchObject({ status: "skipped", messageId: word(1), reason: "release-refused" });
+    expect(report.outcomes[0]).toMatchObject({ detail: expect.stringContaining("ReleaseRefused") });
   });
 
   it("drops the items that the limit starves, and sends the rest", async () => {

@@ -30,6 +30,7 @@ import {
   SKIPPED_CALL_OUT_OF_GAS,
   SKIPPED_RELEASE_OUT_OF_GAS,
   SKIPPED_INSUFFICIENT_GAS,
+  SKIPPED_RELEASE_REFUSED,
   WRAPPED_NATIVE,
   address,
   emptyExecuteMessage,
@@ -1021,6 +1022,15 @@ describe("batch delivery", () => {
       expect(String(w.outcomes.records[0]?.detail)).toContain(name);
       expect(w.state.current.finished).toEqual({});
     });
+  });
+
+  it("a release the token refuses is skipped as release-refused and waits the refusal hour before the next try", async () => {
+    const w = batchWorld([1]);
+    w.chain.batchResult = () => SKIPPED_RELEASE_REFUSED;
+    await w.runner.sweep();
+    expect(w.outcomes.records[0]).toMatchObject({ status: "skipped", reason: "release-refused" });
+    expect(w.events().find((event) => event.event === "delivery_release_refused")).toMatchObject({ messageId: word(1), retryAfterSeconds: 3600 });
+    expect(w.state.current.retryAfter[word(1)]).toBe(1_000_000 + 60 * 60 * 1000);
   });
 
   it("sends nothing and skips every item when the simulation of the batch reverts", async () => {

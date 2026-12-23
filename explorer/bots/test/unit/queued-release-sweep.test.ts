@@ -297,6 +297,21 @@ describe("the parked entries of a queue", () => {
   const parkedItem = (queueIndex: number): QueuedReleaseItem => ({ token: { address: TOKEN }, queueIndex }) as QueuedReleaseItem;
   const onlyParkedCalls = (request: CallRequest): Simulation => ({ ok: true, gas: 60_000n + 0n * BigInt(request.data.length) });
 
+  it("logs a parked release that reverted on chain, and counts the call", async () => {
+    const run = harness({ listing: [], parkedListing: [parkedItem(2)], parkedTotal: 100n, simulation: onlyParkedCalls, send: async () => receipt({ success: false }) });
+    const summary = await run.sweep.sweep();
+    expect(summary).toEqual({ calls: 1, skipped: {}, failed: 0 });
+    expect(run.logs.events().map((event) => event.event)).toContain("parked_release_reverted");
+    expect(run.logs.events().map((event) => event.event)).not.toContain("parked_release_paid");
+  });
+
+  it("logs a parked release whose send throws, and counts it as failed", async () => {
+    const run = harness({ listing: [], parkedListing: [parkedItem(2)], parkedTotal: 100n, simulation: onlyParkedCalls, send: async () => { throw new Error("the node is down"); } });
+    const summary = await run.sweep.sweep();
+    expect(summary).toMatchObject({ failed: 1 });
+    expect(run.logs.events().find((event) => event.event === "parked_release_failed")).toMatchObject({ queueIndex: "2" });
+  });
+
   it("retries a parked entry whose simulation passes, with releaseParked for its index", async () => {
     const run = harness({ listing: [], parkedListing: [parkedItem(2)], parkedTotal: 100n, simulation: onlyParkedCalls });
     const summary = await run.sweep.sweep();
