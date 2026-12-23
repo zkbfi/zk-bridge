@@ -78,7 +78,8 @@ export const lightClientCheck = (deps: Deps, direction: ProofDirection): Spec =>
           readHistoryFrom(
             handoffSources(get, {
               chainId: source.chainId,
-              beaconUrl: source.beaconUrl as string,
+              // Every beacon API of the chain, so a check sees the same fallbacks as the prover.
+              beaconUrls: source.beaconUrls ?? [source.beaconUrl as string],
               stateUrls: [],
               handoffUrls: [],
               archiveUrls: [`${run.config.services.backendLocal.replace(/\/+$/, "")}/archive/handoffs`, `${run.config.services.indexerLocal.replace(/\/+$/, "")}/api/proofs/handoffs`],
