@@ -45,6 +45,7 @@ describe("GET /api/queued-releases", () => {
   });
 
   it("answers a null parked time for an entry that was never parked", async () => {
+    respondWith((call: QueryCall) => (call.table === tokens ? [tokenRow] : call.table === queuedReleases ? [{ ...entry, parkedTimestamp: null }] : []));
     const { body } = await get("/api/queued-releases");
     expect(body.items).toEqual([expect.objectContaining({ parkedAt: null })]);
   });
