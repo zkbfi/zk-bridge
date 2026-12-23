@@ -108,9 +108,24 @@ describe("loadStatusPair and secretValues", () => {
 
   it("adds the alert webhook URL, from a reference or a literal, to the secrets", () => {
     const alerting = parseStatusConfig(JSON.stringify({ ...base, alerts: { webhookUrl: "env:HOOK", checks: ["rpc-943"] } }));
-    expect(alerting.alerts).toEqual({ webhookUrl: "env:HOOK", checks: ["rpc-943"] });
+    expect(alerting.alerts).toEqual({ webhookUrl: "env:HOOK", checks: ["rpc-943"], on: ["degraded", "down"] });
     expect(secretValues(alerting, { ...environment, HOOK: "https://hooks.example.org/T0/secret" })).toContain("https://hooks.example.org/T0/secret");
     expect(secretValues(parseStatusConfig(JSON.stringify({ ...base, alerts: { webhookUrl: "https://hooks.example.org/lit" } })), environment)).toContain("https://hooks.example.org/lit");
     expect(() => secretValues(alerting, environment)).toThrow(/HOOK/);
+  });
+
+  it("accepts Telegram alerts alone or with a webhook, and adds the bot token to the secrets", () => {
+    const telegram = parseStatusConfig(JSON.stringify({ ...base, alerts: { telegram: { botToken: "env:TG_TOKEN", chatId: "env:TG_CHAT" } } }));
+    expect(telegram.alerts).toEqual({ telegram: { botToken: "env:TG_TOKEN", chatId: "env:TG_CHAT" }, on: ["degraded", "down"] });
+    expect(secretValues(telegram, { ...environment, TG_TOKEN: "123456:ABC-secret", TG_CHAT: "-100" })).toEqual(expect.arrayContaining(["123456:ABC-secret"]));
+    expect(secretValues(telegram, { ...environment, TG_TOKEN: "123456:ABC-secret", TG_CHAT: "-100" })).not.toContain("-100");
+    const both = parseStatusConfig(JSON.stringify({ ...base, alerts: { webhookUrl: "env:HOOK", telegram: { botToken: "t", chatId: "c" } } }));
+    expect(both.alerts?.webhookUrl).toBe("env:HOOK");
+  });
+
+  it("refuses alerts with neither a webhook nor Telegram, and a state outside degraded and down", () => {
+    expect(() => parseStatusConfig(JSON.stringify({ ...base, alerts: { checks: ["rpc-943"] } }))).toThrow(/needs webhookUrl or telegram/);
+    expect(() => parseStatusConfig(JSON.stringify({ ...base, alerts: { webhookUrl: "env:HOOK", on: ["ok"] } }))).toThrow(/alerts\.on/);
+    expect(parseStatusConfig(JSON.stringify({ ...base, alerts: { webhookUrl: "env:HOOK", on: ["down"] } })).alerts?.on).toEqual(["down"]);
   });
 });

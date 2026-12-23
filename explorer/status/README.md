@@ -46,18 +46,45 @@ The first label is the chain where the light client lives, the second the source
 
 ## Alerts
 
-Off by default. With an `alerts` section the service POSTs JSON to a webhook when a watched check enters `down` (its previous state was not down):
+Off by default. With an `alerts` section the service sends a message to a webhook, to a Telegram chat, or to both, when a watched check enters `degraded` or `down` from a better state. It sends one more message when that check returns to `ok`.
 
 ```json
-"alerts": { "webhookUrl": "env:STATUS_ALERT_WEBHOOK_URL", "checks": ["lightclient-deadline-first-to-second"] }
+"alerts": {
+  "telegram": { "botToken": "env:STATUS_TELEGRAM_BOT_TOKEN", "chatId": "env:STATUS_TELEGRAM_CHAT_ID" },
+  "webhookUrl": "env:STATUS_ALERT_WEBHOOK_URL",
+  "checks": ["lightclient-deadline-first-to-second"],
+  "on": ["degraded", "down"]
+}
 ```
 
-- `webhookUrl`: `env:NAME` or a literal URL. The URL is a secret: put it in the env file on the server (`STATUS_ALERT_WEBHOOK_URL=...` in `status.env`), never in the repository. It is added to the values removed from details and logs.
+At least one of `telegram` and `webhookUrl` must be set. The service does not start when a named variable is empty.
+
+- `telegram`: a Telegram bot. `botToken` is the token from BotFather. `chatId` is the chat that receives the messages. Both are `env:NAME` references (or literals, which are secrets too). Set the values in `status.env` on the server, never in the repository.
+- `webhookUrl`: `env:NAME` or a literal URL. The URL is a secret: put it in `status.env` (`STATUS_ALERT_WEBHOOK_URL=...`), never in the repository.
 - `checks`: optional list of check ids. Default: every check whose id starts with `lightclient-deadline-`.
-- Body: `{ "text": "<name>: <detail>", "content": "<same text>", "check": id, "name": name, "state": "down", "detail": detail, "at": ms }`. `text` serves Slack-style hooks, `content` Discord-style ones. Content type `application/json`, timeout 10 s.
-- When a watched check leaves `down` the service posts once more, with `text` `<name> recovered: <detail>` and `state` set to the new state (`ok` or `degraded`).
-- No repeat while a check stays down. After a restart the newest stored result of each check is the previous state, so a restart does not post again.
-- A failed post is logged as `alert_failed` with the status code or the error message (never the URL) and does not affect the round.
+- `on`: the states that alert. Default: `["degraded", "down"]`. Set `["down"]` to alert on `down` only, as before.
+- Only the secrets are removed from details and logs. The bot token and the webhook URL are added to that list.
+
+**Telegram setup, once:**
+
+1. Open Telegram, start a chat with `@BotFather`, send `/newbot`, and follow the prompts. BotFather returns the bot token. Put it in `STATUS_TELEGRAM_BOT_TOKEN`.
+2. Open the new bot's chat in Telegram and send it any message, such as `hello`. A bot cannot message a chat that has not written to it first.
+3. Find the chat id. On the server, read the token into a shell variable (`read -rs TOKEN`) and run `curl -s "https://api.telegram.org/bot${TOKEN}/getUpdates"`. Do not type the token into a browser or a chat. Find `"chat":{"id": ...}` in the reply. Put that number in `STATUS_TELEGRAM_CHAT_ID`. A group chat id starts with `-`.
+4. Put both values in `/etc/zk-bridge/status/status.env` on the server, mode 0640, and restart the service. Never paste the token into a chat, a commit or a log.
+
+**Message formats:**
+
+- Telegram: a plain sentence, such as `lightclient-deadline-first-to-second is DOWN — <name>: <detail>. 2026-12-20 10:08 UTC`. A recovery reads `<check id> is OK again — <name>: <detail>. <time> UTC`.
+- Webhook: a JSON body `{ "text": "<name>: <detail>", "content": "<same text>", "check": id, "name": name, "state": state, "detail": detail, "at": ms }`. `text` serves Slack-style hooks, `content` Discord-style ones. Content type `application/json`. A recovery reads `<name> recovered: <detail>` and `state` is `ok`.
+- Both channels time out after 10 s.
+
+**When a message is sent:**
+
+- A check that moves from `ok` to `degraded`, from `ok` to `down`, or from `degraded` to `down` sends one message.
+- A check that returns to `ok` from an alerted state sends one recovery message. A check that goes from `down` to `degraded` sends nothing, and a later return to `ok` still sends the recovery.
+- No message repeats while a state holds.
+- After a restart the newest stored result of each check is the previous state, so a restart does not send again.
+- A failed send is logged as `alert_failed` with the channel (`telegram` or `webhook`) and the status code or the error message. The log never holds the token or the URL. A failed send does not stop the round, and the other channel still gets its message.
 
 ## HTTP
 

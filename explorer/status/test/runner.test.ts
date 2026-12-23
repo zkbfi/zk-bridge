@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAlerter } from "../src/alerts.ts";
+import { createAlerter, DEFAULT_ALERT_STATES } from "../src/alerts.ts";
 import { createRunner } from "../src/runner.ts";
 import { openStore } from "../src/store.ts";
 import type { CheckDefinition } from "../src/types.ts";
@@ -24,7 +24,7 @@ function setup(checks: CheckDefinition[], options: { timeoutMilliseconds?: numbe
     timeoutMilliseconds: options.timeoutMilliseconds ?? 50,
     retentionMilliseconds: 30 * 86_400_000,
     secrets: () => ["sekret-value"],
-    alerter: options.hook === undefined ? undefined : createAlerter({ url: "https://hooks.example.org/sekret-value", checks: undefined, fetch: options.hook, logger, now: () => 42, secrets: () => ["sekret-value"] }),
+    alerter: options.hook === undefined ? undefined : createAlerter({ webhookUrl: "https://hooks.example.org/sekret-value", telegram: undefined, checks: undefined, on: DEFAULT_ALERT_STATES, fetch: options.hook, logger, now: () => 42, secrets: () => ["sekret-value"] }),
   });
   return { store, lines, runner };
 }
@@ -122,7 +122,7 @@ describe("runner", () => {
       return { fn: fn as unknown as typeof fetch, posts };
     };
 
-    it("posts once when a watched check enters down, not while it stays down, and once when it recovers", async () => {
+    it("posts when a watched check enters degraded or down, not while a state holds, and once when it recovers", async () => {
       let state: "ok" | "degraded" | "down" = "ok";
       const { fn, posts } = hook();
       const { runner } = setup([deadline(() => state), def("other", async () => ({ state: "down", detail: "x" }))], { hook: fn });
@@ -130,20 +130,21 @@ describe("runner", () => {
       expect(posts).toHaveLength(0);
       state = "degraded";
       await runner.runRound();
-      expect(posts).toHaveLength(0);
+      await runner.runRound();
+      expect(posts).toHaveLength(1);
       state = "down";
       await runner.runRound();
       await runner.runRound();
-      expect(posts).toHaveLength(1);
-      expect(posts[0]?.url).toBe("https://hooks.example.org/sekret-value");
-      expect(posts[0]?.init).toMatchObject({ method: "POST", headers: { "content-type": "application/json" } });
-      expect(posts[0]?.body).toEqual({ text: "LIGHTCLIENT-DEADLINE-X: state down", content: "LIGHTCLIENT-DEADLINE-X: state down", check: "lightclient-deadline-x", name: "LIGHTCLIENT-DEADLINE-X", state: "down", detail: "state down", at: 42 });
+      expect(posts).toHaveLength(2);
+      expect(posts[1]?.url).toBe("https://hooks.example.org/sekret-value");
+      expect(posts[1]?.init).toMatchObject({ method: "POST", headers: { "content-type": "application/json" } });
+      expect(posts[1]?.body).toEqual({ text: "LIGHTCLIENT-DEADLINE-X: state down", content: "LIGHTCLIENT-DEADLINE-X: state down", check: "lightclient-deadline-x", name: "LIGHTCLIENT-DEADLINE-X", state: "down", detail: "state down", at: 42 });
       state = "ok";
       await runner.runRound();
-      expect(posts).toHaveLength(2);
-      expect(posts[1]?.body).toMatchObject({ state: "ok", text: "LIGHTCLIENT-DEADLINE-X recovered: state ok" });
+      expect(posts).toHaveLength(3);
+      expect(posts[2]?.body).toMatchObject({ text: "LIGHTCLIENT-DEADLINE-X recovered: state ok", state: "ok" });
       await runner.runRound();
-      expect(posts).toHaveLength(2);
+      expect(posts).toHaveLength(3);
     });
 
     it("posts when a watched check is down in the first round it is seen", async () => {
@@ -178,9 +179,9 @@ describe("runner", () => {
       await thrown.runner.runRound();
       const odd = setup([deadline(() => "down")], { hook: (async () => { throw "plain"; }) as unknown as typeof fetch });
       await odd.runner.runRound();
-      expect(refused.lines).toContainEqual({ event: "alert_failed", check: "lightclient-deadline-x", status: 500 });
-      expect(thrown.lines).toContainEqual({ event: "alert_failed", check: "lightclient-deadline-x", error: "connect to [url] failed" });
-      expect(odd.lines).toContainEqual({ event: "alert_failed", check: "lightclient-deadline-x", error: "plain" });
+      expect(refused.lines).toContainEqual({ event: "alert_failed", check: "lightclient-deadline-x", channel: "webhook", status: 500 });
+      expect(thrown.lines).toContainEqual({ event: "alert_failed", check: "lightclient-deadline-x", channel: "webhook", error: "connect to [url] failed" });
+      expect(odd.lines).toContainEqual({ event: "alert_failed", check: "lightclient-deadline-x", channel: "webhook", error: "plain" });
       expect(JSON.stringify([refused.lines, thrown.lines, odd.lines])).not.toContain("hooks.example.org");
     });
 
@@ -196,7 +197,7 @@ describe("runner", () => {
         timeoutMilliseconds: 50,
         retentionMilliseconds: 1e9,
         secrets: () => [],
-        alerter: createAlerter({ url: "https://h.example.org/x", checks: ["rpc-1"], fetch: fn, logger, now: () => 1, secrets: () => [] }),
+        alerter: createAlerter({ webhookUrl: "https://h.example.org/x", telegram: undefined, checks: ["rpc-1"], on: DEFAULT_ALERT_STATES, fetch: fn, logger, now: () => 1, secrets: () => [] }),
       });
       await runner.runRound();
       expect(posts.map((post) => post.body.check)).toEqual(["rpc-1"]);

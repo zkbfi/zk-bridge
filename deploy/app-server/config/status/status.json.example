@@ -50,6 +50,10 @@
     ],
     "apiKey": "env:RUNPOD_API_KEY"
   },
+  "alerts": {
+    "telegram": { "botToken": "env:STATUS_TELEGRAM_BOT_TOKEN", "chatId": "env:STATUS_TELEGRAM_CHAT_ID" },
+    "on": ["degraded", "down"]
+  },
   "wallets": [
     { "name": "runner", "address": "0x0000000000000000000000000000000000000001", "low": { "11155111": "0.05", "943": "1000" } },
     { "name": "deployer", "address": "0x0000000000000000000000000000000000000002", "low": { "11155111": "0.05", "943": "1000" } },

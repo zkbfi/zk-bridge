@@ -104,15 +104,20 @@ export const statusConfigSchema = z
       })
       .strict()
       .default({ keepAliveSeconds: 43_200, marginSeconds: 21_600, deadlineDegradedSeconds: 43_200, deadlineDownSeconds: 21_600 }),
-    /** Optional operator notification. Absent means off. */
+    /** Optional operator notification. Absent means off. At least one of `webhookUrl` and `telegram` must be set. */
     alerts: z
       .object({
-        /** `env:NAME` or a literal URL; a POST with a JSON body goes there when a listed check enters down. */
-        webhookUrl: reference,
+        /** `env:NAME` or a literal URL; a POST with a JSON body goes there. */
+        webhookUrl: reference.optional(),
+        /** A Telegram bot: the token from BotFather and the chat id. Both are `env:NAME` references or literals. */
+        telegram: z.object({ botToken: reference, chatId: reference }).strict().optional(),
         /** Check ids to watch. Default: every `lightclient-deadline-*` check. */
         checks: z.array(z.string().min(1)).optional(),
+        /** The states that alert when a check enters them from a better state. Recovery to ok alerts after either. */
+        on: z.array(z.enum(["degraded", "down"])).min(1).default(["degraded", "down"]),
       })
       .strict()
+      .refine((alerts) => alerts.webhookUrl !== undefined || alerts.telegram !== undefined, "needs webhookUrl or telegram")
       .optional(),
     pipeline: z
       .object({
@@ -216,6 +221,7 @@ export function secretValues(config: StatusConfig, environment: Readonly<Record<
     if (chain.beaconUrl !== undefined) values.push(resolveReference(chain.beaconUrl, environment));
   }
   if (config.runpod !== undefined) values.push(resolveReference(config.runpod.apiKey, environment));
-  if (config.alerts !== undefined) values.push(resolveReference(config.alerts.webhookUrl, environment));
+  if (config.alerts?.webhookUrl !== undefined) values.push(resolveReference(config.alerts.webhookUrl, environment));
+  if (config.alerts?.telegram !== undefined) values.push(resolveReference(config.alerts.telegram.botToken, environment));
   return values;
 }

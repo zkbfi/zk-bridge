@@ -5,7 +5,7 @@ import { serve } from "@hono/node-server";
 import { createForkScheduleStore, layeredForkScheduleStore, memoryForkScheduleText } from "@zk-bridge/shared";
 import { fileForkScheduleText, redactError } from "@zk-bridge/shared/config";
 import { createLogger } from "../../backend/src/logger.ts";
-import { createAlerter } from "./alerts.ts";
+import { createAlerterFromConfig } from "./alerts.ts";
 import { buildChecks } from "./checks/index.ts";
 import { StatusConfigError, loadStatusPair, parseStatusConfig, resolveReference, secretValues } from "./config.ts";
 import type { ChainClient, Deps } from "./deps.ts";
@@ -96,7 +96,7 @@ export async function main(argv: readonly string[], environment: Readonly<Record
       alerter:
         config.alerts === undefined
           ? undefined
-          : createAlerter({ url: resolveReference(config.alerts.webhookUrl, environment), checks: config.alerts.checks, fetch: deps.fetch, logger, now: Date.now, secrets: () => secrets }),
+          : createAlerterFromConfig(config.alerts, environment, { fetch: deps.fetch, logger, now: Date.now, secrets: () => secrets }),
     });
     const app = createServer({ store, checks, now: Date.now, intervalSeconds: config.intervalSeconds });
     const server = await new Promise<ReturnType<typeof serve> & { port: number }>((resolve) => {
