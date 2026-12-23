@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { getAddress, type Address } from 'viem'
+import { getAddress, zeroAddress, type Address } from 'viem'
 import { createRpcChainAccess, FIXTURE_TRANSACTION_HASH, MissingRpcError, type RpcClient, type RpcClientFactory } from '../../src/chain/chain-access'
 import { FIXTURE_PAIR, FIXTURE_TOKENS } from '../../src/data/fixtures'
 import type { ChainConfig } from '../../src/model/types'
@@ -139,6 +139,20 @@ describe('createRpcChainAccess', () => {
     const reading = await createRpcChainAccess(FIXTURE_PAIR, urls, factory).readRouterAddresses({ chainId: 5, router })
     expect(reading).toEqual({ kind: 'unreadable', reason: 'Chain 5 is not in pair eth-pls.' })
     expect(created).toHaveLength(0)
+  })
+
+  test('readBound reads the bound views of the token on the mediator of the named chain', async () => {
+    const token: Address = '0x00000000000000000000000000000000000000aa'
+    const views: Record<string, unknown> = { queueLength: 2n, queuedTotal: 30n, allowanceRemaining: 5n, currentShareBps: 1_000n, boundShareBps: 1_000n, firstRelayAt: 1n, boundWindowSeconds: 86_400n, mediatorBalance: 500n, parkedTotal: 4n, nativeTokenAddress: zeroAddress }
+    const { factory } = fakeFactory({ 369: { contract: (name) => views[name] } })
+    const reading = await createRpcChainAccess(FIXTURE_PAIR, urls, factory).readBound({ chainId: 369, token })
+    expect(reading).toMatchObject({ length: 2n, total: 30n, allowanceNow: 5n, base: 500n, isCopy: false, parkedTotal: 4n })
+  })
+
+  test('readBound is null for a chain with no URL, and for a chain that is not in the pair', async () => {
+    const token: Address = '0x00000000000000000000000000000000000000aa'
+    expect(await createRpcChainAccess(FIXTURE_PAIR, {}, fakeFactory().factory).readBound({ chainId: 369, token })).toBeNull()
+    expect(await createRpcChainAccess(FIXTURE_PAIR, urls, fakeFactory().factory).readBound({ chainId: 5, token })).toBeNull()
   })
 
   test('readRouterAddresses keeps the text of a failure that is not an Error', async () => {

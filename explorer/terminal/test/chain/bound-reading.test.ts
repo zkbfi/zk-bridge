@@ -43,4 +43,8 @@ describe('readBoundReading', () => {
     expect(reading.parkedTotal).toBe(0n)
     expect(reading.total).toBe(40n)
   })
+
+  test('gives null when a required view fails, so the planner reads no bound', async () => {
+    expect(await readBoundReading(clientOf(VIEWS, ['queueLength']), MEDIATOR, ZUSDC_ADDRESS)).toBeNull()
+  })
 })
