@@ -87,6 +87,24 @@ describe("the prover configuration file", () => {
     expect(() => renderProverConfig(describeRoute(quote, "first-to-second"), null)).toThrow(/source header rpc endpoint/);
   });
 
+  it("gives the fallback beacon APIs to the prover as state and handoff URLs, after the explicit ones, each once", () => {
+    const withFallbacks = loadPair({
+      environment: {
+        ...environment,
+        EXPLORER_BEACON_URLS_369: "http://127.0.0.1:4, https://fallback.example.org/",
+        EXPLORER_STATE_URLS_369: "https://fallback.example.org/, https://states.example.org",
+        EXPLORER_HANDOFF_URLS_369: "https://handoff.example.org",
+      },
+      deployment,
+    });
+    const text = renderProverConfig(describeRoute(withFallbacks, "second-to-first"), null);
+    expect(text).toContain('beacon_url = "http://127.0.0.1:4"');
+    expect(text).toContain('state_urls = ["https://fallback.example.org/", "https://states.example.org"]');
+    expect(text).toContain('handoff_urls = ["https://handoff.example.org", "https://fallback.example.org/"]');
+    // A single beacon API adds nothing to the lists.
+    expect(renderProverConfig(describeRoute(pair, "second-to-first"), null)).not.toMatch(/state_urls|handoff_urls/);
+  });
+
   it("names the state URLs and the state cache of the source when they are set, and nothing otherwise", () => {
     const withStates = loadPair({
       environment: { ...environment, EXPLORER_STATE_URLS_369: "https://states.example.org, https://archive.example.org/" },

@@ -10,6 +10,8 @@ export {
   type RegistryEnvironment,
   rpcVariableName,
   beaconVariableName,
+  beaconUrlsVariableName,
+  beaconUrlsOf,
   stateUrlsVariableName,
   headerRpcVariableName,
   handoffUrlsVariableName,

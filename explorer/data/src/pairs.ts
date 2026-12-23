@@ -29,8 +29,13 @@ export type PairSide = {
   readonly chainId: number;
   /** The execution layer RPC endpoint. */
   readonly rpcUrl: string;
-  /** The beacon node endpoint, or null when none is configured. The indexer does not need it. */
+  /** The beacon node endpoint, or null when none is configured. The indexer does not need it. Same as the first of `beaconUrls`. */
   readonly beaconUrl: string | null;
+  /**
+   * Every beacon API of the chain, in the order they are asked: `beaconUrl` first, then the fallbacks. Absent when the
+   * chain has at most one. Read it with {@link beaconUrlsOf}.
+   */
+  readonly beaconUrls?: readonly string[];
   /**
    * More beacon APIs that the prover asks, in order, only for states, when `beaconUrl` does not serve one. Empty when
    * none is configured.
@@ -133,6 +138,14 @@ export const rpcVariableName = (chainId: number): string => `EXPLORER_RPC_URL_${
  */
 export const beaconVariableName = (chainId: number): string => `EXPLORER_BEACON_URL_${chainId}`;
 
+/**
+ * The name of the variable that holds every beacon API of a chain: a comma separated list in the order they are asked.
+ * It wins over {@link beaconVariableName} when set.
+ *
+ * @param chainId The chain identifier.
+ */
+export const beaconUrlsVariableName = (chainId: number): string => `EXPLORER_BEACON_URLS_${chainId}`;
+
 /** The variable that holds the state URLs of a chain: a comma separated list of beacon API base URLs. */
 export const stateUrlsVariableName = (chainId: number): string => `EXPLORER_STATE_URLS_${chainId}`;
 
@@ -163,6 +176,27 @@ export const parseStateUrls = (text: string | undefined, variable: string): read
   }
   return urls;
 };
+/**
+ * The beacon APIs of a chain in the order they are asked: the list variable when it is set, else the single variable.
+ *
+ * @throws When an entry of the list is not an http or https URL.
+ */
+function beaconUrlsFrom(environment: Readonly<Record<string, string | undefined>>, chainId: number): readonly string[] {
+  const listVariable = beaconUrlsVariableName(chainId);
+  const listed = parseStateUrls(environment[listVariable], listVariable);
+  if (listed.length > 0) return listed;
+  const single = environment[beaconVariableName(chainId)];
+  return single === undefined || single === "" ? [] : [single];
+}
+
+/**
+ * Every beacon API of a side in the order they are asked: `beaconUrl` first, then the fallbacks. Empty when the side
+ * has no beacon endpoint.
+ *
+ * @param side The side of a pair.
+ */
+export const beaconUrlsOf = (side: PairSide): readonly string[] => side.beaconUrls ?? (side.beaconUrl === null ? [] : [side.beaconUrl]);
+
 /**
  * The name of the finality override variable of a chain.
  *
@@ -227,7 +261,7 @@ const buildSide = (
   if ((rpcUrl === undefined || rpcUrl === "") && options.requireRpcUrl !== false) {
     throw new Error(`set ${rpcVariableName(definition.chainId)} to the RPC endpoint of chain ${definition.chainId}`);
   }
-  const beaconUrl = options.environment[beaconVariableName(definition.chainId)];
+  const beaconUrls = beaconUrlsFrom(options.environment, definition.chainId);
   const stateVariable = stateUrlsVariableName(definition.chainId);
   const headerVariable = headerRpcVariableName(definition.chainId);
   const handoffVariable = handoffUrlsVariableName(definition.chainId);
@@ -236,7 +270,8 @@ const buildSide = (
     name: definition.name,
     chainId: definition.chainId,
     rpcUrl: rpcUrl ?? "",
-    beaconUrl: beaconUrl === undefined || beaconUrl === "" ? null : beaconUrl,
+    beaconUrl: beaconUrls[0] ?? null,
+    ...(beaconUrls.length > 1 ? { beaconUrls } : {}),
     stateUrls: parseStateUrls(options.environment[stateVariable], stateVariable),
     headerRpcUrls: parseStateUrls(options.environment[headerVariable], headerVariable),
     ...(handoffUrls.length === 0 ? {} : { handoffUrls }),

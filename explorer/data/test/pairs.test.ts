@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PAIR_NAME, PAIR_DEFINITIONS, beaconVariableName, deliveryRoutersOf, describePair, finalityVariableName, loadPair, otherSide, rpcVariableName, sideOf } from "../src/pairs.js";
+import { DEFAULT_PAIR_NAME, PAIR_DEFINITIONS, beaconUrlsOf, beaconUrlsVariableName, beaconVariableName, deliveryRoutersOf, describePair, finalityVariableName, loadPair, otherSide, rpcVariableName, sideOf } from "../src/pairs.js";
 
 const section = (chainId: number, seed: string) => ({
   name: `chain-${chainId}`,
@@ -48,6 +48,18 @@ describe("loadPair", () => {
     expect(pair.sides[0].rpcUrl).toBe("https://rpc.example/1");
     expect(pair.sides[0].beaconUrl).toBe("https://beacon.example");
     expect(pair.sides[1].beaconUrl).toBeNull();
+  });
+
+  it("reads every beacon API of a chain from the list variable, in order, and keeps the single variable otherwise", () => {
+    const listed = loadPair({ environment: { EXPLORER_BEACON_URL_1: "https://single.example", EXPLORER_BEACON_URLS_1: " https://first.example ,https://second.example/ " }, deployment });
+    expect(listed.sides[0]).toMatchObject({ beaconUrl: "https://first.example", beaconUrls: ["https://first.example", "https://second.example/"] });
+    const single = loadPair({ environment: { EXPLORER_BEACON_URL_1: "https://single.example" }, deployment });
+    expect(single.sides[0].beaconUrl).toBe("https://single.example");
+    expect("beaconUrls" in single.sides[0]).toBe(false);
+    expect(() => loadPair({ environment: { EXPLORER_BEACON_URLS_1: "ftp://x.example" }, deployment })).toThrow(/EXPLORER_BEACON_URLS_1/);
+    expect(beaconUrlsOf(listed.sides[0])).toEqual(["https://first.example", "https://second.example/"]);
+    expect(beaconUrlsOf(single.sides[0])).toEqual(["https://single.example"]);
+    expect(beaconUrlsOf(single.sides[1])).toEqual([]);
   });
 
   it("reads the state URLs of a chain as a comma list, and refuses one that is not http", () => {
@@ -242,6 +254,7 @@ describe("the variable names", () => {
     expect(rpcVariableName(943)).toBe("EXPLORER_RPC_URL_943");
     expect(beaconVariableName(11155111)).toBe("EXPLORER_BEACON_URL_11155111");
     expect(beaconVariableName(943)).toBe("EXPLORER_BEACON_URL_943");
+    expect(beaconUrlsVariableName(943)).toBe("EXPLORER_BEACON_URLS_943");
     expect(finalityVariableName(11155111)).toBe("EXPLORER_FINALITY_SECONDS_11155111");
     expect(finalityVariableName(943)).toBe("EXPLORER_FINALITY_SECONDS_943");
   });

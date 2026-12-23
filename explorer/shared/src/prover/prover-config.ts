@@ -1,4 +1,4 @@
-import type { Pair, PairSide } from "../pairs.js";
+import { beaconUrlsOf, type Pair, type PairSide } from "../pairs.js";
 import type { ProofDirection } from "../proof-message.js";
 import type { RemoteEndpoint } from "./remote-endpoints.js";
 
@@ -129,6 +129,11 @@ function backendLines(backend: BackendSection): readonly string[] {
   ];
 }
 
+/** The explicit URLs, then the ones they lack, each once and in order. */
+export function appendUnique(explicit: readonly string[], more: readonly string[]): readonly string[] {
+  return [...new Set([...explicit, ...more])];
+}
+
 /** One `[[prover.remote_endpoints]]` table. It stays inside the `[prover]` section: the next header ends it. */
 function endpointLines(endpoint: RemoteEndpoint): readonly string[] {
   const lines = [
@@ -234,6 +239,8 @@ export function renderProverConfig(
     throw new Error(`the source chain id ${source.chainId} is not a chain kind that the prover knows`);
   }
   if (source.beaconUrl === null) throw new Error(`the ${source.name} side has no beacon endpoint`);
+  // The fallback beacon APIs also serve the states and the handoff updates the first one lacks, after the explicit URLs.
+  const fallbackBeacons = beaconUrlsOf(source).slice(1);
   const lines: string[] = [];
   if (backend !== null) lines.push("[prover]", ...backendLines(backend), "", "[handoff]", ...handoffLines(handoff), "");
   lines.push(
@@ -243,10 +250,10 @@ export function renderProverConfig(
     `beacon_url = ${quoted(source.beaconUrl, "source beacon endpoint")}`,
     `rpc_url = ${quoted(source.rpcUrl, "source rpc endpoint")}`,
     `bridge = ${quoted(source.contracts.bridge, "source bridge")}`,
-    ...stateLines(source.stateUrls ?? [], options.stateCacheDirectory),
+    ...stateLines(appendUnique(source.stateUrls ?? [], fallbackBeacons), options.stateCacheDirectory),
     ...branchStoreLines(options.branchStoreDirectory),
     ...headerLines(source.headerRpcUrls ?? [], "source"),
-    ...handoffSourceLines(source.handoffUrls ?? [], options.handoffArchiveUrls ?? []),
+    ...handoffSourceLines(appendUnique(source.handoffUrls ?? [], fallbackBeacons), options.handoffArchiveUrls ?? []),
     ...forkProofArchiveLines(options.forkProofArchiveUrls ?? []),
     "",
     `[routes.${route.name}.destination]`,
