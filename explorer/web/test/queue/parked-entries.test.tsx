@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { FIXTURE_PAIR, FIXTURE_TOKENS } from "@terminal/data/fixtures";
 import type { Services } from "../../src/app/services";
@@ -9,11 +10,12 @@ import type { ParkedRetryCheck, QueuePort } from "../../src/queue/queue-port";
 import { renderWithServices } from "../views/support";
 
 vi.mock("../../src/actions/TransactionDialog", () => ({
-  TransactionDialog: ({ steps, onClose }: { steps: readonly { plan: { title: string; functionSignature: string } }[]; onClose: () => void }) => (
+  TransactionDialog: ({ steps, onClose, onFinished }: { steps: readonly { plan: { title: string; functionSignature: string } }[]; onClose: () => void; onFinished: () => void }) => (
     <div role="dialog">
       <span>{steps[0]?.plan.title}</span>
       <span>{steps[0]?.plan.functionSignature}</span>
       <button type="button" onClick={onClose}>close</button>
+      <button type="button" onClick={onFinished}>finish</button>
     </div>
   ),
 }));
@@ -76,11 +78,43 @@ describe("the parked group of a token", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("This entry is no longer parked. Nothing was sent.");
   });
 
+  it("asks the owner to connect first, and checks nothing, when no wallet is connected", async () => {
+    const queue = portOf({ kind: "pays" });
+    renderWithServices(<ParkedEntries pair={FIXTURE_PAIR} chainId={CHAIN} token={ZUSDC.address} symbol="zUSDC" decimals={6} listing={listingOf()} />, { queue } as Partial<Services>, undefined, { connected: false });
+    await userEvent.click(await screen.findByTestId("parked-retry"));
+    expect(queue.checkParkedRetry).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("refreshes the queue when the review of the retry is finished", async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    render(portOf({ kind: "pays" }), listingOf());
+    await userEvent.click(await screen.findByTestId("parked-retry"));
+    await userEvent.click(await screen.findByRole("button", { name: "finish" }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["queue"] });
+    invalidate.mockRestore();
+  });
+
+  it("closes the review of the retry when the owner closes it", async () => {
+    render(portOf({ kind: "pays" }), listingOf());
+    await userEvent.click(await screen.findByTestId("parked-retry"));
+    await userEvent.click(await screen.findByRole("button", { name: "close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("opens the review of the retry when it would pay", async () => {
     render(portOf({ kind: "pays" }), listingOf());
     await userEvent.click(await screen.findByTestId("parked-retry"));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Try again for a parked zUSDC payout on");
     expect(dialog).toHaveTextContent("releaseParked(address,uint256)");
+  });
+
+  it("names the first chain of the pair in the review when the parked entry is on it", async () => {
+    const queue = portOf({ kind: "pays" });
+    renderWithServices(<ParkedEntries pair={FIXTURE_PAIR} chainId={FIXTURE_PAIR.first.chainId} token={ZUSDC.address} symbol="zUSDC" decimals={6} listing={listingOf()} />, { queue } as Partial<Services>);
+    await userEvent.click(await screen.findByTestId("parked-retry"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(`Try again for a parked zUSDC payout on ${FIXTURE_PAIR.first.name}`);
+    expect(queue.checkParkedRetry).toHaveBeenCalledWith(FIXTURE_PAIR.first.chainId, ZUSDC.address, 7n);
   });
 });

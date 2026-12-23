@@ -6,6 +6,7 @@ import type { PairConfig } from "@terminal/model/types";
 import { samplePrices, type PriceMap, type PriceState } from "@zkb/react";
 import { Shell } from "../../src/app/Shell";
 import { buildTestServices } from "../render";
+import type { QueueReading } from "../../src/queue/queue-port";
 import { connectedWallet, disconnectedWallet, renderWithWallet } from "../app/support";
 import { BridgeScreen } from "../../src/bridge/BridgeScreen";
 import type { Services } from "../../src/app/services";
@@ -476,6 +477,24 @@ const nativeOnly = (): void => {
   answer.data = new Map([...samplePrices(FIXTURE_TOKENS, PAIR)].filter(([key]) => key !== tokenKey));
   answer.states = new EveryKey({ kind: "known" });
 };
+
+describe("the Arrives now choice of a capped token", () => {
+  it("fills the amount with what arrives now, when the balance is above it", async () => {
+    // A capped copy with 100 USDC allowed in this window and 10% of 1,000 USDC a day after the first relay.
+    const reading: QueueReading = { chainId: FIXTURE_PAIR.second.chainId, token: "0x0000000000000000000000000000000000000001", length: 0n, head: 0n, total: 0n, allowanceNow: 100_000_000n, base: 1_000_000_000n, isCopy: true, shareBps: 1_000n, floorBps: 1_000n, firstRelayAt: 1n, windowSeconds: 86_400n };
+    const services = buildTestServices();
+    await settle(`${USDC_QUERY}&bridge.amount=500`, true, { ...services, queue: { ...services.queue, reading: async () => reading } });
+    await userEvent.click(await screen.findByTestId("arrives-now"));
+    await waitFor(() => expect(hash()).toMatch(/bridge\.amount=100(&|$)/));
+  });
+
+  it("states in the review how much waits in line when the amount is above what arrives now", async () => {
+    const reading: QueueReading = { chainId: FIXTURE_PAIR.second.chainId, token: "0x0000000000000000000000000000000000000001", length: 0n, head: 0n, total: 0n, allowanceNow: 100_000_000n, base: 1_000_000_000n, isCopy: true, shareBps: 1_000n, floorBps: 1_000n, firstRelayAt: 1n, windowSeconds: 86_400n };
+    const services = buildTestServices();
+    const sheet = await openReview(`${USDC_QUERY}&bridge.amount=500&tip.mode=none`, { ...services, queue: { ...services.queue, reading: async () => reading } });
+    expect(within(sheet).getByText("Queue").nextElementSibling).toHaveTextContent(/^400 USDC waits in line on .+\. .*A runner pays the queue each window, and anyone can trigger the payout\.$/);
+  });
+});
 
 describe("without a price for the token", () => {
   it("blocks a share above the hard cap and names the fee and the cap in the token alone", async () => {

@@ -41,6 +41,10 @@ describe("the sample page", () => {
   it("reads nothing", async () => {
     expect(await fixtureQueuePort.reading(1, token)).toBeNull();
     expect(await fixtureQueuePort.entry(1, token, 0n)).toBeNull();
+    expect(await fixtureQueuePort.parkedTotal(1, token)).toBe(0n);
+    expect(await fixtureQueuePort.parkedEntry(1, token, 0n)).toBeNull();
+    expect(await fixtureQueuePort.parked(1, token)).toBeNull();
+    expect(await fixtureQueuePort.checkParkedRetry(1, token, 0n)).toEqual({ kind: "unreadable" });
   });
 });
 
@@ -97,5 +101,9 @@ describe("the place of an entry", () => {
 
   it("answers null when the chain cannot be read", async () => {
     expect(await portOf({ fail: "queuedReleaseAt" }).port.entry(chainId, token, 4n)).toBeNull();
+  });
+
+  it("answers null for the parked listing when the chain cannot be read", async () => {
+    expect(await portOf({ fail: "queueHead" }).port.parked(chainId, token)).toBeNull();
   });
 });

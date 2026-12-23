@@ -54,6 +54,11 @@ describe("the line under the amount", () => {
     expect(lineFor(usdc(250), reading())).toBe("Arrives now: up to 100 USDC, if nobody else sends first. The rest, 150 USDC, waits in line. It arrives in at least 2 days. It can take longer when many tokens arrived in the last 7 days.");
   });
 
+  it("gives no time when the wait is longer than the planner looks ahead (3,650 windows)", () => {
+    // 100 USDC a day pays 400,000 USDC in 4,000 days: past the planner's 3,650-window horizon.
+    expect(lineFor(usdc(400_000), reading())).toBe("Arrives now: up to 100 USDC, if nobody else sends first. The rest, 399,900 USDC, waits in line. No time can be given: the bound allows nothing in the windows that come.");
+  });
+
   it("says the whole amount waits behind what is already in line", () => {
     expect(lineFor(usdc(50), reading({ total: usdc(80), length: 2n }))).toBe("The whole 50 USDC waits behind 80 USDC already in line on Test chain. It arrives in at least 1 day. It can take longer when many tokens arrived in the last 7 days.");
   });
