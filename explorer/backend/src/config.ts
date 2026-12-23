@@ -243,7 +243,8 @@ export const backendConfigSchema = z
         /** A RUNNING or UNHEALTHY worker that stays busy at every check for longer than this trips its tier. */
         stuckMinutes: positiveInteger.default(15),
         /** An INITIALIZING worker that stays at every check for longer than this trips its tier. A normal start takes 1 to 3 minutes. */
-        stuckStartingMinutes: positiveInteger.default(5),
+        // 12, not 5: a normal 32 GB start took up to 589 s (2026-12-22); 5 held both tiers and stopped every proof.
+        stuckStartingMinutes: positiveInteger.default(12),
         spendCheckSeconds: positiveInteger.default(3600),
         /**
          * The most that one tier may bill in a completed hour, in USD. Absent: derived from the pair's `minIntervalSeconds`,

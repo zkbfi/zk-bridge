@@ -464,7 +464,7 @@ Settings, all optional (`watch` in the configuration file):
 | `gpuGuard.enabled` | true | The GPU spend guard (see "GPU spend guard"). It runs when a RunPod endpoint with a key is configured. |
 | `gpuGuard.checkSeconds` | 300 | How often the guard reads the workers of each tier (`GET /v2/serverless/{id}/workers`, one request per tier). |
 | `gpuGuard.stuckMinutes` | 15 | A worker that is `RUNNING` or `UNHEALTHY` at every check for longer than this trips its tier. `UNHEALTHY` keeps this limit, since RunPod may still be recovering such a worker. The real cap is this limit plus up to one `checkSeconds` (2026-12-16 note). |
-| `gpuGuard.stuckStartingMinutes` | 5 | A worker that is `INITIALIZING` at every check for longer than this trips its tier. A normal start takes 1 to 3 minutes. The real cap is this limit plus up to one `checkSeconds` (2026-12-16 note). The evidence names the state and the limit, for example `worker w1 initializing for 6 minutes (limit 5 minutes)`. |
+| `gpuGuard.stuckStartingMinutes` | 12 | A worker that is `INITIALIZING` at every check for longer than this trips its tier. A normal start is longer than it looks (measured 2026-12-22 over proofs since 2026-12-01: gpu-24gb median 32 s, 90th percentile 103 s, longest 430 s; gpu-32gb median 198 s, 90th percentile 264 s, longest 589 s). The default was 5 until 2026-12-22: it tripped normal 32 GB starts three times in 24 hours, held both tiers, and stopped every proof for about 20 hours. The real cap is this limit plus up to one `checkSeconds` (2026-12-16 note). The evidence names the state and the limit, for example `worker w1 initializing for 13 minutes (limit 12 minutes)`. |
 | `gpuGuard.spendCheckSeconds` | 3600 | How often the guard reads the bill of the last 3 hours of each tier (`GET /v2/billing/serverless?serverlessId=...&bucketSize=hour`). |
 | `gpuGuard.maxUsdPerHour` | derived | A completed hour billed above this trips its tier. Each hour is judged once. Left out, it is `max(0.5, 2 x ceil(3600 / minIntervalSeconds) x proofCostUsd x headroom)` of the pair in `pair` (its `watch.pairs.<pair>` interval, else the `watch` one; 0 counts as 60 s; no interval anywhere derives nothing and keeps 0.5): 0.5 at 3600 s, 2.40 at 600 s. The 2 is the two directions on one tier. A value in the file wins; if it is below the derived figure the backend logs `gpu_limits_below_interval` once at start-up and runs with it. The limits in force, each derived or set, are logged as `gpu_limits`. |
 | `gpuGuard.proofCostUsd` | 0.10 | What one proof costs, for the derived limits (about 0.06 measured on 2026-11-18, cold start included). |
@@ -763,9 +763,9 @@ to two workers stuck "running" or "initializing" for hours): "yeah, do it. do th
      Its `Endpoint` type has no `workers` field, and its `pods` list shows an `EXITED` pod with no runtime for an endpoint
      whose REST worker was `IDLE` in the same probe. So the worker reads stay on REST, and the stop and restore writes
      (PATCH of workers) stay on REST too.
-2. *A starting worker has its own, shorter limit.* `gpuGuard.stuckStartingMinutes` (5) applies to `INITIALIZING`. `RUNNING`
+2. *A starting worker has its own, shorter limit.* `gpuGuard.stuckStartingMinutes` (12; 5 until 2026-12-22) applies to `INITIALIZING`. `RUNNING`
    keeps `stuckMinutes` (15). `UNHEALTHY` keeps 15 as well: it is not a start, and RunPod may still recover the worker, so a
-   5-minute limit would trip a worker that is not stuck in a start. The worst case is a stop 5 to 10 minutes after a worker
+   short limit would trip a worker that is not stuck in a start. The worst case is a stop 12 to 17 minutes after a worker
    starts, when the check runs every 300 s.
 
 ### `GET /billing?days=7`

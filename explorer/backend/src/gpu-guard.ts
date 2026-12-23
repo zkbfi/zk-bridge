@@ -279,7 +279,7 @@ export function createGpuGuard(input: {
 
   /**
    * How long a busy worker in `status` may stay busy at every check, in minutes. A worker that is `INITIALIZING` has the
-   * shorter `stuckStartingMinutes`, since a normal start takes 1 to 3 minutes. `UNHEALTHY` keeps `stuckMinutes`: RunPod may
+   * shorter `stuckStartingMinutes` (default 12: a normal start took up to 589 s, 2026-12-22). `UNHEALTHY` keeps `stuckMinutes`: RunPod may
    * still be recovering it, so a short limit would trip a worker that is not stuck in a start.
    */
   function stuckLimitMinutes(status: string): number {
