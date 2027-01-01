@@ -102,6 +102,12 @@ describe("the timing graphs on Explore", () => {
     expect(within(figure).getByText("4 light-client updates. The longest took 1.5 minutes in all, counting the wait for a worker and the proving.")).toBeTruthy();
   });
 
+  it("starts the wait graph on the first day with a recorded delivery", async () => {
+    renderGraphs(servicesWith(answer({ daily: [dayOf(0, none), dayOf(1, none), dayOf(2, stat(1, 600_000, 600_000)), dayOf(3, none)] })));
+    const figure = await screen.findByTestId("wait-per-day");
+    expect(within(figure).getByRole("img").getAttribute("aria-label")).toContain("Ethereum to PulseChain: 1 of 2 days had no delivery.");
+  });
+
   it("says no delivery happened when the indexer answered and no message arrived", async () => {
     renderGraphs(servicesWith(answer({ daily: [dayOf(0, none), dayOf(1, none)] })));
     expect(await screen.findByText("No message was delivered in the last 30 days.")).toBeTruthy();

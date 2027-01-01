@@ -7,6 +7,7 @@ import {
   longestWaitOf,
   pathWithGaps,
   updateBarsOf,
+  recordedDaysOf,
   waitDaysOf,
   waitScaleOf,
   waitSummaryOf,
@@ -30,6 +31,17 @@ const dayOf = (index: number, firstToSecond: ReturnType<typeof stat>, secondToFi
 });
 /** Four days: a normal day, a day with no delivery, a stall of three deliveries up to nine days, and another empty day. */
 const STALL: DailyBenchmarks = [dayOf(0, stat(1, HOUR, HOUR)), dayOf(1, none), dayOf(2, stat(3, 9 * DAY, 9 * DAY)), dayOf(3, none)];
+
+describe("recordedDaysOf", () => {
+  it("drops the days before the first recorded delivery in either direction, and keeps later empty days", () => {
+    const daily: DailyBenchmarks = [dayOf(0, none), dayOf(1, none), dayOf(2, none, stat(2, HOUR, HOUR)), dayOf(3, none), dayOf(4, stat(1, HOUR, HOUR))];
+    expect(recordedDaysOf(daily).map((point) => point.day)).toEqual([DAY_ONE + 2 * DAY, DAY_ONE + 3 * DAY, DAY_ONE + 4 * DAY]);
+  });
+
+  it("gives no day when no delivery is recorded at all", () => {
+    expect(recordedDaysOf([dayOf(0, none), dayOf(1, none)])).toEqual([]);
+  });
+});
 
 const proof = (jobId: string, overrides: Partial<RecentProof> = {}): RecentProof => ({
   jobId,

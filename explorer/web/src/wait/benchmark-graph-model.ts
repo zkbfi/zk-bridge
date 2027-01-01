@@ -94,6 +94,19 @@ export const waitDaysOf = (daily: DailyBenchmarks, direction: ProofDirection): r
     return { day: point.day, median: stat.medianMs, p90: stat.p90Ms };
   });
 
+/**
+ * The daily series from the first day with a recorded delivery in either direction. Days before it fall before the
+ * backend began to record deliveries, so drawing them as gaps would claim that nothing was delivered.
+ *
+ * @param daily The daily series, oldest first.
+ */
+const RECORDED_DIRECTIONS: readonly ProofDirection[] = ["first-to-second", "second-to-first"];
+
+export const recordedDaysOf = (daily: DailyBenchmarks): DailyBenchmarks => {
+  const first = daily.findIndex((point) => RECORDED_DIRECTIONS.some((direction) => point.byDirection[direction].sentToDelivered.count > 0));
+  return first === -1 ? [] : daily.slice(first);
+};
+
 /** The longest wait of some readings, in milliseconds, or null when no day has one. */
 export const longestWaitOf = (readings: readonly DayReading[]): number | null => {
   const values = readings.flatMap((reading) => [reading.median, reading.p90]).filter((value): value is number => value !== null);

@@ -13,6 +13,7 @@ import {
   longestWaitOf,
   pathWithGaps,
   updateBarsOf,
+  recordedDaysOf,
   waitDaysOf,
   waitScaleOf,
   waitSummaryOf,
@@ -169,7 +170,7 @@ const WaitPerDayGraph = ({ daily, indexer, pair }: WaitPerDayProps) => {
             </Text>
           ))}
           <br />
-          Solid line: the median day. Dashed line: the slow end, the 90th percentile, where one transfer in ten was slower. Waits under a minute sit on the bottom line. A gap means no message was delivered that day.
+          Solid line: the median day. Dashed line: the slow end, the 90th percentile, where one transfer in ten was slower. Waits under a minute sit on the bottom line. A gap means no message was delivered that day. The graph starts on the first day with a recorded delivery.
         </>
       }
       summary={summaries.join(" ")}
@@ -298,9 +299,11 @@ export const WaitGraphs = ({ pair }: WaitGraphsProps) => {
   if (answer === null || daily === undefined) {
     return <StatusLine>The timing graphs need the backend. They are not shown because it did not answer, or none is set for this network.</StatusLine>;
   }
+  // With no recorded delivery at all, the graph's own empty messages say why (none delivered, or the indexer did not answer).
+  const recorded = recordedDaysOf(daily);
   return (
     <>
-      <WaitPerDayGraph daily={daily} indexer={answer.indexer} pair={pair} />
+      <WaitPerDayGraph daily={recorded.length === 0 ? daily : recorded} indexer={answer.indexer} pair={pair} />
       <RecentUpdatesGraph recent={answer.recent} pair={pair} />
     </>
   );
