@@ -2,6 +2,7 @@ import type { FeedItem, PairConfig } from "@terminal/model/types";
 import { chainsFor } from "../bridge/bridge-model";
 import { basisText, clockText, durationText, rangeText, remainingOf, type FeeReading, type Timeline } from "./wait-model";
 import { useTimeline } from "./use-wait";
+import { WaitGraphs } from "./WaitGraphs";
 import "./wait.css";
 
 type Direction = FeedItem["direction"];
@@ -119,5 +120,6 @@ export const ExploreWaits = ({ pair }: { readonly pair: PairConfig }) => (
     <h2 className="zb-m-head" style={{ padding: "14px 0 4px" }}>How long a transfer takes</h2>
     <DirectionWait direction="first-to-second" pair={pair} />
     <DirectionWait direction="second-to-first" pair={pair} />
+    <WaitGraphs pair={pair} />
   </div>
 );

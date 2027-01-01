@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useServices } from "../app/services";
+import type { PairConfig } from "@terminal/model/types";
 import { chainsFor } from "../bridge/bridge-model";
 import { backendClientOf } from "../views/proof-panel-model";
 import { buildTimeline, provingOf, ruleOf, timingFor, type FeeReading, type Timeline, type WaitInputs } from "./wait-model";
@@ -53,4 +54,24 @@ export const useTimeline = (direction: Direction, fee: FeeReading): Timeline => 
   const key = fee.kind === "known" ? `${fee.feeUsd}/${fee.costUsd}` : fee.kind;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => buildTimeline(inputs, fee), [inputs, key]);
+};
+
+/**
+ * The timing graphs' data: the backend's last 30 days, one point per UTC day, and its 20 newest light-client updates.
+ * Null when no backend is set. Read once per five minutes, like the wait inputs.
+ *
+ * @param pair The pair, which the backend answers for.
+ */
+export const useDailyBenchmarks = (pair: PairConfig) => {
+  const { endpoints, transport } = useServices();
+  return useQuery({
+    queryKey: ["wait", "benchmarks-daily", pair.id],
+    queryFn: async () => {
+      const client = backendClientOf(endpoints(), transport);
+      return client === null ? null : client.benchmarks("30d", { bucket: "day" });
+    },
+    staleTime: WAIT_REFRESH_MILLISECONDS,
+    refetchInterval: WAIT_REFRESH_MILLISECONDS,
+    retry: false,
+  });
 };

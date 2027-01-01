@@ -5,7 +5,7 @@ import type { DeliverySelection } from "../tx/delivery-selection";
 import { CHART_FRAME, buildChartModel, graphReadinessOf, formatNumber, type ChartModel } from "./tip-cost-chart-model";
 
 /** The colors of the graphs. Both sets were checked with the palette validator against their own surface. */
-const PALETTE_CSS = {
+export const PALETTE_CSS = {
   "--viz-surface": "#fcfcfb",
   "--viz-ink": "#0b0b0b",
   "--viz-ink-secondary": "#52514e",
