@@ -17,6 +17,21 @@ export type BenchmarkStep = (typeof BENCHMARK_STEPS)[number];
 /** The shortest and longest window, in seconds, and the default. */
 export const WINDOW_LIMITS = { minimum: 3_600, maximum: 30 * 86_400, fallback: "24h" } as const;
 
+/** One day, in milliseconds. */
+export const DAY_MILLISECONDS = 86_400_000;
+
+/** The steps of a daily series: the ones that tell the wait story, from the message sent to its delivery. */
+export const DAILY_STEPS = ["sentToDelivered", "total", "workerWait", "workerProve"] as const;
+
+/** One step of a daily series. */
+export type DailyStep = (typeof DAILY_STEPS)[number];
+
+/**
+ * One UTC day of a daily series. `day` is where the day starts, in ms since 1970. A day with no samples holds a stat with
+ * null quantiles, so a day without a transfer reads as a gap and never as zero.
+ */
+export type DailyPoint = { readonly day: number; readonly byDirection: Readonly<Record<ProofDirection, Readonly<Record<DailyStep, Stat>>>> };
+
 /** Parses `30m`, `24h` or `7d` into seconds, or null when it is not one or lies outside the limits. */
 export function parseWindow(text: string): number | null {
   const match = /^(\d{1,5})([mhd])$/.exec(text);
@@ -56,6 +71,8 @@ export type Benchmarks = {
   readonly recent: readonly RecentProof[];
   /** Whether the chain indexer answered: without it the on-chain and delivery steps are empty. */
   readonly indexer: "ok" | "unavailable";
+  /** With `bucket=day` only: one point per UTC day of the window, oldest first. */
+  readonly daily?: readonly DailyPoint[];
 };
 
 /** How many proofs `recent` lists. */
@@ -71,6 +88,8 @@ export type BenchmarkInput = {
   readonly jobOf: (jobId: string) => Job | null;
   /** Per direction: the head updates of its destination chain, and its delivered messages. Null when the indexer failed. */
   readonly indexer: Readonly<Record<ProofDirection, { readonly headUpdates: readonly HeadUpdate[]; readonly delivered: readonly IndexedMessage[] }>> | null;
+  /** `"day"` adds the daily series. */
+  readonly bucket?: "day";
 };
 
 const difference = (later: number | null | undefined, earlier: number | null | undefined): number | null =>
@@ -89,6 +108,50 @@ function onChainAt(updates: readonly HeadUpdate[], newSlot: number | null): numb
   let first: HeadUpdate | null = null;
   for (const update of updates) if (update.slot === newSlot && (first === null || update.timestamp < first.timestamp)) first = update;
   return first === null ? null : first.timestamp * 1000;
+}
+
+/** The delivered messages of a direction (or of every direction) that were delivered from `from` on. */
+function deliveredOf(input: BenchmarkInput, direction: ProofDirection | null, from: number): readonly IndexedMessage[] {
+  if (input.indexer === null) return [];
+  const indexer = input.indexer;
+  return (direction === null ? PROOF_DIRECTIONS : [direction]).flatMap((one) => indexer[one].delivered.filter((message) => message.delivered !== null && message.delivered.timestamp * 1000 >= from));
+}
+
+/** One measured value of a daily step: when it happened, in ms since 1970, and its duration in ms, null when not measured. */
+type DailySample = { readonly at: number; readonly ms: number | null };
+
+/** The start of the UTC day that holds `at` (ms since 1970). */
+const dayStartOf = (at: number): number => Math.floor(at / DAY_MILLISECONDS) * DAY_MILLISECONDS;
+
+/** The samples of each daily step of one direction. A step is dated by the moment that ends it: the delivery or the proof. */
+function dailySamplesOf(input: BenchmarkInput, direction: ProofDirection, from: number): Record<DailyStep, readonly DailySample[]> {
+  const proved = input.timings.filter((timing) => timing.direction === direction && timing.provedAt !== null);
+  const provedSamples = (duration: (timing: JobTiming) => number | null): DailySample[] => proved.map((timing) => ({ at: timing.provedAt as number, ms: duration(timing) }));
+  const sentToDelivered = deliveredOf(input, direction, from).map((message) => {
+    const deliveredAt = (message.delivered as { timestamp: number }).timestamp * 1000;
+    return { at: deliveredAt, ms: difference(deliveredAt, message.sent === null ? null : message.sent.timestamp * 1000) };
+  });
+  return {
+    sentToDelivered,
+    total: provedSamples((timing) => timing.totalMs),
+    workerWait: provedSamples((timing) => timing.waitWorkerMs),
+    workerProve: provedSamples((timing) => timing.workerProveMs),
+  };
+}
+
+/** The daily series of a window: every UTC day from the day of `from` to the day of `now`, with gaps where nothing was measured. */
+function buildDaily(input: BenchmarkInput, from: number): readonly DailyPoint[] {
+  const samples = Object.fromEntries(PROOF_DIRECTIONS.map((direction) => [direction, dailySamplesOf(input, direction, from)])) as Record<ProofDirection, Record<DailyStep, readonly DailySample[]>>;
+  const days = Array.from({ length: (dayStartOf(input.now) - dayStartOf(from)) / DAY_MILLISECONDS + 1 }, (_, index) => dayStartOf(from) + index * DAY_MILLISECONDS);
+  return days.map((day) => ({
+    day,
+    byDirection: Object.fromEntries(
+      PROOF_DIRECTIONS.map((direction) => [
+        direction,
+        Object.fromEntries(DAILY_STEPS.map((step) => [step, statOf(samples[direction][step].filter((sample) => dayStartOf(sample.at) === day).map((sample) => sample.ms))])),
+      ]),
+    ) as Record<ProofDirection, Record<DailyStep, Stat>>,
+  }));
 }
 
 /** Builds the benchmarks of a window. */
@@ -119,10 +182,7 @@ export function buildBenchmarks(input: BenchmarkInput): Benchmarks {
   const stepsOf = (direction: ProofDirection | null): Record<BenchmarkStep, Stat> => {
     const timings = input.timings.filter((timing) => direction === null || timing.direction === direction);
     const proofs = recent.filter((proof) => direction === null || proof.direction === direction);
-    const delivered =
-      input.indexer === null
-        ? []
-        : (direction === null ? PROOF_DIRECTIONS : [direction]).flatMap((one) => (input.indexer as NonNullable<BenchmarkInput["indexer"]>)[one].delivered.filter((message) => message.delivered !== null && message.delivered.timestamp * 1000 >= from));
+    const delivered = deliveredOf(input, direction, from);
     return {
       workerWait: statOf(timings.map((timing) => timing.waitWorkerMs)),
       remote: statOf(timings.map((timing) => timing.remoteMs)),
@@ -145,5 +205,6 @@ export function buildBenchmarks(input: BenchmarkInput): Benchmarks {
     byDirection: Object.fromEntries(PROOF_DIRECTIONS.map((direction) => [direction, stepsOf(direction)])) as Record<ProofDirection, Record<BenchmarkStep, Stat>>,
     recent: recent.slice(0, RECENT_LIMIT),
     indexer: input.indexer === null ? "unavailable" : "ok",
+    ...(input.bucket === "day" ? { daily: buildDaily(input, from) } : {}),
   };
 }

@@ -225,6 +225,17 @@ describe("GET /benchmarks (2026-11-01)", () => {
     expect(run.log.lines.some((line) => line.includes("benchmarks_indexer_unreadable"))).toBe(true);
     expect((await setup({ indexer: null }).get("/benchmarks")).body).toMatchObject({ indexer: "unavailable" });
   });
+
+  it("answers a daily series only with bucket=day over a window of a day or more, and refuses any other bucket", async () => {
+    const run = setup();
+    expect(await run.get("/benchmarks?window=7d&bucket=hour")).toMatchObject({ status: 400 });
+    expect(await run.get("/benchmarks?window=12h&bucket=day")).toMatchObject({ status: 400 });
+    expect((await run.get("/benchmarks?window=7d")).body).not.toHaveProperty("daily");
+    const daily = await run.get("/benchmarks?window=7d&bucket=day");
+    expect(daily.status).toBe(200);
+    expect((daily.body as { daily: unknown[] }).daily).toHaveLength(8);
+    expect((daily.body as { daily: Array<{ byDirection: object }> }).daily[0]?.byDirection).toHaveProperty("first-to-second.sentToDelivered");
+  });
 });
 
 describe("the idle timeout on /billing (2026-11-08)", () => {

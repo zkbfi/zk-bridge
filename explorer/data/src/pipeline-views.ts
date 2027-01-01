@@ -131,6 +131,9 @@ export type BenchmarkStep = (typeof BENCHMARK_STEPS)[number];
 const statSchema = z.object({ count: z.number(), medianMs: z.number().nullable(), p90Ms: z.number().nullable() }).passthrough();
 const stepsSchema = z.object(Object.fromEntries(BENCHMARK_STEPS.map((step) => [step, statSchema])) as Record<BenchmarkStep, typeof statSchema>).passthrough();
 
+/** The steps of one day of the daily series, per direction. */
+const dailyStepsSchema = z.object({ sentToDelivered: statSchema, total: statSchema, workerWait: statSchema, workerProve: statSchema }).passthrough();
+
 /** The answer of `GET /benchmarks`. */
 export const benchmarksSchema = z
   .object({
@@ -162,6 +165,15 @@ export const benchmarksSchema = z
         .passthrough(),
     ),
     indexer: z.enum(["ok", "unavailable"]),
+    /** With `bucket=day` only: one point per UTC day, oldest first. A day without samples holds null quantiles. */
+    daily: z
+      .array(
+        z.object({
+          day: z.number(),
+          byDirection: z.object({ "first-to-second": dailyStepsSchema, "second-to-first": dailyStepsSchema }).passthrough(),
+        }),
+      )
+      .optional(),
   })
   .passthrough();
 

@@ -191,9 +191,13 @@ export function createBackendClient(input: { baseUrl: string; fetchJson: JsonFet
       if (response.status !== 200) refuseStatus(response, "a pipeline");
       return parseAnswer(directionPipelineSchema, response, "a pipeline");
     },
-    /** The median, p90 and count of each step over a window such as `24h`, `90m` or `7d` (1h to 30d). */
-    async benchmarks(window = "24h"): Promise<Benchmarks> {
-      const response = await get(`/benchmarks?window=${encodeURIComponent(window)}`);
+    /**
+     * The median, p90 and count of each step over a window such as `24h`, `90m` or `7d` (1h to 30d). With `bucket: "day"`
+     * (windows of 1d or more) the answer also holds one point per UTC day.
+     */
+    async benchmarks(window = "24h", options: { readonly bucket?: "day" } = {}): Promise<Benchmarks> {
+      const bucket = options.bucket === undefined ? "" : `&bucket=${options.bucket}`;
+      const response = await get(`/benchmarks?window=${encodeURIComponent(window)}${bucket}`);
       if (response.status !== 200) refuseStatus(response, "benchmarks");
       return parseAnswer(benchmarksSchema, response, "benchmarks");
     },

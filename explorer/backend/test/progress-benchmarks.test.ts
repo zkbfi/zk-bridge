@@ -154,3 +154,43 @@ describe("the benchmarks of a window (2026-11-01)", () => {
     expect(benchmarks.recent[0]?.onChainAt).toBeNull();
   });
 });
+
+describe("the daily series of the benchmarks (2026-12-31)", () => {
+  const DAY = 86_400_000;
+  const day = (index: number) => 100 * DAY - (3 - index) * DAY;
+  const sec = (ms: number) => ms / 1000;
+  const windowOf = (bucket?: "day") => ({
+    window: "3d",
+    windowSeconds: 3 * 86_400,
+    now: NOW,
+    timings: [timing("late", { provedAt: NOW - 3_600_000, totalMs: 100_000, waitWorkerMs: 60_000, workerProveMs: 35_000 }), timing("slow", { provedAt: NOW - 7_200_000, totalMs: 300_000, waitWorkerMs: 60_000, workerProveMs: 35_000 })],
+    jobOf: (id: string) => job(id, "200"),
+    indexer: {
+      "first-to-second": { headUpdates: [], delivered: [delivered(sec(day(0)), null, sec(day(0) + 3_600_000))] },
+      // A delivery whose send the indexer does not know is not a sample: its wait cannot be measured.
+      "second-to-first": { headUpdates: [], delivered: [{ ...delivered(sec(day(0)), null, sec(day(0) + 3_600_000)), sent: null }] },
+    },
+    bucket,
+  });
+
+  it("gives one point per UTC day with the stat of that day's samples, and a day with no samples as null, not zero", () => {
+    const benchmarks = buildBenchmarks(windowOf("day"));
+    expect(benchmarks.daily?.map((point) => point.day)).toEqual([day(0), day(1), day(2), day(3)]);
+    const [first, second, third] = benchmarks.daily ?? [];
+    // Day 0: one delivery that took one hour, sent at the start of the day.
+    expect(first?.byDirection["first-to-second"].sentToDelivered).toEqual({ count: 1, medianMs: 3_600_000, p90Ms: 3_600_000 });
+    // Day 1 had no transfer and no proof: a gap, so a stall cannot read as a fast day.
+    expect(second?.byDirection["first-to-second"].sentToDelivered).toEqual({ count: 0, medianMs: null, p90Ms: null });
+    expect(second?.byDirection["first-to-second"].total).toEqual({ count: 0, medianMs: null, p90Ms: null });
+    // Day 2: two proofs, dated by when they were proved; the 90th percentile is the slower one.
+    expect(third?.byDirection["first-to-second"].total).toEqual({ count: 2, medianMs: 100_000, p90Ms: 300_000 });
+    expect(third?.byDirection["first-to-second"].workerWait).toEqual({ count: 2, medianMs: 60_000, p90Ms: 60_000 });
+    expect(third?.byDirection["first-to-second"].workerProve).toEqual({ count: 2, medianMs: 35_000, p90Ms: 35_000 });
+    expect(third?.byDirection["second-to-first"].total.count).toBe(0);
+    expect(first?.byDirection["second-to-first"].sentToDelivered).toEqual({ count: 0, medianMs: null, p90Ms: null });
+  });
+
+  it("leaves the daily series out unless asked for it", () => {
+    expect(buildBenchmarks(windowOf()).daily).toBeUndefined();
+  });
+});

@@ -52,11 +52,15 @@ describe("the pipeline reads (2026-11-01)", () => {
       "/directions/first-to-second/pipeline": { status: 200, body: ANSWERS.pipeline },
       "/benchmarks?window=24h": { status: 200, body: ANSWERS.benchmarks },
       "/benchmarks?window=7d": { status: 200, body: { ...ANSWERS.benchmarks, window: "7d" } },
+      "/benchmarks?window=7d&bucket=day": { status: 200, body: { ...ANSWERS.benchmarks, window: "7d", daily: [{ day: 1, byDirection: { "first-to-second": { sentToDelivered: { count: 0, medianMs: null, p90Ms: null }, total: { count: 0, medianMs: null, p90Ms: null }, workerWait: { count: 0, medianMs: null, p90Ms: null }, workerProve: { count: 0, medianMs: null, p90Ms: null } }, "second-to-first": { sentToDelivered: { count: 1, medianMs: 5, p90Ms: 5 }, total: { count: 0, medianMs: null, p90Ms: null }, workerWait: { count: 0, medianMs: null, p90Ms: null }, workerProve: { count: 0, medianMs: null, p90Ms: null } } } }] } },
     });
     expect((await client.pipeline("first-to-second")).latestJob?.jobId).toBe("new");
     expect((await client.benchmarks()).window).toBe("24h");
     expect((await client.benchmarks("7d")).window).toBe("7d");
     expect(seen.at(-1)).toBe("https://prove.example/benchmarks?window=7d");
+    const daily = (await client.benchmarks("7d", { bucket: "day" })).daily ?? [];
+    expect(daily[0]?.byDirection["first-to-second"].sentToDelivered.medianMs).toBeNull();
+    expect(daily[0]?.byDirection["second-to-first"].sentToDelivered.medianMs).toBe(5);
     await expect(clientAnswering({}).client.pipeline("second-to-first")).rejects.toThrow(/status 599/);
     await expect(clientAnswering({}).client.benchmarks()).rejects.toThrow(/status 599/);
     const bad = clientAnswering({ "/benchmarks?window=24h": { status: 200, body: { ...ANSWERS.benchmarks, indexer: "maybe" } } });

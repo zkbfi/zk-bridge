@@ -840,6 +840,13 @@ for a worker still starting, and the share of proofs that wait. Run it on the se
 
 `window` is a number and `m`, `h` or `d`, from 1h to 30d (default `24h`); anything else is a 400.
 
+`bucket=day` adds `daily`, one point per UTC day of the window, oldest first, from the day of `from` to the day of `now`
+(windows of 1d or more only; any other bucket, or a shorter window with `bucket=day`, is a 400). Each point is
+`{ "day": <ms since 1970, the start of the day>, "byDirection": { "first-to-second": { "sentToDelivered", "total", "workerWait", "workerProve" }, "second-to-first": { "…": "…" } } }`,
+each step a `{count, medianMs, p90Ms}` stat. A step is dated by the moment that ends it: `sentToDelivered` by the delivery,
+`total`, `workerWait` and `workerProve` by the proof. A day with no samples holds `count: 0` and null quantiles, so a day
+without a transfer is a gap and never zero. Without the indexer, `sentToDelivered` is empty on every day.
+
 ```json
 {
   "window": "24h", "windowSeconds": 86400, "from": 1793413600000, "to": 1793500000000, "indexer": "ok",

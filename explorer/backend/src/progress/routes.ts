@@ -14,7 +14,7 @@ import { getTiming, listTimings, provedJobsSince, recentTimings, statOf } from "
 import type { Storage } from "../storage.ts";
 import { decisionBoardOf } from "../watch/decisions.ts";
 import { createWarmupStore } from "../watch/warmup-store.ts";
-import { buildBenchmarks, parseWindow, WINDOW_LIMITS, type Benchmarks } from "./benchmarks.ts";
+import { buildBenchmarks, DAY_MILLISECONDS, parseWindow, WINDOW_LIMITS, type Benchmarks } from "./benchmarks.ts";
 import { createIndexerReads, type IndexedHead, type IndexerReads } from "./indexer.ts";
 import { buildPipeline, knownProofs, pipelineRuleOf, type Pipeline } from "./pipeline.ts";
 import { batchRuleFor } from "../watch/batch.ts";
@@ -94,7 +94,7 @@ export function registerProgressRoutes(app: Hono, context: BackendModuleContext,
   };
 
   /** The benchmarks of a window; the chain indexer's part is left empty when it cannot be read. */
-  async function benchmarks(window: string, windowSeconds: number): Promise<Benchmarks> {
+  async function benchmarks(window: string, windowSeconds: number, bucket?: "day"): Promise<Benchmarks> {
     const at = now();
     let fromIndexer: Parameters<typeof buildBenchmarks>[0]["indexer"] = null;
     if (indexer !== null) {
@@ -111,7 +111,7 @@ export function registerProgressRoutes(app: Hono, context: BackendModuleContext,
         context.logger.warn("benchmarks_indexer_unreadable", { error });
       }
     }
-    return buildBenchmarks({ window, windowSeconds, now: at, timings: listTimings(storage, at - windowSeconds * 1000), jobOf: (jobId) => getJob(storage, jobId), indexer: fromIndexer });
+    return buildBenchmarks({ window, windowSeconds, now: at, timings: listTimings(storage, at - windowSeconds * 1000), jobOf: (jobId) => getJob(storage, jobId), indexer: fromIndexer, bucket });
   }
 
   /** The batch rule of a direction, as the watcher resolves it, and whether the pair has a PulseChain mainnet side to price on. */
@@ -213,9 +213,12 @@ export function registerProgressRoutes(app: Hono, context: BackendModuleContext,
     const window = request.req.query("window") ?? WINDOW_LIMITS.fallback;
     const seconds = parseWindow(window);
     if (seconds === null) return request.json({ error: "window is a number and m, h or d, from 1h to 30d, such as 24h" }, 400);
+    const bucket = request.req.query("bucket");
+    if (bucket !== undefined && bucket !== "day") return request.json({ error: "bucket is day, or left out" }, 400);
+    if (bucket === "day" && seconds * 1000 < DAY_MILLISECONDS) return request.json({ error: "bucket=day needs a window of 1d or more, such as 7d" }, 400);
     const refused = limited(request);
     if (refused !== null) return refused;
-    return request.json(await benchmarks(window, seconds));
+    return request.json(await benchmarks(window, seconds, bucket === "day" ? "day" : undefined));
   });
 
   /**
