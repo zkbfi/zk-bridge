@@ -1,6 +1,6 @@
 import type { FeedItem, PairConfig } from "@terminal/model/types";
 import { chainsFor } from "../bridge/bridge-model";
-import { basisText, clockText, durationText, rangeText, remainingOf, type FeeReading, type Timeline } from "./wait-model";
+import { NO_FEE_READING, basisText, clockText, durationText, rangeText, remainingOf, type Timeline } from "./wait-model";
 import { useTimeline } from "./use-wait";
 import { WaitGraphs } from "./WaitGraphs";
 import "./wait.css";
@@ -56,7 +56,7 @@ export const WaitTimeline = ({ timeline, sourceName }: { readonly timeline: Time
  * @param now Unix seconds now.
  */
 const useRemaining = (row: FeedItem, now: number) => {
-  const timeline = useTimeline(row.direction, { kind: "unknown" });
+  const timeline = useTimeline(row.direction, NO_FEE_READING);
   return { timeline, left: remainingOf(timeline, row.status, now - row.sentAt) };
 };
 
@@ -92,13 +92,13 @@ export const TransferWaitLine = ({ row, now, pair }: { readonly row: FeedItem; r
 };
 
 /**
- * One direction on Explore: the total, then its steps, from what was measured over the last 7 days.
+ * One direction on Explore: the total, then its steps. The proof waits for the direction's minimum interval between
+ * light-client updates, as the bridge shows it with no fee chosen; the deliveries are measured over the last 7 days.
  *
  * @param props The direction and the pair.
  */
 export const DirectionWait = ({ direction, pair }: { readonly direction: Direction; readonly pair: PairConfig }) => {
-  const observed: FeeReading = { kind: "observed" };
-  const timeline = useTimeline(direction, observed);
+  const timeline = useTimeline(direction, NO_FEE_READING);
   const { source, destination } = chainsFor(pair, direction);
   return (
     <section className="zb-xwait" aria-label={`Wait from ${source.name} to ${destination.name}`}>

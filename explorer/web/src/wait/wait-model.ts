@@ -90,15 +90,15 @@ const everyText = (seconds: number): string => (seconds === 3600 ? "hourly" : `e
 const provedNoteOf = (start: ProofStart, batchSeconds: number | null, fee: FeeReading): string => {
   switch (start) {
     case "measured":
-      return "The wait for a proof, as measured";
+      return "The wait for a light-client update, as measured";
     case "unknown":
-      return "A proof of the finalized block is made and posted";
+      return "A light-client update of the finalized block is made and posted";
     case "at-finality":
-      return "A proof starts at finality";
+      return "A light-client update starts at finality";
     case "testnet":
-      return `Testnet: proofs run at least ${everyText(batchSeconds as number)}`;
+      return `Testnet: light-client updates run at least ${everyText(batchSeconds as number)}`;
     default:
-      return `Waits for a batch: up to ${durationText(batchSeconds as number)}${fee.kind === "known" ? "; your fee does not pay for a proof alone" : ""}`;
+      return `Waits for the next light-client update: at most one every ${durationText(batchSeconds as number)}${fee.kind === "known" ? "; your fee does not pay for one alone" : ""}`;
   }
 };
 
@@ -126,6 +126,12 @@ export const basisText = (timeline: Timeline): string => {
   if (timeline.ignored.includes("proved")) return `${head}; the proof step is based on the chain and the proof rule.`;
   return `${head}${timeline.start === "measured" ? "." : "; the proof step follows the proof rule."}`;
 };
+
+/**
+ * The fee reading when no fee is chosen: the proof waits for the direction's interval, as the bridge estimates it. Explore
+ * and the transfer cards use it too, so every page shows the same wait.
+ */
+export const NO_FEE_READING: FeeReading = { kind: "unknown" };
 
 /**
  * What is left of a transfer that is in flight (`remainingWait` of `@zkb/core`): the timeline's total less the time since

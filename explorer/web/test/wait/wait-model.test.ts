@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_SAMPLES, SANE_LIMITS, basisText, buildTimeline, clockText, durationText, feeVerdict, provingOf, rangeText, remainingOf, ruleOf, timingFor, type ProofRule, type WaitInputs } from "../../src/wait/wait-model";
+import { MIN_SAMPLES, NO_FEE_READING, SANE_LIMITS, basisText, buildTimeline, clockText, durationText, feeVerdict, provingOf, rangeText, remainingOf, ruleOf, timingFor, type ProofRule, type WaitInputs } from "../../src/wait/wait-model";
 import type { WindowTiming } from "../../src/explore/explore-source";
 
 /** Dollars as USD × 1e18. */
@@ -43,14 +43,14 @@ describe("the timeline from the chain and the rule only (2026-11-07)", () => {
       ["proved", { typical: 1800 + 120, worst: 3600 + 240 }, "rule"],
       ["delivered", { typical: 60, worst: 300 }, "chain"],
     ]);
-    expect(timeline.steps[2].note).toBe("Testnet: proofs run at least hourly");
+    expect(timeline.steps[2].note).toBe("Testnet: light-client updates run at least hourly");
     expect(timeline.total).toEqual({ typical: 12 + 966 + 1920 + 60, worst: 24 + 1152 + 3840 + 300 });
     expect(timeline).toMatchObject({ basis: "derived", samples: 0, start: "testnet", batchSeconds: 3600 });
     expect(basisText(timeline)).toBe("Based on the chain and the proof rule.");
   });
 
   it("an interval that is not an hour is named in minutes", () => {
-    expect(buildTimeline(inputs({ rule: rule({ minIntervalSeconds: 5400 }) }), unknown).steps[2].note).toBe("Testnet: proofs run at least every 90 min");
+    expect(buildTimeline(inputs({ rule: rule({ minIntervalSeconds: 5400 }) }), unknown).steps[2].note).toBe("Testnet: light-client updates run at least every 90 min");
   });
 
   it("PulseChain testnet has 10 s slots: final 815 s typical and 970 s worst after the send", () => {
@@ -61,12 +61,12 @@ describe("the timeline from the chain and the rule only (2026-11-07)", () => {
     const priced = inputs({ rule: rule({ priced: true }) });
     const pays = buildTimeline(priced, { kind: "known", feeUsd: usd(0.2), costUsd: usd(0.1) });
     expect(pays).toMatchObject({ start: "at-finality", batchSeconds: null });
-    expect(pays.steps[2]).toMatchObject({ range: { typical: 120, worst: 240 }, note: "A proof starts at finality", basis: "chain" });
+    expect(pays.steps[2]).toMatchObject({ range: { typical: 120, worst: 240 }, note: "A light-client update starts at finality", basis: "chain" });
     const short = buildTimeline(priced, { kind: "known", feeUsd: usd(0.1), costUsd: usd(0.1) });
     expect(short).toMatchObject({ start: "batch", batchSeconds: 3600 });
-    expect(short.steps[2].note).toBe("Waits for a batch: up to 60 min; your fee does not pay for a proof alone");
+    expect(short.steps[2].note).toBe("Waits for the next light-client update: at most one every 60 min; your fee does not pay for one alone");
     expect(short.steps[2].range).toEqual({ typical: 1920, worst: 3840 });
-    expect(buildTimeline(priced, unknown).steps[2].note).toBe("Waits for a batch: up to 60 min");
+    expect(buildTimeline(priced, unknown).steps[2].note).toBe("Waits for the next light-client update: at most one every 60 min");
     expect(short.total.typical).toBeGreaterThan(pays.total.typical);
   });
 
@@ -83,7 +83,7 @@ describe("the timeline from the chain and the rule only (2026-11-07)", () => {
   it("without a rule (an older backend, or none reachable) the proof step is the proving time alone", () => {
     const timeline = buildTimeline(inputs({ rule: null }), { kind: "known", feeUsd: usd(1), costUsd: usd(0.1) });
     expect(timeline).toMatchObject({ start: "unknown", batchSeconds: null });
-    expect(timeline.steps[2]).toMatchObject({ range: { typical: 120, worst: 240 }, basis: "chain", note: "A proof of the finalized block is made and posted" });
+    expect(timeline.steps[2]).toMatchObject({ range: { typical: 120, worst: 240 }, basis: "chain", note: "A light-client update of the finalized block is made and posted" });
     expect(buildTimeline(inputs({ rule: null, proving: { typical: 5, worst: 9 } }), unknown).steps[2].basis).toBe("measured");
   });
 });
@@ -112,10 +112,16 @@ describe("the timeline from the last 7 days (2026-11-07)", () => {
     expect(partial.steps[2].range).toEqual({ typical: 600, worst: 600 });
   });
 
+  it("no fee chosen: the proof waits for the interval, typical half and worst case all of it (2027-01-01)", () => {
+    const timeline = buildTimeline(inputs({ timing: timing(20), rule: rule({ minIntervalSeconds: 10_800, priced: true }), proving: { typical: 120, worst: 240 } }), NO_FEE_READING);
+    expect(timeline.steps[2]).toMatchObject({ range: { typical: 5520, worst: 11_040 }, basis: "rule", note: "Waits for the next light-client update: at most one every 3 h" });
+    expect(timeline.total.typical).toBe(timeline.steps[0].range.typical + timeline.steps[1].range.typical + 5520 + timeline.steps[3].range.typical);
+  });
+
   it("observed: the proof step is the measured wait", () => {
     const timeline = buildTimeline(inputs({ timing: timing(20) }), { kind: "observed" });
     expect(timeline).toMatchObject({ start: "measured", basis: "measured" });
-    expect(timeline.steps[2]).toMatchObject({ range: { typical: 600, worst: 3600 }, basis: "measured", note: "The wait for a proof, as measured" });
+    expect(timeline.steps[2]).toMatchObject({ range: { typical: 600, worst: 3600 }, basis: "measured", note: "The wait for a light-client update, as measured" });
     expect(basisText(timeline)).toBe("Based on 20 transfers in the last 7 days.");
   });
 });

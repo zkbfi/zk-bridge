@@ -69,7 +69,7 @@ describe("the timeline panel (2026-11-07)", () => {
     expect(screen.getByText(/^typical 49 min · up to 89 min$/)).toBeInTheDocument();
     const rows = within(container.querySelector(".zb-wait-steps") as HTMLElement).getAllByRole("listitem");
     expect(rows.map((row) => row.querySelector(".zb-wait-label")?.firstChild?.textContent)).toEqual(["Sent", "Final on Sepolia", "Proved", "Delivered"]);
-    expect(rows[2]).toHaveTextContent("Testnet: proofs run at least hourly");
+    expect(rows[2]).toHaveTextContent("Testnet: light-client updates run at least hourly");
     expect(rows[2]!.querySelector(".zb-wait-typical")).toHaveTextContent("32 min");
     expect(rows[2]!.querySelector(".zb-wait-worst")).toHaveTextContent("64 min");
     expect(screen.getByText(/Based on the chain and the proof rule\. Request a proof starts one now\./)).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("the timeline panel (2026-11-07)", () => {
 
   it("names Request a proof only when the proof may wait for a batch", () => {
     render(<WaitTimeline timeline={buildTimeline({ ...inputs, rule: { ...inputs.rule, priced: true } }, { kind: "known", feeUsd: usd(1), costUsd: usd(0.1) })} sourceName="Ethereum" />);
-    expect(screen.getByText("A proof starts at finality")).toBeInTheDocument();
+    expect(screen.getByText("A light-client update starts at finality")).toBeInTheDocument();
     expect(screen.queryByText(/Request a proof/)).toBeNull();
   });
 });
@@ -89,9 +89,11 @@ describe("the data behind the timeline (2026-11-07)", () => {
     await waitFor(() => expect(screen.getByText(/Based on 20 transfers in the last 7 days/)).toBeInTheDocument());
     expect(fetchJson).toHaveBeenCalledWith("https://prove.example/directions/first-to-second/pipeline");
     expect(fetchJson).toHaveBeenCalledWith("https://prove.example/benchmarks?window=7d");
-    // Observed: the proof step is the measured wait of 10 to 60 minutes.
-    expect(container.querySelector('[data-step="proved"] .zb-wait-typical')).toHaveTextContent("10 min");
-    expect(container.querySelector('[data-step="proved"] .zb-wait-worst')).toHaveTextContent("60 min");
+    // The proof waits for the rule's hourly interval: half of it typical (1800 s) plus the proving median (100 s), and all of it
+    // plus the proving p90 (160 s) as the worst case. The measured delivery is 30 s to 200 s.
+    expect(container.querySelector('[data-step="proved"] .zb-wait-typical')).toHaveTextContent("32 min");
+    expect(container.querySelector('[data-step="proved"] .zb-wait-worst')).toHaveTextContent("63 min");
+    expect(container.querySelector('[data-step="proved"]')).toHaveTextContent("Testnet: light-client updates run at least hourly");
     expect(screen.getByRole("region", { name: `Wait from ${FIXTURE_PAIR.first.name} to ${FIXTURE_PAIR.second.name}` })).toBeInTheDocument();
   });
 
@@ -173,6 +175,20 @@ describe("a transfer in flight (2026-11-07)", () => {
       services,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("Explore and the bridge agree on the proof interval (2027-01-01)", () => {
+  const PRODUCTION_RULE = { minIntervalSeconds: 10800, lookaheadSeconds: 768, profitMargin: 1, proofCostUsd: "0.025000", priced: true };
+
+  it("Explore's total includes the three-hour interval: half of it typical, all of it worst case", async () => {
+    const { services } = servicesWith([], { rule: PRODUCTION_RULE });
+    const { container } = renderWith(<DirectionWait direction="first-to-second" pair={FIXTURE_PAIR} />, services);
+    await waitFor(() => expect(container.querySelector('[data-step="proved"] .zb-wait-worst')).toHaveTextContent("3 h"));
+    // Typical: 10800 / 2 + 100 = 5500 s, 92 min. Worst: 10800 + 160 = 10960 s, 3 h 3 min.
+    expect(container.querySelector('[data-step="proved"] .zb-wait-typical')).toHaveTextContent("92 min");
+    expect(container.querySelector('[data-step="proved"] .zb-wait-worst')).toHaveTextContent("3 h 3 min");
+    expect(container.querySelector('[data-step="proved"]')).toHaveTextContent("Waits for the next light-client update: at most one every 3 h");
   });
 });
 
