@@ -401,6 +401,21 @@ describe("startWatch, one GPU session for both directions (2026-11-19)", () => {
     return { backend, context, service, finality, start, named: (name: string) => events().filter((event) => event.event === name) };
   }
 
+  it("starts no companion when the triggering direction's last finished job failed", async () => {
+    const run = setup();
+    insertJob(run.context.storage, { id: "broken", direction: "first-to-second", now: Date.now() - 3 * 3_600_000 });
+    run.context.storage.database.prepare("UPDATE jobs SET status = 'failed', error = 'exit 1' WHERE id = 'broken'").run();
+    const stop = await run.start();
+    await flush();
+    await run.finality();
+    expect(run.named("job_started")).toMatchObject([{ direction: "first-to-second", why: "waiting-message" }]);
+    expect(run.named("proof_companion")).toEqual([]);
+    expect(run.named("proof_companion_skipped")).toMatchObject([{ direction: "second-to-first", triggeredBy: "first-to-second", reason: "trigger-failing" }]);
+    await stop();
+    run.backend.prover.settleAll({ kind: "up-to-date" });
+    await run.service.settled();
+  });
+
   it("starts the other direction's proof as a companion right after the first one", async () => {
     const run = setup();
     const stop = await run.start();

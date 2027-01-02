@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { openStorage } from "../src/storage.ts";
-import { findActiveJob, findLatestJob, getJob, getRequest, insertJob, insertRequest, pruneRequests, recentCallersOfAll, recentRequestsOfCaller, updateJob } from "../src/requests/jobs.ts";
+import { findActiveJob, findLatestJob, getJob, latestFinishedJobFailed, getRequest, insertJob, insertRequest, pruneRequests, recentCallersOfAll, recentRequestsOfCaller, updateJob } from "../src/requests/jobs.ts";
 
 const tables = (storage: ReturnType<typeof openStorage>) =>
   (storage.database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{ name: string }>).map((row) => row.name);
@@ -66,6 +66,18 @@ describe("storage", () => {
     updateJob(storage, "a", { status: "failed", error: "x" }, 3, ["queued"]);
     insertJob(storage, { id: "d", direction: "first-to-second", now: 4 });
     expect(findLatestJob(storage, "first-to-second")?.id).toBe("d");
+  });
+
+  it("says whether the newest finished job of a direction failed, skipping queued and proving jobs", () => {
+    const storage = openStorage(":memory:");
+    expect(latestFinishedJobFailed(storage, "first-to-second")).toBe(false);
+    insertJob(storage, { id: "a", direction: "first-to-second", now: 1 });
+    updateJob(storage, "a", { status: "failed", error: "x" }, 2, ["queued"]);
+    insertJob(storage, { id: "b", direction: "first-to-second", now: 3 });
+    expect(latestFinishedJobFailed(storage, "first-to-second")).toBe(true);
+    expect(latestFinishedJobFailed(storage, "second-to-first")).toBe(false);
+    updateJob(storage, "b", { status: "on-chain" }, 4, ["queued"]);
+    expect(latestFinishedJobFailed(storage, "first-to-second")).toBe(false);
   });
 
   it("finds a job by identifier, or null", () => {

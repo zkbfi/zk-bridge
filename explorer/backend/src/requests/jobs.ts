@@ -91,6 +91,17 @@ export function findLatestJob(storage: Storage, direction: ProofDirection): Job 
 }
 
 /**
+ * Whether the newest finished job of a direction failed. Queued and proving jobs are not finished and are skipped. False
+ * when the direction has no finished job.
+ */
+export function latestFinishedJobFailed(storage: Storage, direction: ProofDirection): boolean {
+  const row = storage.database
+    .prepare(`SELECT status FROM jobs WHERE direction = ? AND status NOT IN (${ACTIVE_LIST}) ORDER BY created_at DESC, rowid DESC LIMIT 1`)
+    .get(direction) as { status: JobStatus } | undefined;
+  return row?.status === "failed";
+}
+
+/**
  * When the newest proof job of a direction started (milliseconds since 1970), whatever asked for it: a message, a
  * handoff, a keep-alive, a user. A job that failed, or that found the chain up to date and ended on chain without a
  * proof, made no proof and is left out. Null when the direction has none. The watcher's minimum interval counts from it.

@@ -12,7 +12,7 @@ import { fetchJsonGet, handoffSources, readHistoryFrom, readLightClient, type Js
 import { handoffEndpointsOf } from "../archive/handoffs.ts";
 import type { BackendModuleContext } from "../module.ts";
 import { readHeldProofs } from "../requests/held-proofs.ts";
-import { findActiveJob, lastProofStartedAt } from "../requests/jobs.ts";
+import { findActiveJob, lastProofStartedAt, latestFinishedJobFailed } from "../requests/jobs.ts";
 import type { RequestService } from "../requests/service.ts";
 import type { GpuGuardTierState } from "../gpu-guard.ts";
 import { batchRuleFor, companionProofsFor, deprecatedBatchKeys } from "./batch.ts";
@@ -221,7 +221,15 @@ export async function startWatch(input: { context: BackendModuleContext; service
       onDecision: (decision) => decisionBoardOf(context).record(direction, decision),
       companionProofs: companionProofsFor(config.watch, config.pair, direction),
       gpuTiersZeroed: () => everyTierZeroed(context.gpuGuardState?.() ?? []),
-      onProofStarted: () => watchers.get(otherDirection(direction))?.companion(direction),
+      onProofStarted: () => {
+        // A direction whose last job failed is likely broken: its new job ends in seconds and warms no worker, so a
+        // companion would pay for its own worker on every retry (2026-12-23..29: 23 to 43 extra proofs a day).
+        if (latestFinishedJobFailed(context.storage, direction)) {
+          logger.info("proof_companion_skipped", { direction: otherDirection(direction), triggeredBy: direction, reason: "trigger-failing", detail: "the last finished job of the triggering direction failed" });
+          return;
+        }
+        watchers.get(otherDirection(direction))?.companion(direction);
+      },
     });
     watchers.set(direction, watcher);
     const slotMilliseconds = secondsPerSlot(source.chainId) * 1000;
